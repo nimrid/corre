@@ -62,4 +62,4 @@ backend/check_db.js
 *.flv
 *.wmv
 frontend/.env.production
-frontend/.env.production
+.worktrees/
