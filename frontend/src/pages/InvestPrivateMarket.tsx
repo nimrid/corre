@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { ArrowLeft, Sparkles, Building2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
@@ -49,9 +49,8 @@ const InvestPrivateMarket = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+    <AppShell subtitle="Private markets" maxWidth="narrow">
+      <div className="space-y-8">
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -96,7 +95,7 @@ const InvestPrivateMarket = () => {
                 return (
                   <li
                     key={token.id}
-                    className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-xl bg-secondary/40 border border-border/60 p-4 cursor-pointer hover:bg-secondary/60 hover:border-primary/40 transition-all"
+                    className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-xl bg-secondary/40 border border-border/60 p-4 cursor-pointer hover:bg-secondary/60 hover:border-primary/40 transition-colors"
                     onClick={() => navigate(`/invest/private-market/${token.id}`)}
                   >
                     <Avatar className="flex-shrink-0 w-12 h-12 rounded-xl border border-primary/20 bg-primary/10">
@@ -119,7 +118,7 @@ const InvestPrivateMarket = () => {
                       </p>
                     </div>
                     <div className="text-left sm:text-right w-full sm:w-auto mt-2 sm:mt-0 flex sm:flex-col justify-between items-end">
-                      <p className="text-base font-bold text-primary">
+                      <p className="font-mono tabular-nums text-base font-bold text-foreground">
                         {livePrice !== undefined
                           ? `${currPrefix}${livePrice.toFixed(2)} ${token.payoutSymbol}`
                           : "Loading..."}
@@ -159,7 +158,7 @@ const InvestPrivateMarket = () => {
                     </p>
                   </div>
                   <div className="text-left sm:text-right w-full sm:w-auto mt-2 sm:mt-0">
-                    <p className="text-sm font-semibold text-emerald-500">{item.roi} ROI</p>
+                    <p className="font-mono tabular-nums text-sm font-semibold text-emerald-700 dark:text-emerald-400">{item.roi} ROI</p>
                     <p className="text-xs text-muted-foreground uppercase tracking-wide">
                       {item.type}
                     </p>
@@ -169,8 +168,8 @@ const InvestPrivateMarket = () => {
             </ul>
           </div>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

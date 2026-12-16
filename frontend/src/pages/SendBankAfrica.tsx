@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { ArrowLeft, Landmark, Loader2, CheckCircle2, AlertCircle, Check, ChevronsUpDown, Send, ShieldAlert, ExternalLink } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -739,9 +739,7 @@ const SendBankAfrica = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      
+    <AppShell subtitle="Cash out to Naira" maxWidth="narrow">
       {/* PAJ Session Modal */}
       {userEmail && (
         <PajSessionModal
@@ -751,15 +749,15 @@ const SendBankAfrica = () => {
           userEmail={userEmail}
         />
       )}
-      
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+
+      <div className="space-y-6">
         <button
           type="button"
           onClick={() => navigate("/send/bank")}
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>Back to Send to bank</span>
         </button>
 
         <div className="space-y-4">
@@ -778,7 +776,7 @@ const SendBankAfrica = () => {
                 <button
                   type="button"
                   onClick={() => setNetwork("solana")}
-                  className={`py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
+                  className={`py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 ${
                     network === "solana"
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -789,7 +787,7 @@ const SendBankAfrica = () => {
                 <button
                   type="button"
                   onClick={() => setNetwork("arc")}
-                  className={`py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
+                  className={`py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 ${
                     network === "arc"
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -855,13 +853,13 @@ const SendBankAfrica = () => {
               </div>
 
               {isExceedingBalance && (
-                <p className="text-xs text-red-500 font-medium mt-1">
+                <p className="text-xs text-destructive font-medium mt-1">
                   Amount exceeds your available balance of {walletUsdcBalance?.toLocaleString()} USDC.
                 </p>
               )}
 
               {isBelowMinimum && (
-                <p className="text-xs text-amber-500 font-medium mt-1">
+                <p className="text-xs text-amber-700 dark:text-amber-400 font-medium mt-1">
                   Amount must be greater than the {currentFee.toFixed(2)} USDC platform fee.
                 </p>
               )}
@@ -1052,19 +1050,19 @@ const SendBankAfrica = () => {
 
                 {resolvedAccountName && (
                   <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-3 flex items-start gap-3 mt-2">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">Account verified</span>
+                      <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Account verified</span>
                       <span className="text-xs text-muted-foreground">{resolvedAccountName}</span>
                     </div>
                   </div>
                 )}
 
                 {resolveError && (
-                  <div className="rounded-lg bg-red-500/10 border border-red-500/20 p-3 flex items-start gap-3 mt-2">
-                    <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+                  <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-3 mt-2">
+                    <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-red-600 dark:text-red-400">Verification failed</span>
+                      <span className="text-sm font-medium text-destructive">Verification failed</span>
                       <span className="text-xs text-muted-foreground">{resolveError}</span>
                     </div>
                   </div>
@@ -1102,7 +1100,7 @@ const SendBankAfrica = () => {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 {orderSuccess ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                 ) : (
                   <ShieldAlert className="w-5 h-5 text-primary" />
                 )}
@@ -1173,10 +1171,10 @@ const SendBankAfrica = () => {
                 </div>
 
                 {orderError && (
-                  <div className="rounded-lg bg-red-500/10 border border-red-500/20 p-3 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+                  <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-red-600 dark:text-red-400">Order failed</span>
+                      <span className="text-sm font-medium text-destructive">Order failed</span>
                       <span className="text-xs text-muted-foreground">{orderError}</span>
                     </div>
                   </div>
@@ -1213,7 +1211,7 @@ const SendBankAfrica = () => {
             ) : (
               <div className="space-y-4 py-2">
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 space-y-3">
-                  <p className="text-sm text-emerald-600 dark:text-emerald-400 font-medium">
+                  <p className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">
                     ✅ Order successful — USDC sent now
                   </p>
                   <div className="flex justify-between items-center text-xs text-muted-foreground">
@@ -1313,8 +1311,8 @@ const SendBankAfrica = () => {
             )}
           </DialogContent>
         </Dialog>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

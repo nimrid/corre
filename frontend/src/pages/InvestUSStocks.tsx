@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import StockHeatmapWidget from "@/components/StockHeatmapWidget";
 import StockAdvisor from "@/components/StockAdvisor";
 import SunriseOrdersDialog from "@/components/SunriseOrdersDialog";
@@ -125,9 +125,8 @@ const InvestUSStocks = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-6">
+    <AppShell subtitle="US Stocks" maxWidth="narrow">
+      <div className="space-y-6">
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2">
           <button
@@ -183,8 +182,8 @@ const InvestUSStocks = () => {
               <div
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
                   marketSession.isOpen
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
+                    : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
                 }`}
                 title={marketSession.sublabel}
               >
@@ -251,8 +250,8 @@ const InvestUSStocks = () => {
           )}
 
           {error && !loading && (
-            <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-4 space-y-2">
-              <p className="text-sm text-red-500 break-words">{error}</p>
+            <div className="rounded-xl bg-destructive/10 border border-destructive/30 p-4 space-y-2">
+              <p className="text-sm text-destructive break-words">{error}</p>
               <Button
                 type="button"
                 size="sm"
@@ -281,7 +280,7 @@ const InvestUSStocks = () => {
                     return (
                       <li
                         key={token.address}
-                        className="flex items-center gap-3 rounded-xl bg-secondary/40 border border-border/60 px-3 py-3 sm:px-4 sm:py-3.5 cursor-pointer hover:bg-secondary/65 hover:border-primary/40 transition-all"
+                        className="flex items-center gap-3 rounded-xl bg-secondary/40 border border-border/60 px-3 py-3 sm:px-4 sm:py-3.5 cursor-pointer hover:bg-secondary/65 hover:border-primary/40 transition-colors"
                         onClick={() => navigate(`/invest/us-stocks/${token.address}`)}
                       >
                         <div className="flex-shrink-0 w-10 h-10 rounded-full overflow-hidden bg-muted flex items-center justify-center text-xs font-semibold border border-border/40">
@@ -304,7 +303,7 @@ const InvestUSStocks = () => {
 
                         <div className="text-right whitespace-nowrap">
                           {priceLabel ? (
-                            <p className="text-sm font-semibold">{priceLabel}</p>
+                            <p className="font-mono tabular-nums text-sm font-semibold">{priceLabel}</p>
                           ) : (
                             <span className="text-xs font-medium text-primary">View &rarr;</span>
                           )}
@@ -358,8 +357,8 @@ const InvestUSStocks = () => {
           walletAddress={solanaAddress}
           privyUserId={user?.id}
         />
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

@@ -6,7 +6,6 @@ import {
   useSignTransaction,
 } from "@privy-io/react-auth/solana";
 import { PublicKey } from "@solana/web3.js";
-import Navigation from "@/components/Navigation";
 import type { RwaTokenConfig } from "@/config/rwaTokens";
 import {
   getRwaDetailContent,
@@ -227,9 +226,8 @@ export const RwaTokenDetailsView: React.FC<RwaTokenDetailsViewProps> = ({
   }, [rwaConfig]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+    <>
+      <div className="space-y-8">
         <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
           {/* Header & Metrics */}
           <RwaHeaderMetrics
@@ -289,7 +287,7 @@ export const RwaTokenDetailsView: React.FC<RwaTokenDetailsViewProps> = ({
             </div>
           </div>
         </div>
-      </main>
+      </div>
 
       {/* Trade Dialog Modal */}
       <RwaTradeDialog
@@ -308,6 +306,6 @@ export const RwaTokenDetailsView: React.FC<RwaTokenDetailsViewProps> = ({
         initialAmount={initialAmount}
         solBalance={userSolBalance}
       />
-    </div>
+    </>
   );
 };

@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { useParams, useLocation } from "react-router-dom";
+import { AppShell } from "@/components/layout/AppShell";
 import { findRwaToken } from "@/config/rwaTokens";
 import { RwaTokenDetailsView } from "@/components/rwa/RwaTokenDetailsView";
 import { LegacyVentureDetailsView } from "@/components/rwa/LegacyVentureDetailsView";
@@ -26,18 +27,22 @@ const InvestPrivateMarketDetails: React.FC = () => {
 
   if (rwaConfig) {
     return (
-      <RwaTokenDetailsView
-        rwaConfig={rwaConfig}
-        initialAmount={initialAmount}
-      />
+      <AppShell subtitle={rwaConfig.name} maxWidth="narrow">
+        <RwaTokenDetailsView
+          rwaConfig={rwaConfig}
+          initialAmount={initialAmount}
+        />
+      </AppShell>
     );
   }
 
   return (
-    <LegacyVentureDetailsView
-      ventureId={id}
-      initialAmount={initialAmount}
-    />
+    <AppShell subtitle="Private markets" maxWidth="narrow">
+      <LegacyVentureDetailsView
+        ventureId={id}
+        initialAmount={initialAmount}
+      />
+    </AppShell>
   );
 };
 

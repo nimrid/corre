@@ -1,10 +1,10 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import { apiFetch } from "@/services/apiClient";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Copy, Gift, ArrowRight, UserPlus, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Copy, Gift, UserPlus, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 
@@ -34,7 +34,8 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const Referrals = () => {
-  const { ready, authenticated, user } = usePrivy();
+  const navigate = useNavigate();
+  const { ready, authenticated, login, user } = usePrivy();
   const { toast } = useToast();
   
   const [data, setData] = useState<ReferralData | null>(null);
@@ -70,26 +71,75 @@ const Referrals = () => {
     toast({ title: "Copied!", description: "Referral link copied to clipboard." });
   };
 
-  if (!ready || !authenticated) {
+  if (!ready) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-pulse flex items-center gap-2">
-          <div className="w-4 h-4 rounded-full bg-primary" />
-          <div className="w-4 h-4 rounded-full bg-primary animation-delay-200" />
-          <div className="w-4 h-4 rounded-full bg-primary animation-delay-400" />
+      <AppShell subtitle="Referrals" maxWidth="default">
+        <div className="animate-pulse space-y-6">
+          <div className="h-8 w-44 rounded-lg bg-secondary/40" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="h-44 rounded-2xl bg-secondary/30" />
+            <div className="h-44 rounded-2xl bg-secondary/30" />
+          </div>
         </div>
-      </div>
+      </AppShell>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <AppShell subtitle="Referrals" maxWidth="narrow">
+        <div className="space-y-6">
+          <button
+            type="button"
+            onClick={() => navigate("/home")}
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Home</span>
+          </button>
+
+          <div className="rounded-2xl border border-border bg-card p-8 sm:p-10 text-center space-y-4">
+            <div className="w-12 h-12 rounded-xl border border-border bg-muted text-foreground flex items-center justify-center mx-auto">
+              <Gift className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h1 className="font-serif text-3xl font-normal tracking-tight text-foreground">
+                Invite friends to Corre
+              </h1>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Log in to view your personal referral link, track invited friends, and see the points you&apos;ve earned.
+              </p>
+            </div>
+            <div className="pt-2">
+              <Button
+                type="button"
+                className="rounded-full px-6"
+                onClick={() => login()}
+              >
+                Log in to view referrals
+              </Button>
+            </div>
+          </div>
+        </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24">
-      <Navigation />
-      
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 space-y-8">
+    <AppShell subtitle="Referrals" maxWidth="default">
+      <div className="space-y-8">
+        <button
+          type="button"
+          onClick={() => navigate("/home")}
+          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Home</span>
+        </button>
+
         <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight">Referrals</h1>
-          <p className="text-muted-foreground">Invite your frens and earn points for their actions.</p>
+          <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">Referrals</h1>
+          <p className="text-sm text-muted-foreground">Invite your friends and earn points for their actions.</p>
         </div>
 
         {loading ? (
@@ -110,7 +160,7 @@ const Referrals = () => {
                       <Gift className="w-3.5 h-3.5" />
                       Total Points
                     </div>
-                    <div className="text-5xl font-black text-foreground">
+                    <div className="font-mono tabular-nums text-5xl font-bold text-foreground">
                       {data.totalPoints}
                     </div>
                   </div>
@@ -173,7 +223,7 @@ const Referrals = () => {
                         </div>
                         <div className="text-right">
                           <div className="text-sm text-muted-foreground">Earned</div>
-                          <div className="font-bold text-primary">
+                          <div className="font-mono tabular-nums font-bold text-primary">
                             {fren.actions.reduce((acc, act) => acc + act.points, 0)} pts
                           </div>
                         </div>
@@ -208,8 +258,8 @@ const Referrals = () => {
             Failed to load referral data.
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

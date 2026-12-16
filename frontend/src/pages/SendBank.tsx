@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, BanknoteIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -7,9 +7,8 @@ const SendBank = () => {
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+    <AppShell subtitle="Send to bank" maxWidth="narrow">
+      <div className="space-y-6">
         <button
           type="button"
           onClick={() => navigate("/send")}
@@ -42,8 +41,8 @@ const SendBank = () => {
               >
                 <BanknoteIcon className="w-4 h-4" />
                 Nigeria bank off-ramp
-                <span className="text-[10px] ml-1 px-1.5 py-0.5 rounded-full bg-primary/20 text-primary-foreground font-normal">
-                  Solana & Arc
+                <span className="text-[10px] ml-1 px-1.5 py-0.5 rounded-full bg-primary-foreground/15 text-primary-foreground font-normal">
+                  Solana &amp; Arc
                 </span>
               </Button>
 
@@ -60,8 +59,8 @@ const SendBank = () => {
             </div>
           </div>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

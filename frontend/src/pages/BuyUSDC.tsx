@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { ArrowLeft, Copy, CreditCard, Globe, Landmark, QrCode, ShieldCheck, Loader2, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { usePrivy, useWallets as useEvmWallets, useFiatOnramp } from "@privy-io/react-auth";
@@ -138,9 +138,8 @@ const BuyUSDC = () => {
     };
 
     return (
-        <div className="min-h-screen bg-background text-foreground">
-            <Navigation />
-            <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+        <AppShell subtitle="Add cash" maxWidth="default">
+            <div className="space-y-8">
                 <button
                     type="button"
                     onClick={() => navigate("/home")}
@@ -266,7 +265,7 @@ const BuyUSDC = () => {
                             <Landmark className="w-24 h-24 text-primary" />
                         </div>
                         <div className="space-y-4">
-                            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
                                 <Landmark className="w-6 h-6" />
                             </div>
                             <div>
@@ -284,7 +283,7 @@ const BuyUSDC = () => {
                                 <span className="px-2 py-0.5 rounded-md bg-secondary/80 font-medium">Solana & Arc</span>
                                 <span className="px-2 py-0.5 rounded-md bg-secondary/80 font-medium">PAJ Ramp</span>
                             </div>
-                            <div className="flex items-center justify-between text-xs font-semibold text-emerald-500 group-hover:translate-x-1 transition-transform">
+                            <div className="flex items-center justify-between text-xs font-semibold text-emerald-700 dark:text-emerald-400 group-hover:translate-x-1 transition-transform">
                                 <span>Transfer NGN</span>
                                 <Landmark className="w-4 h-4" />
                             </div>
@@ -302,7 +301,7 @@ const BuyUSDC = () => {
                                     <QrCode className="w-24 h-24 text-primary" />
                                 </div>
                                 <div className="space-y-4">
-                                    <div className="w-12 h-12 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center">
+                                    <div className="w-12 h-12 rounded-xl bg-muted text-foreground border border-border flex items-center justify-center">
                                         <QrCode className="w-6 h-6" />
                                     </div>
                                     <div>
@@ -318,7 +317,7 @@ const BuyUSDC = () => {
                                         <span className="px-2 py-0.5 rounded-md bg-secondary/80 font-medium">Solana QR</span>
                                         <span className="px-2 py-0.5 rounded-md bg-secondary/80 font-medium">Deposit Address</span>
                                     </div>
-                                    <div className="flex items-center justify-between text-xs font-semibold text-purple-500 group-hover:translate-x-1 transition-transform">
+                                    <div className="flex items-center justify-between text-xs font-semibold text-primary group-hover:translate-x-1 transition-transform">
                                         <span>Show QR & Address</span>
                                         <QrCode className="w-4 h-4" />
                                     </div>
@@ -337,25 +336,25 @@ const BuyUSDC = () => {
                                 <button
                                     type="button"
                                     onClick={() => setReceiveNetwork("solana")}
-                                    className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
+                                    className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
                                         receiveNetwork === "solana"
                                             ? "bg-primary text-primary-foreground shadow-sm"
                                             : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
                                     }`}
                                 >
-                                    <span className={`w-2 h-2 rounded-full ${receiveNetwork === "solana" ? "bg-white" : "bg-purple-400"}`} />
+                                    <span className={`w-2 h-2 rounded-full ${receiveNetwork === "solana" ? "bg-primary-foreground" : "bg-muted-foreground"}`} />
                                     <span>Solana</span>
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setReceiveNetwork("arc")}
-                                    className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
+                                    className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
                                         receiveNetwork === "arc"
                                             ? "bg-primary text-primary-foreground shadow-sm"
                                             : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
                                     }`}
                                 >
-                                    <span className={`w-2 h-2 rounded-full ${receiveNetwork === "arc" ? "bg-white" : "bg-emerald-400"}`} />
+                                    <span className={`w-2 h-2 rounded-full ${receiveNetwork === "arc" ? "bg-primary-foreground" : "bg-emerald-500"}`} />
                                     <span>Arc (Layer-1)</span>
                                 </button>
                             </div>
@@ -396,8 +395,8 @@ const BuyUSDC = () => {
                         </DialogContent>
                     </Dialog>
                 </div>
-            </main>
-        </div>
+            </div>
+        </AppShell>
     );
 };
 

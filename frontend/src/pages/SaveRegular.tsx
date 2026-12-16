@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -774,16 +774,15 @@ const SaveRegular = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+    <AppShell subtitle="Standard savings" maxWidth="narrow">
+      <div className="space-y-6">
         <button
           type="button"
           onClick={() => navigate("/save")}
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>Back to Save &amp; Earn</span>
         </button>
 
         <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
@@ -792,7 +791,7 @@ const SaveRegular = () => {
               Standard save
             </h1>
             <p className="text-sm text-muted-foreground">
-              Deposit USDC into the standard DeFi savings vault.
+              Higher yield on USD savings · withdrawals settle after a ~24-hour cooldown.
             </p>
           </div>
 
@@ -800,13 +799,13 @@ const SaveRegular = () => {
             {positionLoading ? (
               <p className="text-muted-foreground">Loading your position...</p>
             ) : positionError ? (
-              <p className="text-red-500">{positionError}</p>
+              <p className="text-destructive">{positionError}</p>
             ) : (
               <div className="grid grid-cols-2 gap-4">
                 <div className="min-w-0">
                   <p className="text-muted-foreground truncate">Standard balance</p>
                   <p
-                    className="font-semibold break-all"
+                    className="font-mono tabular-nums font-semibold break-all"
                     title={
                       regularDeposited !== null
                         ? `${regularDeposited.toFixed(2)} USDC`
@@ -824,7 +823,7 @@ const SaveRegular = () => {
                 <div className="min-w-0">
                   <p className="text-muted-foreground truncate">Earnings so far</p>
                   <p
-                    className="font-semibold break-all"
+                    className="font-mono tabular-nums font-semibold break-all"
                     title={
                       regularInterestEarned !== null
                         ? `${regularInterestEarned.toFixed(4)} USDC`
@@ -847,13 +846,13 @@ const SaveRegular = () => {
             {pendingLoading ? (
               <p className="text-muted-foreground">Checking pending withdrawals...</p>
             ) : pendingError ? (
-              <p className="text-red-500">{pendingError}</p>
+              <p className="text-destructive">{pendingError}</p>
             ) : pendingWithdrawal ? (
               <>
                 <p className="text-muted-foreground">
                   Pending standard withdrawal (ID: {pendingWithdrawal.withdrawalId})
                 </p>
-                <p className="text-muted-foreground">
+                <p className="font-mono tabular-nums text-foreground font-medium">
                   Amount: {(Number(pendingWithdrawal.nativeAmount) / 1000000).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} USDC
                 </p>
                 {pendingWithdrawal.readyAt && (
@@ -876,47 +875,48 @@ const SaveRegular = () => {
                 min="1"
                 step="0.01"
                 placeholder="1.00"
-                className="bg-secondary/50 border-border/50"
+                className="bg-background border-border font-mono tabular-nums"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
                 Minimum deposit: $1.00
                 {usdcWalletBalance !== null && (
-                  <> · Wallet balance: {usdcWalletBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</>
+                  <> · Wallet balance: <span className="font-mono tabular-nums text-foreground">{usdcWalletBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span></>
                 )}
               </p>
             </div>
 
-            {error && <p className="text-sm text-red-500">{error}</p>}
-            {success && <p className="text-sm text-emerald-500 break-all">{success}</p>}
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            {success && <p className="text-sm text-emerald-700 dark:text-emerald-400 break-all">{success}</p>}
 
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"
-                className="flex-1 bg-gradient-to-r from-primary to-accent hover:opacity-90 disabled:opacity-60"
+                className="flex-1 rounded-full disabled:opacity-60"
                 disabled={loading}
               >
                 {loading ? "Depositing..." : "Deposit"}
               </Button>
               <Button
                 type="button"
-                className="flex-1"
+                variant="outline"
+                className="flex-1 rounded-full"
                 onClick={handleWithdraw}
                 disabled={loading}
               >
                 {loading ? "Withdrawing..." : "Withdraw"}
               </Button>
             </div>
-            <p className="text-[11px] text-muted-foreground/60 leading-relaxed">
-              Withdrawals have a ~24 hr cooldown. Once ready, a confirmation code will appear for you to finalize.
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Withdrawals have a ~24 hr cooldown. Once ready, you can finalize and claim your USDC right here.
             </p>
 
             {pendingWithdrawal && (
               <div className="flex gap-3 pt-2">
                 <Button
                   type="button"
-                  className="flex-1"
+                  className="flex-1 rounded-full"
                   onClick={handleCompleteWithdraw}
                   disabled={loading || !pendingWithdrawal.canComplete}
                 >
@@ -930,8 +930,8 @@ const SaveRegular = () => {
             )}
           </form>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

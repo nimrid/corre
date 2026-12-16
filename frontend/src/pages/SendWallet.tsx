@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -472,16 +472,15 @@ const SendWallet = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+    <AppShell subtitle="Send to wallet" maxWidth="narrow">
+      <div className="space-y-6">
         <button
           type="button"
           onClick={() => navigate("/send")}
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>Back to Send</span>
         </button>
 
         <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
@@ -605,15 +604,15 @@ const SendWallet = () => {
             </div>
 
             {sponsorshipMessage && !error && (
-              <p className="text-sm text-amber-500">{sponsorshipMessage}</p>
+              <p className="text-sm text-amber-700 dark:text-amber-400">{sponsorshipMessage}</p>
             )}
 
             {error && (
-              <p className="text-sm text-red-500">{error}</p>
+              <p className="text-sm text-destructive">{error}</p>
             )}
 
             {success && (
-              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 space-y-2">
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 space-y-2">
                 <p className="text-sm font-medium break-all">{success}</p>
                 {txDetails?.explorerUrl && (
                   <a
@@ -632,7 +631,7 @@ const SendWallet = () => {
             <div className="pt-2">
               <Button
                 type="submit"
-                className="w-full bg-gradient-to-r from-primary to-accent hover:opacity-90 disabled:opacity-60"
+                className="w-full rounded-full disabled:opacity-60"
                 disabled={loading}
               >
                 {loading ? "Sending..." : "Send"}
@@ -640,8 +639,8 @@ const SendWallet = () => {
             </div>
           </form>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };
 

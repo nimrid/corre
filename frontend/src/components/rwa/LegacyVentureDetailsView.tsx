@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import { ArrowLeft, MapPin, UploadCloud, CheckCircle2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
-import Navigation from "@/components/Navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -216,9 +215,8 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+    <>
+      <div className="space-y-8">
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -283,7 +281,7 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
                 <div className="text-xs text-muted-foreground">
                   Est. Profit (up to 15%)
                 </div>
-                <div className="text-base font-semibold text-emerald-500">
+                <div className="font-mono tabular-nums text-base font-semibold text-emerald-700 dark:text-emerald-400">
                   +₦{expectedProfit.toLocaleString()}
                 </div>
               </div>
@@ -369,11 +367,11 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
                     </div>
                     <div className="text-right">
                       {tx.status === "CONFIRMED" ? (
-                        <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-500 mb-1">
+                        <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 mb-1">
                           Confirmed
                         </div>
                       ) : (
-                        <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-orange-500/10 text-orange-500">
+                        <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400">
                           Pending Verification
                         </div>
                       )}
@@ -384,7 +382,7 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
             </div>
           )}
         </div>
-      </main>
+      </div>
 
       <Dialog open={buyDialogOpen} onOpenChange={setBuyDialogOpen}>
         <DialogContent className="sm:max-w-md">
@@ -431,6 +429,6 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 };

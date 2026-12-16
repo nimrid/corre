@@ -204,8 +204,10 @@ export default function StockEnrichment({
             {tokensAsset?.priceChange1hPercent != null && (
               <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col gap-1">
                 <span className="text-xs text-muted-foreground uppercase tracking-wide">1h Change</span>
-                <span className={`text-sm font-bold ${
-                  tokensAsset.priceChange1hPercent >= 0 ? "text-emerald-500" : "text-red-500"
+                <span className={`text-sm font-bold font-mono tabular-nums ${
+                  tokensAsset.priceChange1hPercent >= 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-red-700 dark:text-red-400"
                 }`}>
                   {tokensAsset.priceChange1hPercent >= 0 ? "▲" : "▼"} {Math.abs(tokensAsset.priceChange1hPercent).toFixed(3)}%
                 </span>
@@ -214,8 +216,10 @@ export default function StockEnrichment({
             {tokensAsset?.priceChange24hPercent != null && (
               <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col gap-1">
                 <span className="text-xs text-muted-foreground uppercase tracking-wide">24h Change</span>
-                <span className={`text-sm font-bold ${
-                  tokensAsset.priceChange24hPercent >= 0 ? "text-emerald-500" : "text-red-500"
+                <span className={`text-sm font-bold font-mono tabular-nums ${
+                  tokensAsset.priceChange24hPercent >= 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-red-700 dark:text-red-400"
                 }`}>
                   {tokensAsset.priceChange24hPercent >= 0 ? "▲" : "▼"} {Math.abs(tokensAsset.priceChange24hPercent).toFixed(3)}%
                 </span>
@@ -243,11 +247,11 @@ export default function StockEnrichment({
                     {label}
                   </span>
                   <span
-                    className={`text-xs font-semibold ${
+                    className={`text-xs font-semibold font-mono tabular-nums ${
                       isPositive
-                        ? "text-emerald-500"
+                        ? "text-emerald-700 dark:text-emerald-400"
                         : isNegative
-                        ? "text-red-500"
+                        ? "text-red-700 dark:text-red-400"
                         : "text-muted-foreground"
                     }`}
                   >
@@ -273,10 +277,10 @@ export default function StockEnrichment({
                 <div
                   className={`text-sm font-bold px-3 py-1 rounded-full ${
                     tokensAsset.riskScore <= 30
-                      ? "bg-emerald-500/20 text-emerald-400"
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                       : tokensAsset.riskScore <= 60
-                      ? "bg-yellow-500/20 text-yellow-400"
-                      : "bg-red-500/20 text-red-400"
+                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                      : "bg-red-500/15 text-red-700 dark:text-red-400"
                   }`}
                 >
                   Score: {tokensAsset.riskScore}{tokensAsset.riskGrade ? ` (${tokensAsset.riskGrade})` : ""}
@@ -301,7 +305,14 @@ export default function StockEnrichment({
                   const score = comp.score ?? 0;
                   const status = comp.status ?? "info";
                   const color = status === "safe" ? "bg-emerald-500" : status === "warning" ? "bg-yellow-500" : status === "danger" ? "bg-red-500" : "bg-muted";
-                  const textColor = status === "safe" ? "text-emerald-400" : status === "warning" ? "text-yellow-400" : status === "danger" ? "text-red-400" : "text-muted-foreground";
+                  const textColor =
+                    status === "safe"
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : status === "warning"
+                      ? "text-amber-700 dark:text-amber-400"
+                      : status === "danger"
+                      ? "text-red-700 dark:text-red-400"
+                      : "text-muted-foreground";
                   return (
                     <div key={key} className="flex flex-col gap-1.5">
                       <span className={`text-[10px] font-bold uppercase tracking-wide flex items-center gap-1 ${textColor}`}>

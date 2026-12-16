@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import { ArrowLeft, Wallet, Loader2, ArrowRight, Share, CheckCircle2 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -269,9 +269,7 @@ const BuyUSDCNaira = () => {
     };
 
     return (
-        <div className="min-h-screen bg-background text-foreground">
-            <Navigation />
-            
+        <AppShell subtitle="Buy USDC with Naira" maxWidth="narrow">
             {/* PAJ Session Modal */}
             {userEmail && (
                 <PajSessionModal
@@ -281,15 +279,15 @@ const BuyUSDCNaira = () => {
                     userEmail={userEmail}
                 />
             )}
-            
-            <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
+
+            <div className="space-y-6">
                 <button
                     type="button"
                     onClick={() => navigate("/buy-usdc")}
                     className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
                     <ArrowLeft className="w-4 h-4" />
-                    <span>Back</span>
+                    <span>Back to Add cash</span>
                 </button>
 
                 <div className="space-y-4">
@@ -314,14 +312,14 @@ const BuyUSDCNaira = () => {
                                             setNetwork("solana");
                                             setOrderError("");
                                         }}
-                                        className={`flex flex-col items-center justify-center py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+                                        className={`flex flex-col items-center justify-center py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors ${
                                             network === "solana"
                                                 ? "bg-primary text-primary-foreground shadow-sm"
                                                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
                                         }`}
                                     >
                                         <div className="flex items-center gap-1.5">
-                                            <span className={`w-2 h-2 rounded-full ${network === "solana" ? "bg-white" : "bg-purple-400"}`} />
+                                            <span className={`w-2 h-2 rounded-full ${network === "solana" ? "bg-primary-foreground" : "bg-muted-foreground"}`} />
                                             <span>Solana</span>
                                         </div>
                                         <span className="text-[10px] opacity-80 mt-0.5">SPL USDC</span>
@@ -332,14 +330,14 @@ const BuyUSDCNaira = () => {
                                             setNetwork("arc");
                                             setOrderError("");
                                         }}
-                                        className={`flex flex-col items-center justify-center py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+                                        className={`flex flex-col items-center justify-center py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors ${
                                             network === "arc"
                                                 ? "bg-primary text-primary-foreground shadow-sm"
                                                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
                                         }`}
                                     >
                                         <div className="flex items-center gap-1.5">
-                                            <span className={`w-2 h-2 rounded-full ${network === "arc" ? "bg-white" : "bg-emerald-400"}`} />
+                                            <span className={`w-2 h-2 rounded-full ${network === "arc" ? "bg-primary-foreground" : "bg-emerald-500"}`} />
                                             <span>Arc</span>
                                         </div>
                                         <span className="text-[10px] opacity-80 mt-0.5">Native USDC</span>
@@ -404,7 +402,7 @@ const BuyUSDCNaira = () => {
                                     </div>
                                 )}
                                 {orderError && (
-                                    <p className="text-sm text-red-500 mt-2">{orderError}</p>
+                                    <p className="text-sm text-destructive mt-2">{orderError}</p>
                                 )}
                             </div>
 
@@ -435,7 +433,7 @@ const BuyUSDCNaira = () => {
 
                             {/* Receipt-style breakdown */}
                             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 space-y-3 text-left">
-                                <p className="text-sm text-emerald-600 dark:text-emerald-400 font-medium">✅ Order successful — transfer details below</p>
+                                <p className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">✅ Order successful — transfer details below</p>
                                 <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                                     <div>
                                         <p className="font-medium text-foreground">₦{order.fiatAmount.toLocaleString()}</p>
@@ -513,8 +511,8 @@ const BuyUSDCNaira = () => {
                         </div>
                     )}
                 </div>
-            </main>
-        </div>
+            </div>
+        </AppShell>
     );
 };
 

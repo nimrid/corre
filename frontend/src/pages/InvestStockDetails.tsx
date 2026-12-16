@@ -1,4 +1,4 @@
-import Navigation from "@/components/Navigation";
+import { AppShell } from "@/components/layout/AppShell";
 import SunriseOrdersDialog from "@/components/SunriseOrdersDialog";
 import { ArrowLeft, ClipboardList } from "lucide-react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
@@ -146,7 +146,7 @@ const InvestStockDetails = () => {
             {sharesLoading ? (
               "Checking..."
             ) : userShares != null && Number(userShares) > 0 ? (
-              <div className="flex flex-col">
+            <div className="flex flex-col font-mono tabular-nums">
                 <span>
                   {Number(userShares).toLocaleString(undefined, {
                     minimumFractionDigits: 2,
@@ -178,8 +178,8 @@ const InvestStockDetails = () => {
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shrink-0 ${
               marketSession.isOpen
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
+                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
             }`}
             title={marketSession.sublabel}
           >
@@ -217,9 +217,11 @@ const InvestStockDetails = () => {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-6">
+    <AppShell
+      subtitle={token ? `${token.symbol} · US Stocks` : "US Stocks"}
+      maxWidth="narrow"
+    >
+      <div className="space-y-6">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -250,7 +252,7 @@ const InvestStockDetails = () => {
           )}
 
           {error && !loading && (
-            <p className="text-sm text-red-500 break-words">{error}</p>
+            <p className="text-sm text-destructive break-words">{error}</p>
           )}
 
           {!loading && !error && token && (
@@ -282,7 +284,7 @@ const InvestStockDetails = () => {
             </>
           )}
         </div>
-      </main>
+      </div>
 
       {/* Trade dialogs */}
       <TradeDialog
@@ -319,7 +321,7 @@ const InvestStockDetails = () => {
         walletAddress={solanaAddress}
         privyUserId={user?.id}
       />
-    </div>
+    </AppShell>
   );
 };
 
