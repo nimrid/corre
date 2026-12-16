@@ -61,40 +61,42 @@ const ALLOWED_ORIGINS = [
   "https://admincorre.netlify.app",
 ];
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || ALLOWED_ORIGINS.includes(origin) || origin.endsWith(".openai.com") || origin.endsWith(".chatgpt.com")) {
-        callback(null, true);
-      } else {
-        console.warn(`[CORS] Blocked request from origin: ${origin}`);
-        callback(new Error(`CORS: origin ${origin} not allowed`));
-      }
-    },
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization",
-      "x-privy-token",
-      "x-user-token",
-      // Admin dashboard authentication
-      "x-admin-key",
-      // Svix webhook verification headers
-      "svix-id",
-      "svix-timestamp",
-      "svix-signature",
-      // ngrok browser warning bypass
-      "ngrok-skip-browser-warning",
-    ],
-    // Expose the auth challenge header so MCP clients (ChatGPT/Claude) can read
-    // it and trigger their native re-auth flow.
-    exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"],
-  })
-);
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin) || origin.endsWith(".openai.com") || origin.endsWith(".chatgpt.com")) {
+      callback(null, true);
+    } else {
+      console.warn(`[CORS] Blocked request from origin: ${origin}`);
+      callback(new Error(`CORS: origin ${origin} not allowed`));
+    }
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "x-privy-token",
+    "x-user-token",
+    // Solana web3.js RPC client header (sent by Connection on /rpc/solana)
+    "solana-client",
+    // Admin dashboard authentication
+    "x-admin-key",
+    // Svix webhook verification headers
+    "svix-id",
+    "svix-timestamp",
+    "svix-signature",
+    // ngrok browser warning bypass
+    "ngrok-skip-browser-warning",
+  ],
+  // Expose the auth challenge header so MCP clients (ChatGPT/Claude) can read
+  // it and trigger their native re-auth flow.
+  exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"],
+};
+
+app.use(cors(corsOptions));
 
 // Handle all pre-flight requests
-app.options("*", cors());
+app.options("*", cors(corsOptions));
 
 // ── Compression (must be first — compresses all subsequent responses) ─────────
 // Automatically gzip/deflates responses >1KB, saving 60-80% bandwidth on JSON.
