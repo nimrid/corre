@@ -33,9 +33,16 @@ export const pool = new Pool({
 
 // Apply per-connection settings after the connection is established
 pool.on("connect", (client: PoolClient) => {
+  // Attach an error handler on each checked-out client so a Neon WebSocket
+  // termination or auth error (e.g. 28P01) never crashes the Node process
+  // as an unhandled EventEmitter "error" event.
+  client.on("error", (err: Error) => {
+    console.error("[pool] Client error:", err.message);
+  });
+
   // Hard limit on any individual statement
   client.query("SET statement_timeout = '30s'").catch((err) => {
-    console.error("[pool] Failed to set statement_timeout:", err);
+    console.error("[pool] Failed to set statement_timeout:", err?.message ?? err);
   });
 });
 

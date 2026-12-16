@@ -121,3 +121,28 @@ export const UpsertPajSessionSchema = z.object({
   otpPending: z.boolean().nullable().optional(),
   clearOtp: z.boolean().optional(),
 });
+
+// ── Sunrise Stocks schemas ────────────────────────────────────────────────────
+
+export const SunriseQuoteSchema = z.object({
+  fromToken: z.string().min(1, "fromToken is required"),
+  toToken: z.string().min(1, "toToken is required"),
+  fromAmount: z
+    .string()
+    .min(1, "fromAmount is required")
+    .refine((v) => /^\d+$/.test(v) && BigInt(v) > 0n, {
+      message: "fromAmount must be a positive integer string in base units",
+    }),
+  fromAddress: z.string().min(1).optional(),
+  toAddress: z.string().min(1).optional(),
+  privyUserId: z.string().min(1).optional(),
+  amountUSD: z.number().nonnegative().optional(),
+  sponsorGas: z.boolean().optional(),
+});
+
+export const SunriseExecuteSchema = z.object({
+  quoteId: z.string().min(1, "quoteId is required"),
+  routeName: z.string().min(1, "routeName is required"),
+  providerRequestId: z.string().min(1).optional(),
+  signedTransaction: z.string().min(1, "signedTransaction is required"),
+});

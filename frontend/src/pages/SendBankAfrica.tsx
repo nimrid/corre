@@ -155,17 +155,8 @@ const SendBankAfrica = () => {
       }
 
       try {
-        const { Connection, PublicKey } = await import("@solana/web3.js");
-        const rawSolanaRpc = import.meta.env.VITE_SOLANA_RPC ?? "https://solana-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj";
-        const SOLANA_RPC = rawSolanaRpc.replace(/^['"]|['"]$/g, "").trim();
-        const connection = new Connection(SOLANA_RPC, "confirmed");
-        const owner = new PublicKey(selectedWallet.address);
-        const usdcMintPk = new PublicKey(USDC_MINT);
-        const resp = await connection.getParsedTokenAccountsByOwner(owner, { mint: usdcMintPk });
-        const totalBalance = resp.value.reduce((sum, acc: any) => {
-          const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-          return sum + Number(amt || 0);
-        }, 0);
+        const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+        const totalBalance = await fetchSolanaUsdcBalance(selectedWallet.address);
         if (isMounted) {
           setWalletUsdcBalance(totalBalance);
         }
@@ -516,15 +507,8 @@ const SendBankAfrica = () => {
             const { Connection, PublicKey, Transaction, VersionedTransaction, TransactionMessage } = await import("@solana/web3.js");
             const { getAssociatedTokenAddress, createTransferInstruction, createAssociatedTokenAccountInstruction } = await import("@solana/spl-token");
 
-            const rawSolanaRpc = import.meta.env.VITE_SOLANA_RPC ?? "https://solana-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj";
-            const rawWsRpc = import.meta.env.VITE_SOLANA_WS_RPC ?? "wss://mainnet.helius-rpc.com/?api-key=41c75a65-eb0d-4509-9851-7ba59261081a";
-            const SOLANA_RPC = rawSolanaRpc.replace(/^['"]|['"]$/g, "").trim();
-            const SOLANA_WS_RPC = rawWsRpc.replace(/^['"]|['"]$/g, "").trim();
-
-            const connection = new Connection(SOLANA_RPC, {
-              commitment: "confirmed",
-              wsEndpoint: SOLANA_WS_RPC,
-            });
+            const { getSolanaConnection } = await import("@/services/solanaRpc");
+            const connection = getSolanaConnection("mainnet-beta");
 
             const fromPubkey = new PublicKey(selectedWallet.address);
             const toPubkey = new PublicKey(order.address);

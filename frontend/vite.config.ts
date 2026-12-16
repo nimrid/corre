@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => {
     react(),
     VitePWA({
       selfDestroying: true,
+      injectRegister: null,
       includeAssets: [
         "robots.txt",
         "placeholder.svg",

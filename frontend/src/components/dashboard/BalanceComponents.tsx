@@ -52,17 +52,8 @@ export const Balance = ({ wallet, address, chain }: { wallet: any; address?: str
             return;
           }
 
-          const { Connection, PublicKey } = await import("@solana/web3.js");
-          const rpcUrl = (import.meta.env.VITE_SOLANA_RPC ?? "https://api.mainnet-beta.solana.com").replace(/^['"]|['"]$/g, "").trim();
-          const connection = new Connection(rpcUrl, "confirmed");
-          const owner = new PublicKey(address);
-          const USDC_MINT = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"); // Solana USDC
-          const resp = await connection.getParsedTokenAccountsByOwner(owner, { mint: USDC_MINT });
-          const ui = resp.value.reduce((sum, acc: any) => {
-            const amt =
-              acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-            return sum + Number(amt || 0);
-          }, 0);
+          const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+          const ui = await fetchSolanaUsdcBalance(address);
           if (isMounted) {
             setBalance(
               `${Number(ui).toLocaleString(undefined, {
@@ -180,16 +171,8 @@ export const TotalBalance = ({ wallets }: { wallets: any[] }) => {
             (wallet as any).walletClientType === 'solana' ||
             (wallet as any).chain === 'solana'
           ) {
-            const { Connection, PublicKey } = await import('@solana/web3.js');
-            const rpcUrl = (import.meta.env.VITE_SOLANA_RPC ?? "https://api.mainnet-beta.solana.com").replace(/^['"]|['"]$/g, "").trim();
-            const connection = new Connection(rpcUrl, 'confirmed');
-            const owner = new PublicKey(address);
-            const USDC_MINT = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
-            const resp = await connection.getParsedTokenAccountsByOwner(owner, { mint: USDC_MINT });
-            const ui = resp.value.reduce((innerSum, acc: any) => {
-              const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-              return innerSum + Number(amt || 0);
-            }, 0);
+            const { fetchSolanaUsdcBalance } = await import('@/services/solanaRpc');
+            const ui = await fetchSolanaUsdcBalance(address);
             sum += ui || 0;
           } else if (wallet.chainType === 'ethereum') {
             const { ethers } = await import('ethers');

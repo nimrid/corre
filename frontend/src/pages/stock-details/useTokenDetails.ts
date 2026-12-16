@@ -5,19 +5,30 @@ import {
   type TokensEnrichedAsset,
   type PriceChartResponse,
 } from "@/services/tokensService";
+import {
+  fetchSunriseStockByMint,
+  type SunriseStockDetail,
+} from "@/services/sunriseService";
 import { buildTokenUrl, type TokenDetails } from "./stockDetailsUtils";
 
 /**
- * Fetches the Jupiter token data and Tokens.xyz enrichment (profile, risk,
- * price chart) for a given mint, and keeps the price chart and asset stats
- * auto-refreshing on an interval.
+ * Loads stock details for a given Solana mint.
+ *
+ * Primary path: Sunrise API (via backend `/sunrise/tokens/:mint`) with Backpack
+ * Securities fundamentals (marketCap, exchange, earnings, dividends, shares).
+ *
+ * Legacy fallback: If Sunrise does not list the mint (e.g. a user opening an older
+ * xStock / Ondo position from their Home portfolio), falls back to Jupiter + Tokens.xyz
+ * so existing holders can still view and sell legacy positions seamlessly.
  */
 export function useTokenDetails(mint: string | undefined) {
   const [token, setToken] = useState<TokenDetails | null>(null);
+  const [sunriseToken, setSunriseToken] = useState<SunriseStockDetail | null>(null);
+  const [isSunriseToken, setIsSunriseToken] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Tokens.xyz enriched data
+  // Tokens.xyz enriched data (used for legacy fallback tokens)
   const [tokensAsset, setTokensAsset] = useState<TokensEnrichedAsset | null>(null);
   const [tokensPriceChart, setTokensPriceChart] = useState<PriceChartResponse | null>(null);
   const [tokensLoading, setTokensLoading] = useState(false);
@@ -28,7 +39,7 @@ export function useTokenDetails(mint: string | undefined) {
     ? tokensPriceChart.candles[tokensPriceChart.candles.length - 1].close
     : null;
 
-  // ── Jupiter token lookup ──────────────────────────────────────────────────
+  // ── Primary Sunrise lookup with legacy Jupiter fallback ───────────────────
   useEffect(() => {
     if (!mint) {
       setError("No stock selected");
@@ -36,12 +47,58 @@ export function useTokenDetails(mint: string | undefined) {
       return;
     }
 
-    const apiKey = import.meta.env.VITE_JUP_API_KEY as string | undefined;
-    if (!apiKey) {
-      setError("Jupiter API key is not configured (VITE_JUP_API_KEY)");
-      setLoading(false);
-      return;
-    }
+    let cancelled = false;
+
+    const loadLegacyJupiter = async (isInitial: boolean) => {
+      const apiKey = import.meta.env.VITE_JUP_API_KEY as string | undefined;
+      if (!apiKey) {
+        if (isInitial && !cancelled) {
+          setError("Could not find this stock on Sunrise");
+        }
+        return;
+      }
+
+      const url = buildTokenUrl(mint);
+      const res = await fetch(url, {
+        method: "GET",
+        headers: { "x-api-key": apiKey },
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch token: ${res.status}`);
+      }
+      const data: any = await res.json();
+      const first = Array.isArray(data) && data.length > 0 ? data[0] : null;
+      if (!first) {
+        if (isInitial && !cancelled) {
+          setError("Could not find this stock");
+        }
+        return;
+      }
+
+      if (cancelled) return;
+      setIsSunriseToken(false);
+      setSunriseToken(null);
+      setToken({
+        id: first.id ?? first.address ?? mint,
+        address: first.address ?? mint,
+        name: first.name,
+        symbol: first.symbol,
+        icon: first.icon ?? null,
+        circSupply: typeof first.circSupply === "number" ? first.circSupply : null,
+        totalSupply: typeof first.totalSupply === "number" ? first.totalSupply : null,
+        mcap: typeof first.mcap === "number" ? first.mcap : null,
+        fdv: typeof first.fdv === "number" ? first.fdv : null,
+        liquidity: typeof first.liquidity === "number" ? first.liquidity : null,
+        usdPrice: typeof first.usdPrice === "number" ? first.usdPrice : null,
+        decimals: typeof first.decimals === "number" ? first.decimals : null,
+        stats5m: first.stats5m,
+        stats1h: first.stats1h,
+        stats6h: first.stats6h,
+        stats24h: first.stats24h,
+        stats7d: first.stats7d,
+        stats30d: first.stats30d,
+      });
+    };
 
     const fetchToken = async (isInitial = true) => {
       try {
@@ -50,49 +107,45 @@ export function useTokenDetails(mint: string | undefined) {
           setError(null);
         }
 
-        const url = buildTokenUrl(mint);
-        const res = await fetch(url, {
-          method: "GET",
-          headers: { "x-api-key": apiKey },
-        });
+        try {
+          const detail = await fetchSunriseStockByMint(mint, !isInitial);
+          if (cancelled) return;
 
-        if (!res.ok) {
-          throw new Error(`Failed to fetch token: ${res.status}`);
-        }
-
-        const data: any = await res.json();
-        const first = Array.isArray(data) && data.length > 0 ? data[0] : null;
-        if (!first) {
-          if (isInitial) setError("Could not find this stock on Jupiter");
+          setIsSunriseToken(true);
+          setSunriseToken(detail);
+          setToken({
+            id: detail.address,
+            address: detail.address,
+            name: detail.displayName,
+            symbol: detail.symbol,
+            icon: detail.icon,
+            circSupply: detail.stock?.shares?.outstanding?.basic ?? null,
+            totalSupply: detail.stock?.shares?.outstanding?.diluted ?? null,
+            mcap: detail.stock?.marketCap ?? detail.marketCap ?? null,
+            fdv: null,
+            liquidity: null,
+            usdPrice: detail.usdPrice,
+            decimals: detail.decimals,
+          });
           return;
+        } catch (sunriseErr: any) {
+          // Only fall back to legacy Jupiter lookup if Sunrise doesn't list this mint
+          const msg = String(sunriseErr?.message ?? "");
+          const isNotFound = /404|not found|doesn't list/i.test(msg);
+          if (isNotFound) {
+            await loadLegacyJupiter(isInitial);
+            return;
+          }
+          throw sunriseErr;
         }
-
-        const mapped: TokenDetails = {
-          id: first.id ?? first.address ?? mint,
-          address: first.address ?? mint,
-          name: first.name,
-          symbol: first.symbol,
-          icon: first.icon ?? null,
-          circSupply: typeof first.circSupply === "number" ? first.circSupply : null,
-          totalSupply: typeof first.totalSupply === "number" ? first.totalSupply : null,
-          mcap: typeof first.mcap === "number" ? first.mcap : null,
-          fdv: typeof first.fdv === "number" ? first.fdv : null,
-          liquidity: typeof first.liquidity === "number" ? first.liquidity : null,
-          usdPrice: typeof first.usdPrice === "number" ? first.usdPrice : null,
-          decimals: typeof first.decimals === "number" ? first.decimals : null,
-          stats5m: first.stats5m,
-          stats1h: first.stats1h,
-          stats6h: first.stats6h,
-          stats24h: first.stats24h,
-          stats7d: first.stats7d,
-          stats30d: first.stats30d,
-        };
-
-        setToken(mapped);
       } catch (err: any) {
-        if (isInitial) setError(err?.message ?? "Failed to load stock details");
+        if (isInitial && !cancelled) {
+          setError(err?.message ?? "Failed to load stock details");
+        }
       } finally {
-        if (isInitial) setLoading(false);
+        if (isInitial && !cancelled) {
+          setLoading(false);
+        }
       }
     };
 
@@ -102,76 +155,79 @@ export function useTokenDetails(mint: string | undefined) {
       void fetchToken(false);
     }, 30_000);
 
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [mint]);
 
-  // ── Tokens.xyz enrichment + auto-refresh ──────────────────────────────────
+  // ── Tokens.xyz enrichment (legacy non-Sunrise tokens only) ────────────────
   useEffect(() => {
-    if (!mint) return;
+    if (!mint || isSunriseToken || loading) return;
+
+    let cancelled = false;
     setTokensLoading(true);
     setTokensAsset(null);
     setTokensPriceChart(null);
     setChartLastUpdated(null);
 
-    // Initial load — fetch both in parallel
     const initialLoad = async () => {
       try {
         const [assetData, chartData] = await Promise.allSettled([
           fetchTokensAsset(mint),
-          fetchTokensPriceChart(mint),
+          fetchTokensPriceChart(mint, "1m", "24h"),
         ]);
-        if (assetData.status === "fulfilled") setTokensAsset(assetData.value);
-        if (chartData.status === "fulfilled") {
+
+        if (cancelled) return;
+
+        if (assetData.status === "fulfilled" && assetData.value) {
+          setTokensAsset(assetData.value);
+        }
+        if (chartData.status === "fulfilled" && chartData.value) {
           setTokensPriceChart(chartData.value);
           setChartLastUpdated(new Date());
-        } else {
-          console.warn("[TokensAPI] price-chart failed:", (chartData as PromiseRejectedResult).reason);
         }
-      } catch (err) {
-        console.warn("[TokensAPI] enrichment error:", err);
       } finally {
-        setTokensLoading(false);
+        if (!cancelled) setTokensLoading(false);
       }
     };
+
     void initialLoad();
 
-    // Refresh price chart every 30 seconds
-    const chartInterval = setInterval(async () => {
+    const refreshInterval = setInterval(async () => {
+      if (cancelled) return;
+      setChartRefreshing(true);
       try {
-        setChartRefreshing(true);
-        const chartData = await fetchTokensPriceChart(mint);
-        setTokensPriceChart(chartData);
-        setChartLastUpdated(new Date());
-      } catch (err) {
-        console.warn("[TokensAPI] chart refresh failed:", err);
+        const [assetData, chartData] = await Promise.allSettled([
+          fetchTokensAsset(mint),
+          fetchTokensPriceChart(mint, "1m", "24h"),
+        ]);
+        if (cancelled) return;
+        if (assetData.status === "fulfilled" && assetData.value) {
+          setTokensAsset(assetData.value);
+        }
+        if (chartData.status === "fulfilled" && chartData.value) {
+          setTokensPriceChart(chartData.value);
+          setChartLastUpdated(new Date());
+        }
       } finally {
-        setChartRefreshing(false);
-      }
-    }, 30_000);
-
-    // Refresh asset stats (price, volume, 24h change) every 60 seconds
-    const assetInterval = setInterval(async () => {
-      try {
-        const assetData = await fetchTokensAsset(mint);
-        setTokensAsset(assetData);
-      } catch (err) {
-        console.warn("[TokensAPI] asset refresh failed:", err);
+        if (!cancelled) setChartRefreshing(false);
       }
     }, 60_000);
 
     return () => {
-      clearInterval(chartInterval);
-      clearInterval(assetInterval);
+      cancelled = true;
+      clearInterval(refreshInterval);
     };
-  }, [mint]);
+  }, [mint, isSunriseToken, loading]);
 
   return {
     token,
+    sunriseToken,
+    isSunriseToken,
     loading,
     error,
-    tokensAsset: tokensAsset && token?.usdPrice != null
-      ? { ...tokensAsset, price: token.usdPrice }
-      : tokensAsset,
+    tokensAsset,
     tokensPriceChart,
     tokensLoading,
     chartLastUpdated,

@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { TokenDetails } from "./stockDetailsUtils";
+import { fetchSolanaUsdcBalance, getSolanaConnection } from "@/services/solanaRpc";
 
 /**
  * Fetches the user's exact on-chain token balance (shares) and their
- * USDC balance from Solana mainnet via Alchemy RPC.
- * This guarantees we display their real wallet balances, regardless
- * of backend trade history synchronization.
+ * USDC balance from Solana mainnet via the backend RPC proxy.
+ * Uses stable primitive dependencies so 30s price polling doesn't re-trigger RPC calls.
  */
 export function useHoldings(
   token: TokenDetails | null,
@@ -18,72 +18,73 @@ export function useHoldings(
   const [usdcBalance, setUsdcBalance] = useState<string | null>(null);
   const [usdcBalanceRaw, setUsdcBalanceRaw] = useState<number | null>(null);
 
+  const tokenAddress = token?.address;
+  const userId = user?.id;
+
+  // Derive a stable owner address string so array reference changes in `wallets`
+  // don't re-trigger RPC balance fetches on every render.
+  const resolvedOwnerAddress = useMemo(() => {
+    const solWallet = wallets.find(
+      (w: any) =>
+        w.walletClientType === "solana" ||
+        w.chainType === "solana" ||
+        w.chain === "solana"
+    ) as any;
+
+    if (solWallet?.address) {
+      return solWallet.address as string;
+    }
+
+    if (user?.linkedAccounts) {
+      const linkedSolana = user.linkedAccounts.find(
+        (a: any) =>
+          (a.type === "wallet" || a.type === "smart_wallet") &&
+          (a.chainType === "solana" || a.chain === "solana")
+      );
+      if ((linkedSolana as any)?.address) {
+        return (linkedSolana as any).address as string;
+      }
+    }
+
+    return undefined;
+  }, [wallets, user?.linkedAccounts]);
+
   useEffect(() => {
+    let cancelled = false;
+
     const fetchHoldings = async () => {
       try {
-        if (!token || !user?.id) return;
+        if (!tokenAddress || !userId) return;
 
         setSharesLoading(true);
 
-        // 1) Resolve owner address from connected wallets
-        let ownerAddress: string | undefined;
-
-        const solWallet = wallets.find(
-          (w: any) =>
-            w.walletClientType === "solana" ||
-            w.chainType === "solana" ||
-            w.chain === "solana"
-        ) as any;
-
-        if (solWallet) {
-          ownerAddress = solWallet.address;
-          if (!ownerAddress && typeof solWallet.getAddress === "function") {
-            try {
-              ownerAddress = await solWallet.getAddress();
-            } catch {
-              ownerAddress = undefined;
-            }
-          }
-        }
-
-        if (!ownerAddress && user) {
-          const linkedWallets = (user.linkedAccounts ?? []).filter(
-            (a: any) => a.type === "wallet" || a.type === "smart_wallet"
-          );
-          const linkedSolana = linkedWallets.filter(
-            (a: any) => a.chainType === "solana" || a.chain === "solana"
-          );
-          ownerAddress = (linkedSolana[0] as any)?.address;
-        }
+        const ownerAddress = resolvedOwnerAddress;
 
         if (!ownerAddress) {
-          setUserShares(null);
-          setUsdcBalance(null);
-          setUsdcBalanceRaw(null);
-          setSharesLoading(false);
+          if (!cancelled) {
+            setUserShares(null);
+            setUsdcBalance(null);
+            setUsdcBalanceRaw(null);
+            setSharesLoading(false);
+          }
           return;
         }
 
-        // 2) Fetch on-chain balances from Solana RPC concurrently
+        // Fetch on-chain balances via the shared backend-proxied RPC connection
         try {
-          const { Connection, PublicKey } = await import("@solana/web3.js");
-          const connection = new Connection("https://solana-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj", "confirmed");
-          
-          const owner = new PublicKey(ownerAddress);
-          const USDC_MINT_PK = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
-          const TOKEN_MINT_PK = new PublicKey(token.address);
+          const { PublicKey } = await import("@solana/web3.js");
+          const connection = getSolanaConnection("mainnet-beta");
 
-          const [usdcResp, tokenResp] = await Promise.all([
-            connection.getParsedTokenAccountsByOwner(owner, { mint: USDC_MINT_PK }),
-            connection.getParsedTokenAccountsByOwner(owner, { mint: TOKEN_MINT_PK })
+          const owner = new PublicKey(ownerAddress);
+          const TOKEN_MINT_PK = new PublicKey(tokenAddress);
+
+          const [usdcUi, tokenResp] = await Promise.all([
+            fetchSolanaUsdcBalance(ownerAddress),
+            connection.getParsedTokenAccountsByOwner(owner, { mint: TOKEN_MINT_PK }),
           ]);
 
-          // Aggregate USDC balance
-          const usdcUi = usdcResp.value.reduce((sum, acc: any) => {
-            const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-            return sum + Number(amt || 0);
-          }, 0);
-          
+          if (cancelled) return;
+
           setUsdcBalance(Number(usdcUi).toLocaleString(undefined, { maximumFractionDigits: 4 }));
           setUsdcBalanceRaw(usdcUi);
 
@@ -92,23 +93,29 @@ export function useHoldings(
             const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
             return sum + Number(amt || 0);
           }, 0);
-          
+
           setUserShares(String(tokenUi));
         } catch (err) {
           console.error("Failed to fetch balances via RPC", err);
-          setUserShares(null);
-          setUsdcBalance(null);
-          setUsdcBalanceRaw(null);
+          if (!cancelled) {
+            setUserShares(null);
+            setUsdcBalance(null);
+            setUsdcBalanceRaw(null);
+          }
         }
       } catch {
-        setUserShares(null);
+        if (!cancelled) setUserShares(null);
       } finally {
-        setSharesLoading(false);
+        if (!cancelled) setSharesLoading(false);
       }
     };
 
     void fetchHoldings();
-  }, [token, wallets, user, mint]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tokenAddress, userId, resolvedOwnerAddress, mint]);
 
   return {
     userShares,

@@ -81,20 +81,10 @@ const SaveProtected = () => {
         // Ignore account fetch errors for now; core deposit/withdraw still work.
       }
 
-      // Fetch wallet USDC balance via RPC
+      // Fetch wallet USDC balance via shared cached RPC helper
       try {
-        const { Connection, PublicKey } = await import("@solana/web3.js");
-        const connection = new Connection(
-          (import.meta.env.VITE_SOLANA_RPC ?? "").replace(/^['"]|['"]$/g, "").trim(),
-          "confirmed",
-        );
-        const ownerPk = new PublicKey(owner);
-        const usdcMintPk = new PublicKey(USDC_MINT);
-        const resp = await connection.getParsedTokenAccountsByOwner(ownerPk, { mint: usdcMintPk });
-        const uiBalance = resp.value.reduce((sum, acc: any) => {
-          const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-          return sum + Number(amt || 0);
-        }, 0);
+        const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+        const uiBalance = await fetchSolanaUsdcBalance(owner);
         setUsdcWalletBalance(uiBalance);
       } catch {
         // Non-blocking; balance check will be skipped if fetch fails.

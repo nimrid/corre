@@ -19,6 +19,7 @@ import {
   VersionedTransaction,
   AddressLookupTableAccount,
 } from "@solana/web3.js";
+import { getSolanaConnection } from "./solanaRpc";
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
@@ -58,21 +59,11 @@ export const RWA_ACCRUAL_PROGRAM_ID = new PublicKey(
 );
 
 /**
- * Returns a configured Connection for GetEquity on Solana,
- * reading from VITE_GETEQUITY_SOLANA_RPC or VITE_SOLANA_RPC with a fallback to mainnet-beta.
+ * Returns a shared configured Connection for GetEquity on Solana,
+ * routed through the backend RPC proxy on mainnet-beta.
  */
 export function getGetEquityConnection(cluster?: "mainnet-beta" | "devnet"): Connection {
-  if (cluster === "devnet") {
-    const devnetRpc =
-      import.meta.env.VITE_GETEQUITY_SOLANA_DEVNET_RPC ||
-      "https://api.devnet.solana.com";
-    return new Connection(devnetRpc, "confirmed");
-  }
-  const mainnetRpc =
-    import.meta.env.VITE_GETEQUITY_SOLANA_RPC ||
-    import.meta.env.VITE_SOLANA_RPC ||
-    "https://api.mainnet-beta.solana.com";
-  return new Connection(mainnetRpc, "confirmed");
+  return getSolanaConnection(cluster === "devnet" ? "devnet" : "mainnet-beta");
 }
 
 

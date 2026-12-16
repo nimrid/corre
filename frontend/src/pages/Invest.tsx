@@ -48,7 +48,7 @@ const Invest = () => {
                 <div className="space-y-1">
                   <h2 className="text-lg font-semibold">US stocks</h2>
                   <p className="text-sm text-muted-foreground">
-                    View the list of supported US tokenized stocks.
+                    Browse 190+ real US equities on Solana, backed 1:1 via Sunrise &amp; Backpack Securities.
                   </p>
                 </div>
                 <Button

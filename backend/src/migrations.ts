@@ -8,6 +8,18 @@ import { pool } from "./db.js";
  * dbmate, Flyway, or Prisma Migrate) once the schema stabilises.
  */
 export async function runMigrations(): Promise<void> {
+  // Fail fast if the database is unreachable or credentials are invalid
+  // instead of hammering the pool ~45 times on startup.
+  try {
+    await pool.query("SELECT 1");
+  } catch (err: any) {
+    console.error(
+      "[migrations] Skipping schema bootstrap — database connection/auth failed (check DATABASE_URL in backend/.env):",
+      err?.message ?? err,
+    );
+    return;
+  }
+
   const statements: string[] = [
     // ── Core tables ─────────────────────────────────────────────────────────
     `CREATE TABLE IF NOT EXISTS users (

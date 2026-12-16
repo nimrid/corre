@@ -286,16 +286,8 @@ const SendWallet = () => {
         createAssociatedTokenAccountInstruction,
       } = await import("@solana/spl-token");
 
-      const rawSolanaRpc = import.meta.env.VITE_SOLANA_RPC ?? "https://solana-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj";
-      const rawWsRpc = import.meta.env.VITE_SOLANA_WS_RPC ?? "wss://mainnet.helius-rpc.com/?api-key=41c75a65-eb0d-4509-9851-7ba59261081a";
-      
-      const SOLANA_RPC = rawSolanaRpc.replace(/^['"]|['"]$/g, "").trim();
-      const SOLANA_WS_RPC = rawWsRpc.replace(/^['"]|['"]$/g, "").trim();
-
-      const connection = new Connection(SOLANA_RPC, {
-        commitment: "confirmed",
-        wsEndpoint: SOLANA_WS_RPC
-      });
+      const { getSolanaConnection } = await import("@/services/solanaRpc");
+      const connection = getSolanaConnection("mainnet-beta");
 
       const fromPubkey = new PublicKey(selectedWallet.address);
       const toPubkey = new PublicKey(address);

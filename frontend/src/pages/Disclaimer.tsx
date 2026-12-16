@@ -30,7 +30,7 @@ const Disclaimer = () => {
         <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
           <div className="border-b border-border/50 pb-6">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">CORRE PROTOCOL: GENERAL DISCLAIMER</h1>
-            <p className="text-sm text-muted-foreground mt-1">Last Updated: July 18, 2026 | Version 1.0</p>
+            <p className="text-sm text-muted-foreground mt-1">Last Updated: December 6, 2026 | Version 1.1</p>
           </div>
 
           <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm flex gap-3 items-start">
@@ -90,12 +90,65 @@ const Disclaimer = () => {
                 <h2>4. TOKENIZED STOCKS & GLOBAL INVESTMENTS</h2>
               </div>
               <p>
-                Corre enables access to tokenized traditional assets and US equities (such as tokenized shares of AAPL, MSFT, TSLA) powered by Solana decentralized exchanges and liquidity routers (e.g., Jupiter).
+                Corre enables access to tokenized US equities on Solana powered by{" "}
+                <a
+                  href="https://sunrise.xyz"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  Sunrise
+                </a>{" "}
+                and{" "}
+                <a
+                  href="https://support.backpack.exchange/exchange/backpack-securities/tokenized-securities"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  Backpack Securities
+                </a>
+                , as well as legacy tokenized assets routed via Solana liquidity aggregators.
               </p>
               <ul className="list-disc pl-5 space-y-2">
-                <li><strong className="text-foreground">Blockchain Synthetics:</strong> Tokenized stocks are digital tokens tracking underlying assets on-chain. They do not confer direct legal ownership, shareholder voting rights, or dividend guarantees unless explicitly structured by the issuing protocol.</li>
-                <li><strong className="text-foreground">No FDIC or SIPC Insurance:</strong> Digital assets and tokenized stocks on Corre are NOT protected by the Federal Deposit Insurance Corporation (FDIC) or Securities Investor Protection Corporation (SIPC).</li>
-                <li><strong className="text-foreground">Slippage & Market Volatility:</strong> Asset prices fluctuate rapidly. Trades are subject to market slippage, network latency, and DEX liquidity depth.</li>
+                <li>
+                  <strong className="text-foreground">Eligibility &amp; Jurisdictional Restrictions:</strong>{" "}
+                  Buying and selling tokenized US stocks is only available to eligible users in supported jurisdictions under Backpack Securities / Trek documentation and applicable law. Orders from restricted regions or addresses may be blocked.
+                </li>
+                <li>
+                  <strong className="text-foreground">1:1 Tokenized Equities &amp; Conversion:</strong>{" "}
+                  Backpack Securities tokenized stocks are issued on Solana (Token-2022) and backed 1:1 by underlying shares held in custody, subject to the{" "}
+                  <a
+                    href="https://support.backpack.exchange/legal/general-legal/user-agreement"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    Backpack Securities User Agreement
+                  </a>{" "}
+                  and{" "}
+                  <a
+                    href="https://sunrise.xyz/terms-of-service#disclosures"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    Sunrise Terms of Service &amp; Disclosures
+                  </a>
+                  . Direct brokerage conversions, dividends, and corporate action entitlements are governed exclusively by Backpack Securities' terms.
+                </li>
+                <li>
+                  <strong className="text-foreground">RFQ Market Hours &amp; Settlement:</strong>{" "}
+                  Sunrise RFQ orders trade from Sunday 8:00 PM to Friday 8:00 PM Eastern Time (excluding US market holidays and halts). An open RFQ order may be partially filled, cancelled, or refunded automatically to your wallet if a solver cannot fill it within the on-chain TTL.
+                </li>
+                <li>
+                  <strong className="text-foreground">No FDIC or SIPC Insurance:</strong>{" "}
+                  Digital assets and tokenized stocks held in self-custodial Solana wallets are NOT protected by the Federal Deposit Insurance Corporation (FDIC) or Securities Investor Protection Corporation (SIPC).
+                </li>
+                <li>
+                  <strong className="text-foreground">Market Volatility &amp; Risk of Loss:</strong>{" "}
+                  Equity prices fluctuate rapidly, particularly during pre-market, post-market, and overnight sessions. You may lose some or all of your invested capital.
+                </li>
               </ul>
             </section>
 

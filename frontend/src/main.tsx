@@ -5,7 +5,16 @@ import "./index.css";
 import "./i18n";
 
 // Auto-recover from stale dynamic chunk imports when a new build is deployed mid-session
+// Guarded with sessionStorage to prevent infinite reload loops if a chunk persistently fails.
 window.addEventListener("vite:preloadError", (event) => {
+  const RELOAD_KEY = "corre_preload_reload_at";
+  const now = Date.now();
+  const lastReload = Number(sessionStorage.getItem(RELOAD_KEY) || "0");
+  if (now - lastReload < 30_000) {
+    console.warn("Chunk load failed again within 30s; skipping auto-reload to prevent loop.", event);
+    return;
+  }
+  sessionStorage.setItem(RELOAD_KEY, String(now));
   console.warn("New version detected or chunk load failed. Reloading to update...", event);
   window.location.reload();
 });
@@ -50,18 +59,13 @@ import React from "react";
 import { base, lisk } from "viem/chains";
 import { arc } from "./config/arcChain";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
-
+import { getSolanaRpcEndpoint, getSolanaWsEndpoint } from "./services/solanaRpc";
 
 const PRIVY_APP_ID = import.meta.env.VITE_PRIVY_APP_ID;
-const SOLANA_HTTP_RPC =
-  import.meta.env.VITE_SOLANA_RPC ||
-  "https://solana-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj";
-// const SOLANA_WS_RPC = SOLANA_HTTP_RPC.replace("https://", "wss://");
-const SOLANA_WS_RPC =
-  import.meta.env.VITE_SOLANA_WS_RPC ||
-  "wss://mainnet.helius-rpc.com/?api-key=41c75a65-eb0d-4509-9851-7ba59261081a";
+const SOLANA_HTTP_RPC = getSolanaRpcEndpoint();
+const SOLANA_WS_RPC = getSolanaWsEndpoint();
 const SOLANA_DEVNET_HTTP_RPC =
-  import.meta.env.VITE_GETEQUITY_SOLANA_RPC ||
+  import.meta.env.VITE_GETEQUITY_SOLANA_DEVNET_RPC ||
   "https://api.devnet.solana.com";
 const SOLANA_DEVNET_WS_RPC =
   import.meta.env.VITE_GETEQUITY_SOLANA_WS_RPC ||

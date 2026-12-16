@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Bot, Send, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchStockAdvice, Message } from "@/services/aiService";
+import type { SunriseStockItem } from "@/services/sunriseService";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -12,7 +13,11 @@ const STOCK_QUESTIONS = [
     "Are there specific sectors you are interested in? (e.g., tech, healthcare, energy)",
 ];
 
-const StockAdvisor = () => {
+interface StockAdvisorProps {
+    stocks?: SunriseStockItem[];
+}
+
+const StockAdvisor = ({ stocks }: StockAdvisorProps) => {
     const [messages, setMessages] = useState<Message[]>([
         {
             role: "assistant",
@@ -35,7 +40,7 @@ const StockAdvisor = () => {
         try {
             // Slicing out the first default greeting from the array so it's a valid chat flow
             const apiMessages = newMessages.slice(1);
-            const assistantRawMsg = await fetchStockAdvice(apiMessages);
+            const assistantRawMsg = await fetchStockAdvice(apiMessages, stocks);
             setMessages((prev) => [...prev, { role: "assistant", content: assistantRawMsg }]);
         } catch (error: any) {
             setMessages((prev) => [

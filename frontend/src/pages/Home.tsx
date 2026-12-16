@@ -7,6 +7,7 @@ import { Copy, ChevronDown, QrCode, Plus, Wallet, ExternalLink, ShieldCheck, Ref
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { US_STOCK_TOKENS } from "@/config/usStockTokens";
+import { fetchSunriseStocks, type SunriseStockItem } from "@/services/sunriseService";
 import { RWA_TOKENS } from "@/config/rwaTokens";
 import {
   getGetEquityConnection,
@@ -205,15 +206,13 @@ const Home = () => {
 
         const amountsByMint: Record<string, number> = {};
 
-        // 1. Fetch DAS assets for US stock tokens
-        const HELIUS_DAS_URL =
-          import.meta.env.VITE_HELIUS_DAS_URL ||
-          import.meta.env.VITE_SOLANA_DAS_URL ||
-          "";
+        // 1. Fetch DAS assets for US stock tokens via backend RPC proxy
+        const { getSolanaDasEndpoint } = await import("@/services/solanaRpc");
+        const dasEndpoint = getSolanaDasEndpoint();
 
-        if (HELIUS_DAS_URL) {
+        if (dasEndpoint) {
           try {
-            const response = await fetch(HELIUS_DAS_URL, {
+            const response = await fetch(dasEndpoint, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -317,19 +316,53 @@ const Home = () => {
           })
         );
 
-        // 3. Process US Stock holdings
-        const usHoldings: StockHolding[] = US_STOCK_TOKENS.map((token) => ({
-          mint: token.mint,
-          name: token.name,
-          symbol: token.symbol,
-          amount: amountsByMint[token.mint] ?? 0,
-          url: `/invest/us-stocks/${token.symbol.toLowerCase()}`,
-          isRwa: false,
-        })).filter((h) => h.amount > 0);
+        // 3. Process US Stock holdings (Sunrise Backpack Securities + legacy fallback)
+        let sunriseCatalog: SunriseStockItem[] = [];
+        try {
+          sunriseCatalog = await fetchSunriseStocks();
+        } catch (sunErr) {
+          console.warn("Failed to load Sunrise catalog for Home holdings:", sunErr);
+        }
 
-        if (usHoldings.length > 0) {
+        const sunriseMintSet = new Set(sunriseCatalog.map((t) => t.address));
+
+        const sunriseHoldings: StockHolding[] = sunriseCatalog
+          .map((token) => {
+            const amount = amountsByMint[token.address] ?? 0;
+            return {
+              mint: token.address,
+              name: token.displayName,
+              symbol: token.symbol,
+              amount,
+              usdValue: token.usdPrice != null ? amount * token.usdPrice : undefined,
+              icon: token.icon ?? undefined,
+              category: "US Stock • 1:1 Backed",
+              url: `/invest/us-stocks/${token.address}`,
+              isRwa: false,
+            };
+          })
+          .filter((h) => h.amount > 0);
+
+        const legacyHoldings: StockHolding[] = US_STOCK_TOKENS.filter(
+          (token) => !sunriseMintSet.has(token.mint)
+        )
+          .map((token) => ({
+            mint: token.mint,
+            name: token.name,
+            symbol: token.symbol,
+            amount: amountsByMint[token.mint] ?? 0,
+            url: `/invest/us-stocks/${token.mint}`,
+            isRwa: false,
+          }))
+          .filter((h) => h.amount > 0);
+
+        const holdingsNeedingPrice = [...sunriseHoldings, ...legacyHoldings].filter(
+          (h) => h.usdValue == null
+        );
+
+        if (holdingsNeedingPrice.length > 0) {
           await Promise.all(
-            usHoldings.map(async (holding) => {
+            holdingsNeedingPrice.map(async (holding) => {
               try {
                 const asset = await fetchTokensAsset(holding.mint);
                 if (asset.price != null) {
@@ -342,7 +375,7 @@ const Home = () => {
           );
         }
 
-        const combined = [...rwaHoldings, ...usHoldings].sort(
+        const combined = [...rwaHoldings, ...sunriseHoldings, ...legacyHoldings].sort(
           (a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0)
         );
 

@@ -1,7 +1,8 @@
 import Navigation from "@/components/Navigation";
-import { ArrowLeft } from "lucide-react";
+import SunriseOrdersDialog from "@/components/SunriseOrdersDialog";
+import { ArrowLeft, ClipboardList } from "lucide-react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import { usePrivy } from "@privy-io/react-auth";
@@ -9,6 +10,7 @@ import {
   useWallets as useSolanaWallets,
   useSignTransaction,
 } from "@privy-io/react-auth/solana";
+import { getUsMarketSession } from "@/services/sunriseService";
 
 import { STAT_BLOCKS } from "./stock-details/stockDetailsUtils";
 import { useTokenDetails } from "./stock-details/useTokenDetails";
@@ -16,6 +18,7 @@ import { useHoldings } from "./stock-details/useHoldings";
 import { useTradeDialog } from "./stock-details/useTradeDialog";
 import StockHeader from "./stock-details/StockHeader";
 import StockEnrichment from "./stock-details/StockEnrichment";
+import SunriseFundamentals from "./stock-details/SunriseFundamentals";
 import TradeDialog from "./stock-details/TradeDialog";
 
 const InvestStockDetails = () => {
@@ -25,16 +28,34 @@ const InvestStockDetails = () => {
   const { user } = usePrivy();
   const { wallets } = useSolanaWallets();
   const { signTransaction } = useSignTransaction();
+  const [ordersOpen, setOrdersOpen] = useState(false);
 
-  // Debug: log available Solana wallets in development only
-  if (import.meta.env.DEV) {
-    // eslint-disable-next-line no-console
-    console.debug("[InvestStockDetails] Solana wallets", wallets);
-  }
+  const marketSession = useMemo(() => getUsMarketSession(), []);
+
+  // Resolve user's Solana wallet address for the Orders dialog
+  const solanaAddress = useMemo(() => {
+    const active = wallets.find(
+      (w: any) =>
+        w.walletClientType === "solana" ||
+        w.chainType === "solana" ||
+        w.chain === "solana",
+    ) as any;
+    if (active?.address) return active.address as string;
+    if ((wallets[0] as any)?.address) return (wallets[0] as any).address as string;
+
+    const linked = (user?.linkedAccounts ?? []).find(
+      (a: any) =>
+        (a.type === "wallet" || a.type === "smart_wallet") &&
+        (a.chainType === "solana" || a.chain === "solana"),
+    ) as any;
+    return linked?.address as string | undefined;
+  }, [wallets, user]);
 
   // ── Data hooks ──────────────────────────────────────────────────────────────
   const {
     token,
+    sunriseToken,
+    isSunriseToken,
     loading,
     error,
     tokensAsset,
@@ -57,6 +78,7 @@ const InvestStockDetails = () => {
   const buyTrade = useTradeDialog({
     direction: "buy",
     token,
+    isSunriseToken,
     wallets,
     signTransaction,
     user,
@@ -68,6 +90,7 @@ const InvestStockDetails = () => {
   const sellTrade = useTradeDialog({
     direction: "sell",
     token,
+    isSunriseToken,
     wallets,
     signTransaction,
     user,
@@ -111,19 +134,115 @@ const InvestStockDetails = () => {
     return () => clearTimeout(timer);
   }, [token, location.search]);
 
+  const holdingsAndActions = token ? (
+    <div className="space-y-3">
+      {/* User holdings */}
+      <div className="rounded-xl bg-secondary/40 border border-border/60 p-3.5 flex items-center justify-between gap-3 text-sm">
+        <div className="flex flex-col">
+          <span className="text-xs text-muted-foreground">
+            {t("invest_stock_details.your_holdings")}
+          </span>
+          <span className="mt-1 font-semibold">
+            {sharesLoading ? (
+              "Checking..."
+            ) : userShares != null && Number(userShares) > 0 ? (
+              <div className="flex flex-col">
+                <span>
+                  {Number(userShares).toLocaleString(undefined, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 6,
+                  })}{" "}
+                  shares
+                </span>
+                {(tokensAsset?.price ?? latestChartPrice ?? token.usdPrice) != null && (
+                  <span className="text-muted-foreground text-xs font-normal mt-0.5">
+                    ≈ $
+                    {(
+                      Number(userShares) *
+                      (tokensAsset?.price ?? latestChartPrice ?? token.usdPrice ?? 0)
+                    ).toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    USDC
+                  </span>
+                )}
+              </div>
+            ) : (
+              "No shares detected"
+            )}
+          </span>
+        </div>
+
+        {isSunriseToken && (
+          <div
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shrink-0 ${
+              marketSession.isOpen
+                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
+            }`}
+            title={marketSession.sublabel}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                marketSession.isOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+              }`}
+            />
+            <span>{marketSession.label}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Actions */}
+      <div className="pt-1 flex flex-col sm:flex-row gap-3">
+        <Button
+          type="button"
+          className="flex-1 rounded-full font-semibold"
+          variant="default"
+          onClick={buyTrade.openDialog}
+        >
+          {t("invest_stock_details.buy")}
+        </Button>
+        <Button
+          type="button"
+          className="flex-1 rounded-full font-semibold"
+          variant="default"
+          onClick={sellTrade.openDialog}
+        >
+          {t("invest_stock_details.sell")}
+        </Button>
+      </div>
+    </div>
+  ) : null;
+
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Navigation />
       <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-6">
-        <button
-          type="button"
-          onClick={() => navigate("/invest/us-stocks")}
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t("invest_stock_details.back_to_us_stocks")}</span>
-        </button>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/invest/us-stocks")}
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t("invest_stock_details.back_to_us_stocks")}</span>
+          </button>
+
+          {isSunriseToken && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="rounded-full text-xs sm:text-sm inline-flex items-center gap-1.5"
+              onClick={() => setOrdersOpen(true)}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>My Orders</span>
+            </Button>
+          )}
+        </div>
 
         <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
           {loading && (
@@ -138,58 +257,28 @@ const InvestStockDetails = () => {
             <>
               <StockHeader
                 token={token}
+                sunriseToken={sunriseToken}
                 tokensAsset={tokensAsset}
                 latestChartPrice={latestChartPrice}
               />
 
-              <StockEnrichment
-                token={token}
-                tokensAsset={tokensAsset}
-                tokensLoading={tokensLoading}
-                tokensPriceChart={tokensPriceChart}
-                chartLastUpdated={chartLastUpdated}
-                chartRefreshing={chartRefreshing}
-                statBlocks={STAT_BLOCKS}
-              >
-                {/* User holdings */}
-                <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col text-sm">
-                  <span className="text-xs text-muted-foreground">{t("invest_stock_details.your_holdings")}</span>
-                  <span className="mt-1 font-semibold">
-                    {sharesLoading
-                      ? "Checking..."
-                      : userShares != null && Number(userShares) > 0
-                      ? (
-                          <div className="flex flex-col">
-                            <span>{Number(userShares).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} shares</span>
-                            <span className="text-muted-foreground text-xs font-normal mt-0.5">
-                              ≈ ${(Number(userShares) * (tokensAsset?.price ?? latestChartPrice ?? token.usdPrice ?? 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC
-                            </span>
-                          </div>
-                        )
-                      : "No shares detected"}
-                  </span>
-                </div>
-
-                {/* Actions */}
-                <div className="pt-2 flex flex-col sm:flex-row gap-3">
-                  <Button
-                    type="button"
-                    className="flex-1 rounded-full font-semibold"
-                    variant="default"
-                    onClick={buyTrade.openDialog}
-                  >
-                    {t("invest_stock_details.buy")}
-                  </Button>
-                  <Button
-                    type="button"
-                    className="flex-1 rounded-full font-semibold"
-                    variant="default"
-                    onClick={sellTrade.openDialog}
-                  >
-                    {t("invest_stock_details.sell")}
-                  </Button>
-                </div>
-              </StockEnrichment>
+              {isSunriseToken && sunriseToken ? (
+                <SunriseFundamentals detail={sunriseToken}>
+                  {holdingsAndActions}
+                </SunriseFundamentals>
+              ) : (
+                <StockEnrichment
+                  token={token}
+                  tokensAsset={tokensAsset}
+                  tokensLoading={tokensLoading}
+                  tokensPriceChart={tokensPriceChart}
+                  chartLastUpdated={chartLastUpdated}
+                  chartRefreshing={chartRefreshing}
+                  statBlocks={STAT_BLOCKS}
+                >
+                  {holdingsAndActions}
+                </StockEnrichment>
+              )}
             </>
           )}
         </div>
@@ -200,6 +289,7 @@ const InvestStockDetails = () => {
         trade={buyTrade}
         tokenSymbol={token?.symbol}
         direction="buy"
+        isSunriseToken={isSunriseToken}
         availableLabel={
           sharesLoading
             ? "Checking..."
@@ -212,6 +302,7 @@ const InvestStockDetails = () => {
         trade={sellTrade}
         tokenSymbol={token?.symbol}
         direction="sell"
+        isSunriseToken={isSunriseToken}
         availableLabel={
           sharesLoading
             ? "Checking..."
@@ -219,6 +310,14 @@ const InvestStockDetails = () => {
             ? `${userShares} ${token?.symbol}`
             : `0 ${token?.symbol}`
         }
+      />
+
+      {/* Sunrise RFQ Orders dialog */}
+      <SunriseOrdersDialog
+        open={ordersOpen}
+        onOpenChange={setOrdersOpen}
+        walletAddress={solanaAddress}
+        privyUserId={user?.id}
       />
     </div>
   );

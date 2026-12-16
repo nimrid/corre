@@ -100,20 +100,10 @@ const SaveRegular = () => {
         setPositionLoading(false);
       }
 
-      // Fetch wallet USDC balance via RPC
+      // Fetch wallet USDC balance via shared cached RPC helper
       try {
-        const { Connection, PublicKey } = await import("@solana/web3.js");
-        const connection = new Connection(
-          (import.meta.env.VITE_SOLANA_RPC ?? "https://solana-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj").replace(/^['"]|['"]$/g, "").trim(),
-          "confirmed",
-        );
-        const ownerPk = new PublicKey(selectedWallet.address);
-        const usdcMintPk = new PublicKey(USDC_MINT);
-        const resp = await connection.getParsedTokenAccountsByOwner(ownerPk, { mint: usdcMintPk });
-        const uiBalance = resp.value.reduce((sum, acc: any) => {
-          const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-          return sum + Number(amt || 0);
-        }, 0);
+        const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+        const uiBalance = await fetchSolanaUsdcBalance(selectedWallet.address);
         setUsdcWalletBalance(uiBalance);
       } catch {
         // Non-blocking; balance check will be skipped if fetch fails.

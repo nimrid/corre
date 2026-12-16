@@ -11,6 +11,7 @@ import userRoutes from "./routes/userRoutes.js";
 import transactionRoutes from "./routes/transactionRoutes.js";
 import savingsRoutes from "./routes/savingsRoutes.js";
 import stockRoutes from "./routes/stockRoutes.js";
+import sunriseRoutes from "./routes/sunriseRoutes.js";
 import withdrawalRoutes from "./routes/withdrawalRoutes.js";
 import gasSponsorshipRoutes from "./routes/gasSponsorshipRoutes.js";
 import pajSessionRoutes from "./routes/pajSessionRoutes.js";
@@ -19,6 +20,7 @@ import heliusWebhookRoutes from "./routes/heliusWebhook.js";
 import privyWebhookRoutes from "./routes/privyWebhook.js";
 import pajWebhookRoutes from "./routes/pajWebhook.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import rpcRoutes from "./routes/rpcRoutes.js";
 
 // ── Schema bootstrap
 import { runMigrations } from "./migrations.js";
@@ -339,11 +341,13 @@ app.use("/users", userRoutes);
 app.use("/transactions", transactionRoutes);
 app.use("/savings-activity", savingsRoutes);
 app.use("/stocks", stockRoutes);
+app.use("/sunrise", sunriseRoutes);
 app.use("/withdrawals", withdrawalRoutes);
 app.use("/gas-sponsorship", gasSponsorshipRoutes);
 app.use("/paj-session", pajSessionRoutes);
 app.use("/ai", aiRoutes);
 app.use("/admin", adminRoutes);
+app.use("/rpc", rpcRoutes);
 
 // ── Third-party integration routes ───────────────────────────────────────────
 app.use("/api/webhooks", heliusWebhookRoutes);
