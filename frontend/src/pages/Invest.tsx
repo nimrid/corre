@@ -327,7 +327,12 @@ const Invest = () => {
                               </span>
                               {stock.marketCap != null && (
                                 <>
-                                  <span aria-hidden="true">·</span>
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden sm:inline"
+                                  >
+                                    ·
+                                  </span>
                                   <span className="hidden sm:inline font-mono tabular-nums">
                                     Mkt cap {formatCompactUsd(stock.marketCap)}
                                   </span>

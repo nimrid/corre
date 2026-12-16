@@ -324,14 +324,13 @@ const Save = () => {
                       Savings option
                     </span>
                     <div
-                      role="tablist"
+                      role="group"
                       aria-label="Savings option"
                       className="grid grid-cols-2 gap-1.5 rounded-full border border-border bg-muted p-1"
                     >
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={selectedPool === "Standard"}
+                        aria-pressed={selectedPool === "Standard"}
                         onClick={() => setSelectedPool("Standard")}
                         className={cn(
                           "rounded-full py-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -347,8 +346,7 @@ const Save = () => {
                       </button>
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={selectedPool === "Shielded"}
+                        aria-pressed={selectedPool === "Shielded"}
                         onClick={() => setSelectedPool("Shielded")}
                         className={cn(
                           "rounded-full py-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
