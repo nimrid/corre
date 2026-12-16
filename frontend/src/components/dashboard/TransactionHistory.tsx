@@ -1,5 +1,13 @@
-import { PajTransaction } from "paj_ramp";
+import { useMemo, useState } from "react";
+import type { PajTransaction } from "paj_ramp";
 import { ExternalLink } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import {
+  type ActivityCategory,
+  type ActivityFilter,
+  filterActivityCategory,
+} from "@/utils/portfolioMath";
 
 export interface TransactionRow {
   id: number | string;
@@ -40,43 +48,7 @@ export interface SavingsActivityRow {
   createdAt: string;
 }
 
-const formatVaultLabel = (value: string): string => {
-  if (value === "lulo_vault_regular") {
-    return "Standard savings vault";
-  }
-  if (value === "lulo_vault_protected") {
-    return "Shielded savings vault";
-  }
-  return value;
-};
-
-const shortenAddress = (addr: string): string => {
-  if (!addr) return "";
-  if (addr.length <= 16) return addr;
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
-};
-
-const getExplorerUrl = (txSignature: string | null | undefined, chainType?: string): string | null => {
-  if (!txSignature) return null;
-  if (txSignature.startsWith("ord_") || txSignature.length < 20) return null;
-  const isArc = chainType?.toLowerCase() === "arc" || txSignature.startsWith("0x");
-  if (isArc) {
-    return `https://explorer.arc.io/tx/${txSignature}`;
-  }
-  return `https://solscan.io/tx/${txSignature}`;
-};
-
-const formatAmount = (val: string | number | undefined | null): string => {
-  if (val == null || val === "") return "0";
-  const num = typeof val === "number" ? val : parseFloat(String(val));
-  if (isNaN(num)) return String(val);
-  return num.toLocaleString("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 6,
-  });
-};
-
-interface TransactionHistoryProps {
+export interface TransactionHistoryProps {
   transactions: TransactionRow[];
   savingsActivity: SavingsActivityRow[];
   stockHistory: StockHistoryRow[];
@@ -89,6 +61,117 @@ interface TransactionHistoryProps {
   savingsError: string | null;
   fiatError: string | null;
 }
+
+interface NormalizedActivityItem {
+  key: string;
+  category: ActivityCategory;
+  sortDate: number;
+  title: string;
+  timestamp: string;
+  captionParts: string[];
+  statusLabel?: string;
+  statusTone?: "positive" | "pending" | "neutral";
+  signedAmount: string;
+  isPositive: boolean;
+  explorerUrl: string | null;
+}
+
+const DEFAULT_VISIBLE_LIMIT = 8;
+
+const FILTER_OPTIONS: { id: ActivityFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "trades", label: "Trades" },
+  { id: "savings", label: "Savings" },
+  { id: "transfers", label: "Transfers" },
+  { id: "bank", label: "Bank" },
+];
+
+const formatVaultLabel = (value: string): string => {
+  if (value === "lulo_vault_regular") {
+    return "Standard savings";
+  }
+  if (value === "lulo_vault_protected") {
+    return "Shielded savings";
+  }
+  return value;
+};
+
+const shortenAddress = (addr: string): string => {
+  if (!addr) return "";
+  if (addr.length <= 16) return addr;
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+};
+
+const formatCounterparty = (address: string): string => {
+  const labeled = formatVaultLabel(address);
+  if (labeled.startsWith("0x") || labeled.length > 20) {
+    return shortenAddress(labeled);
+  }
+  return labeled;
+};
+
+const getExplorerUrl = (
+  txSignature: string | null | undefined,
+  chainType?: string,
+): string | null => {
+  if (!txSignature) return null;
+  if (txSignature.startsWith("ord_") || txSignature.length < 20) return null;
+  const isArc =
+    chainType?.toLowerCase() === "arc" || txSignature.startsWith("0x");
+  if (isArc) {
+    return `https://explorer.arc.io/tx/${txSignature}`;
+  }
+  return `https://solscan.io/tx/${txSignature}`;
+};
+
+const formatAmount = (val: string | number | undefined | null): string => {
+  if (val == null || val === "") return "0";
+  const num = typeof val === "number" ? val : parseFloat(String(val));
+  if (Number.isNaN(num)) return String(val);
+  return Math.abs(num).toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 6,
+  });
+};
+
+const parseSortDate = (value: string | Date | null | undefined): number => {
+  if (!value) return 0;
+  const time = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(time) ? time : 0;
+};
+
+const formatTimestamp = (value: string | Date | null | undefined): string => {
+  if (!value) return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+};
+
+const formatFiatStatus = (
+  status: string,
+): { label: string; tone: "positive" | "pending" | "neutral" } => {
+  const normalized = status.toUpperCase();
+  if (normalized === "COMPLETED" || normalized === "SUCCESSFUL") {
+    return { label: "Completed", tone: "positive" };
+  }
+  if (normalized === "PENDING" || normalized === "INIT" || normalized === "PAID") {
+    return {
+      label: normalized === "PAID" ? "Paid" : "Pending",
+      tone: "pending",
+    };
+  }
+  const readable = normalized
+    ? normalized.charAt(0) + normalized.slice(1).toLowerCase()
+    : "";
+  return { label: readable, tone: "neutral" };
+};
 
 export const TransactionHistory = ({
   transactions,
@@ -103,266 +186,366 @@ export const TransactionHistory = ({
   savingsError,
   fiatError,
 }: TransactionHistoryProps) => {
+  const [activeFilter, setActiveFilter] = useState<ActivityFilter>("all");
+  const [showAll, setShowAll] = useState(false);
+
+  const normalizedItems = useMemo<NormalizedActivityItem[]>(() => {
+    const items: NormalizedActivityItem[] = [];
+
+    transactions.forEach((tx, idx) => {
+      const isOfframp = tx.source === "offramp";
+      const isOnramp = tx.source === "onramp";
+      const isArc = tx.chainType?.toLowerCase() === "arc";
+      const isPositive = tx.direction === "incoming" && !isOfframp;
+      const assetSymbol = tx.assetSymbol || "USDC";
+
+      let title =
+        tx.direction === "incoming"
+          ? `Received ${assetSymbol}`
+          : `Sent ${assetSymbol}`;
+      if (isOfframp) title = "Bank withdrawal";
+      if (isOnramp) title = "Bank deposit";
+
+      const counterparty =
+        tx.direction === "incoming"
+          ? tx.fromAddress
+            ? `From ${formatCounterparty(tx.fromAddress)}`
+            : ""
+          : tx.toAddress
+            ? `To ${formatCounterparty(tx.toAddress)}`
+            : "";
+
+      const networkLabel = isArc ? "Arc" : "Solana";
+      const captionParts = [counterparty, networkLabel].filter(Boolean);
+
+      items.push({
+        key: `tx-${tx.id}-${idx}`,
+        category: "transfers",
+        sortDate: parseSortDate(tx.createdAt),
+        title,
+        timestamp: formatTimestamp(tx.createdAt),
+        captionParts,
+        signedAmount: `${isPositive ? "+" : "-"}${formatAmount(tx.amount)} ${assetSymbol}`,
+        isPositive,
+        explorerUrl: getExplorerUrl(tx.txSignature, tx.chainType),
+      });
+    });
+
+    savingsActivity.forEach((sa, idx) => {
+      const vaultLabel =
+        sa.vaultType === "regular" ? "Standard savings" : "Shielded savings";
+      const isDeposit = sa.direction === "deposit";
+
+      items.push({
+        key: `sa-${sa.id}-${idx}`,
+        category: "savings",
+        sortDate: parseSortDate(sa.createdAt),
+        title: isDeposit
+          ? `Deposited to ${vaultLabel}`
+          : `Withdrew from ${vaultLabel}`,
+        timestamp: formatTimestamp(sa.createdAt),
+        captionParts: ["Savings"],
+        signedAmount: `${isDeposit ? "+" : "-"}${formatAmount(sa.amount)} USDC`,
+        isPositive: isDeposit,
+        explorerUrl: getExplorerUrl(sa.txSignature, "solana"),
+      });
+    });
+
+    stockHistory.forEach((sh, idx) => {
+      const isBuy = sh.side === "buy";
+      const ticker = sh.stockSymbol || sh.stockName || "US stock";
+      const captionParts: string[] = [];
+      if (sh.stockName && sh.stockName !== ticker) {
+        captionParts.push(sh.stockName);
+      }
+      if (sh.sharesAmount) {
+        captionParts.push(`${formatAmount(sh.sharesAmount)} shares`);
+      }
+
+      items.push({
+        key: `sh-${sh.id}-${idx}`,
+        category: "trades",
+        sortDate: parseSortDate(sh.createdAt),
+        title: isBuy ? `Bought ${ticker}` : `Sold ${ticker}`,
+        timestamp: formatTimestamp(sh.createdAt),
+        captionParts,
+        signedAmount: `${isBuy ? "-" : "+"}${formatAmount(sh.usdcAmount)} USDC`,
+        isPositive: !isBuy,
+        explorerUrl: getExplorerUrl(sh.txSignature, "solana"),
+      });
+    });
+
+    privateMarketHistory
+      .filter((pm) => pm?.status === "CONFIRMED")
+      .forEach((pm, idx) => {
+        const assetName =
+          pm.investmentId === "nilep-palm-oil"
+            ? "Palm Oil Mill Operations"
+            : pm.investmentName || pm.investmentId || "Private Market";
+
+        const captionParts = ["Private market"];
+        if (pm.expectedShares) {
+          captionParts.push(`${pm.expectedShares}% share`);
+        }
+
+        const amountValue = Number(pm.amount ?? 0);
+        const formattedNaira = Number.isFinite(amountValue)
+          ? Math.abs(amountValue).toLocaleString("en-US")
+          : String(pm.amount ?? "0");
+
+        items.push({
+          key: `pm-${pm.id ?? idx}-${idx}`,
+          category: "trades",
+          sortDate: parseSortDate(pm.createdAt),
+          title: `Invested in ${assetName}`,
+          timestamp: formatTimestamp(pm.createdAt),
+          captionParts,
+          signedAmount: `-₦${formattedNaira}`,
+          isPositive: false,
+          explorerUrl: getExplorerUrl(
+            pm.txSignature || pm.signature,
+            pm.chainType,
+          ),
+        });
+      });
+
+    fiatTransactions.forEach((ft, idx) => {
+      const extra = ft as unknown as Record<string, unknown>;
+      const txType = String(ft.transactionType ?? "").toUpperCase();
+      const isBuy = txType === "ON_RAMP" || txType === "ONRAMP";
+
+      const ftChain =
+        typeof extra.chain === "string" ? extra.chain.toUpperCase() : "";
+      const ftMint =
+        typeof ft.mint === "string" ? ft.mint.toLowerCase() : "";
+      const isArc =
+        ftChain === "ARC" ||
+        ftMint === "0x3600000000000000000000000000000000000000";
+
+      const txHash =
+        ft.signature ||
+        (typeof extra.txHash === "string" ? extra.txHash : null) ||
+        (typeof extra.transactionHash === "string"
+          ? extra.transactionHash
+          : null);
+
+      const currency = ft.currency ? String(ft.currency) : "";
+      const fiatRaw = ft.fiatAmount ?? ft.amount;
+      const fiatDisplay =
+        !currency || currency === "NGN"
+          ? `₦${formatAmount(fiatRaw)}`
+          : `${currency} ${formatAmount(fiatRaw)}`;
+
+      const statusInfo = formatFiatStatus(String(ft.status ?? ""));
+      const captionParts = [fiatDisplay, isArc ? "Arc" : "Solana"];
+
+      items.push({
+        key: `ft-${ft.id}-${idx}`,
+        category: "bank",
+        sortDate: parseSortDate(ft.createdAt),
+        title: isBuy ? "Bank deposit" : "Bank withdrawal",
+        timestamp: formatTimestamp(ft.createdAt),
+        captionParts,
+        statusLabel: statusInfo.label || undefined,
+        statusTone: statusInfo.tone,
+        signedAmount: `${isBuy ? "+" : "-"}${formatAmount(ft.usdcAmount ?? ft.amount)} USDC`,
+        isPositive: isBuy,
+        explorerUrl: txHash
+          ? getExplorerUrl(txHash, isArc ? "arc" : "solana")
+          : null,
+      });
+    });
+
+    return items.sort((a, b) => b.sortDate - a.sortDate);
+  }, [
+    transactions,
+    savingsActivity,
+    stockHistory,
+    privateMarketHistory,
+    fiatTransactions,
+  ]);
+
+  const filteredItems = useMemo(
+    () =>
+      normalizedItems.filter((item) =>
+        filterActivityCategory(item.category, activeFilter),
+      ),
+    [normalizedItems, activeFilter],
+  );
+
+  const visibleItems = showAll
+    ? filteredItems
+    : filteredItems.slice(0, DEFAULT_VISIBLE_LIMIT);
+
+  const isLoading = txLoading || savingsLoading || fiatLoading;
+  const errorMessage = txError || savingsError || fiatError;
+
+  const handleFilterChange = (nextFilter: ActivityFilter) => {
+    setActiveFilter(nextFilter);
+    setShowAll(false);
+  };
+
   return (
-    <div className="glass-card p-6 order-4">
-      <h2 className="text-2xl font-semibold mb-4">Transaction History</h2>
-      {txLoading || savingsLoading || fiatLoading ? (
-        <div className="text-center py-8 text-muted-foreground">
-          <p>Loading transactions...</p>
+    <section
+      aria-label="Recent activity"
+      className="rounded-2xl border border-border bg-card p-6"
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-border">
+        <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+          Recent activity
+        </h2>
+
+        <div
+          role="group"
+          aria-label="Filter activity by category"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {FILTER_OPTIONS.map((option) => {
+            const isActive = activeFilter === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => handleFilterChange(option.id)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isActive
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                {option.label}
+              </button>
+            );
+          })}
         </div>
-      ) : txError || savingsError || fiatError ? (
-        <div className="text-center py-8 text-red-500 text-sm">
-          <p>{txError || savingsError || fiatError}</p>
+      </div>
+
+      {isLoading ? (
+        <div className="divide-y divide-border" aria-busy="true">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div
+              key={index}
+              className="flex items-center justify-between gap-4 py-4"
+            >
+              <div className="space-y-2 flex-1">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-3 w-56" />
+              </div>
+              <Skeleton className="h-4 w-24 shrink-0" />
+            </div>
+          ))}
         </div>
-      ) : !transactions.length && !savingsActivity.length && !stockHistory.length && !fiatTransactions.length && !privateMarketHistory.filter(pm => pm.status === "CONFIRMED").length ? (
-        <div className="text-center py-8 text-muted-foreground">
-          <p>No transactions yet.</p>
+      ) : errorMessage ? (
+        <div className="py-10 text-center">
+          <p className="text-sm text-destructive">{errorMessage}</p>
+        </div>
+      ) : normalizedItems.length === 0 ? (
+        <div className="py-10 text-center space-y-1">
+          <p className="text-sm font-medium text-foreground">No activity yet</p>
+          <p className="text-xs text-muted-foreground">
+            Deposits, savings moves, and trades will show up here.
+          </p>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="py-10 text-center space-y-2">
+          <p className="text-sm text-muted-foreground">
+            No {activeFilter} activity yet.
+          </p>
+          <button
+            type="button"
+            onClick={() => handleFilterChange("all")}
+            className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground transition-colors"
+          >
+            Show all activity
+          </button>
         </div>
       ) : (
-        <div className="space-y-3 max-h-80 overflow-y-auto">
-          {/* Combine and sort transactions and savings activity by date */}
-          {[
-            ...transactions.map((tx) => ({
-              ...tx,
-              type: "transfer" as const,
-              sortDate: new Date(tx.createdAt).getTime(),
-            })),
-            ...savingsActivity.map((sa) => ({
-              ...sa,
-              type: "savings" as const,
-              sortDate: new Date(sa.createdAt).getTime(),
-            })),
-            ...stockHistory.map((sh) => ({
-              ...sh,
-              type: "stock" as const,
-              sortDate: new Date(sh.createdAt).getTime(),
-            })),
-            ...fiatTransactions.map((ft) => ({
-              ...ft,
-              type: "fiat" as const,
-              sortDate: new Date(ft.createdAt || Date.now()).getTime(),
-            })),
-            ...privateMarketHistory.filter(pm => pm.status === "CONFIRMED").map((pm) => ({
-              ...pm,
-              type: "private_market" as const,
-              sortDate: new Date(pm.createdAt).getTime(),
-            })),
-          ]
-            .sort((a, b) => b.sortDate - a.sortDate)
-            .map((item, idx) => {
-              const itemDate = new Date((item as any).createdAt || Date.now()).toLocaleString(undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              });
+        <>
+          <ul className="divide-y divide-border">
+            {visibleItems.map((item) => (
+              <li
+                key={item.key}
+                className="flex items-start justify-between gap-4 py-3.5 first:pt-4 last:pb-2"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {item.title}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                    <span>{item.timestamp}</span>
+                    {item.captionParts.map((part, partIdx) => (
+                      <span
+                        key={`${item.key}-part-${partIdx}`}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{part}</span>
+                      </span>
+                    ))}
+                    {item.statusLabel && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={cn(
+                            "font-medium",
+                            item.statusTone === "positive"
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : item.statusTone === "pending"
+                                ? "text-amber-700 dark:text-amber-400"
+                                : "text-muted-foreground",
+                          )}
+                        >
+                          {item.statusLabel}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-              if (item.type === "transfer") {
-                const tx = item as TransactionRow;
-                const isOfframp = tx.source === "offramp";
-                const isOnramp = tx.source === "onramp";
-                const isArc = tx.chainType?.toLowerCase() === "arc";
-                const explorerUrl = getExplorerUrl(tx.txSignature, tx.chainType);
+                <div className="flex shrink-0 items-center gap-2 pt-0.5">
+                  <span
+                    className={cn(
+                      "font-mono tabular-nums text-sm font-medium text-right",
+                      item.isPositive
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-foreground",
+                    )}
+                  >
+                    {item.signedAmount}
+                  </span>
 
-                let actionLabel = tx.direction === "incoming" ? "Received" : "Sent";
-                if (isOfframp) actionLabel = "Bank Off-Ramp";
-                if (isOnramp) actionLabel = "Fiat On-Ramp";
+                  {item.explorerUrl && (
+                    <a
+                      href={item.explorerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`View receipt for ${item.title}`}
+                      title="View receipt"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
 
-                return (
-                  <div key={`tx-${tx.id}-${idx}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 rounded-xl bg-secondary/30 text-sm border border-border/40 hover:border-primary/30 transition-all duration-200">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className={
-                          isOfframp
-                            ? "text-amber-500 font-bold"
-                            : tx.direction === "incoming"
-                            ? "text-emerald-500 font-bold"
-                            : "text-rose-500 font-bold"
-                        }>
-                          {actionLabel}
-                        </span>
-                        <span className="font-mono text-base font-medium">{formatAmount(tx.amount)} {tx.assetSymbol}</span>
-                        {isArc ? (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                            Arc
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                            Solana
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-muted-foreground opacity-80 space-y-0.5">
-                        <div>
-                          <span className="font-medium text-foreground/70">From:</span>{" "}
-                          <span className="font-mono">
-                            {formatVaultLabel(tx.fromAddress).startsWith("0x") || formatVaultLabel(tx.fromAddress).length > 20
-                              ? shortenAddress(formatVaultLabel(tx.fromAddress))
-                              : formatVaultLabel(tx.fromAddress)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="font-medium text-foreground/70">To:</span>{" "}
-                          <span className="font-mono">
-                            {formatVaultLabel(tx.toAddress).startsWith("0x") || formatVaultLabel(tx.toAddress).length > 20
-                              ? shortenAddress(formatVaultLabel(tx.toAddress))
-                              : formatVaultLabel(tx.toAddress)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-2 sm:mt-0 sm:text-right text-xs text-muted-foreground space-y-1">
-                      <div className="font-semibold text-foreground/90">{itemDate}</div>
-                      <div className="flex items-center sm:justify-end gap-1.5 flex-wrap">
-                        <span className="uppercase tracking-widest text-[10px] font-bold opacity-60">
-                          {isOfframp ? "Bank Withdrawal" : isOnramp ? "Fiat Deposit" : tx.source === "onchain" ? "On-chain Transfer" : `${isArc ? "Arc" : "Solana"} Transfer`}
-                        </span>
-                        {explorerUrl && (
-                          <a
-                            href={explorerUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[10px] text-primary/80 hover:text-primary transition-colors underline"
-                            title="View on Explorer"
-                          >
-                            <span>View</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              } else if (item.type === "savings") {
-                const sa = item as SavingsActivityRow;
-                return (
-                  <div key={`sa-${sa.id}-${idx}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 rounded-xl bg-blue-500/5 text-sm border border-blue-500/20 hover:border-blue-500/40 transition-all duration-200">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className={sa.direction === "deposit" ? "text-blue-500 font-bold" : "text-orange-500 font-bold"}>
-                          {sa.direction === "deposit" ? "Savings Deposit" : "Savings Withdrawal"}
-                        </span>
-                        <span className="font-mono text-base font-medium">{formatAmount(sa.amount)} USDC</span>
-                      </div>
-                      <div className="text-xs text-muted-foreground opacity-80">
-                        <span className="font-medium text-foreground/70">Vault:</span> {sa.vaultType === "regular" ? "Standard Yield" : "Shielded Yield"}
-                      </div>
-                    </div>
-                    <div className="mt-2 sm:mt-0 sm:text-right text-xs text-muted-foreground space-y-1">
-                      <div className="font-semibold text-foreground/90">{itemDate}</div>
-                    </div>
-                  </div>
-                );
-              } else if (item.type === "fiat") {
-                const ft = item as PajTransaction;
-                const isBuy = ft.transactionType === "ON_RAMP";
-                const ftChain = (ft as any).chain ? String((ft as any).chain).toUpperCase() : "";
-                const ftMint = (ft as any).mint ? String((ft as any).mint).toLowerCase() : "";
-                const isArc = ftChain === "ARC" || ftMint === "0x3600000000000000000000000000000000000000";
-                const txHash = (ft as any).signature || (ft as any).txHash || (ft as any).transactionHash;
-                const explorerUrl = txHash ? getExplorerUrl(txHash, isArc ? "arc" : "solana") : null;
-
-                return (
-                  <div key={`ft-${ft.id}-${idx}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 rounded-xl bg-orange-500/5 text-sm border border-orange-500/20 hover:border-orange-500/40 transition-all duration-200">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className={isBuy ? "text-emerald-500 font-bold" : "text-amber-500 font-bold"}>
-                          {isBuy ? "Bought USDC (Fiat)" : "Sold USDC (Fiat)"}
-                        </span>
-                        <span className="font-mono text-base font-medium">{formatAmount(ft.usdcAmount ?? ft.amount)} USDC</span>
-                        {isArc ? (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                            Arc
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                            Solana
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-muted-foreground opacity-80 space-y-0.5">
-                        <div><span className="font-medium text-foreground/70">Fiat Amount:</span> {(ft as any).currency ? `${(ft as any).currency} ` : "₦"}{formatAmount(ft.fiatAmount ?? ft.amount)}</div>
-                        {(ft as any).rate && <div><span className="font-medium text-foreground/70">Rate:</span> {formatAmount((ft as any).rate)} {(ft as any).currency || "NGN"}/USDC</div>}
-                        <div>
-                          <span className="font-medium text-foreground/70">Status:</span>{" "}
-                          <span className={
-                            ft.status === "COMPLETED" || ft.status === "SUCCESSFUL"
-                              ? "text-emerald-400 font-medium"
-                              : ft.status === "PENDING" || ft.status === "INIT"
-                              ? "text-amber-400 font-medium"
-                              : "text-muted-foreground"
-                          }>
-                            {ft.status}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-2 sm:mt-0 sm:text-right text-xs text-muted-foreground space-y-1">
-                      <div className="font-semibold text-foreground/90">{itemDate}</div>
-                      <div className="flex items-center sm:justify-end gap-1.5 flex-wrap">
-                        <div className="uppercase tracking-widest text-[10px] font-bold opacity-60">Fiat {isBuy ? "Deposit" : "Withdrawal"}</div>
-                        {explorerUrl && (
-                          <a
-                            href={explorerUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[10px] text-primary/80 hover:text-primary transition-colors underline"
-                            title="View on Explorer"
-                          >
-                            <span>View</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              } else if (item.type === "stock") {
-                const sh = item as StockHistoryRow;
-                return (
-                  <div key={`sh-${sh.id}-${idx}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 rounded-xl bg-purple-500/5 text-sm border border-purple-500/20 hover:border-purple-500/40 transition-all duration-200">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className={sh.side === "buy" ? "text-purple-500 font-bold" : "text-rose-500 font-bold"}>
-                          {sh.side === "buy" ? "Bought" : "Sold"} {sh.stockSymbol}
-                        </span>
-                        <span className="font-mono text-base font-medium">{formatAmount(sh.usdcAmount)} USDC</span>
-                      </div>
-                      <div className="text-xs text-muted-foreground opacity-80">
-                        <div><span className="font-medium text-foreground/70">Asset:</span> {sh.stockName}</div>
-                        {sh.sharesAmount && <div><span className="font-medium text-foreground/70">Shares:</span> {formatAmount(sh.sharesAmount)}</div>}
-                      </div>
-                    </div>
-                    <div className="mt-2 sm:mt-0 sm:text-right text-xs text-muted-foreground space-y-1">
-                      <div className="font-semibold text-foreground/90">{itemDate}</div>
-                    </div>
-                  </div>
-                );
-              } else if (item.type === "private_market") {
-                const pm = item as any;
-                return (
-                  <div key={`pm-${pm.id}-${idx}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 rounded-xl bg-green-500/5 text-sm border border-green-500/20 hover:border-green-500/40 transition-all duration-200">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-green-500 font-bold">
-                          Invested in Private Market
-                        </span>
-                        <span className="font-mono text-base font-medium">₦{Number(pm.amount).toLocaleString()}</span>
-                      </div>
-                      <div className="text-xs text-muted-foreground opacity-80">
-                        <div><span className="font-medium text-foreground/70">Asset:</span> {pm.investmentId === "nilep-palm-oil" ? "Palm Oil Mill Operations" : pm.investmentId}</div>
-                        {pm.expectedShares && <div><span className="font-medium text-foreground/70">Expected Share:</span> {pm.expectedShares}%</div>}
-                      </div>
-                    </div>
-                    <div className="mt-2 sm:mt-0 sm:text-right text-xs text-muted-foreground space-y-1">
-                      <div className="font-semibold text-foreground/90">{itemDate}</div>
-                    </div>
-                  </div>
-                );
-              }
-              
-              return null;
-            })}
-        </div>
+          {filteredItems.length > DEFAULT_VISIBLE_LIMIT && (
+            <div className="mt-4 flex justify-center border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setShowAll((prev) => !prev)}
+                className="rounded-full border border-border bg-background px-4 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {showAll ? "Show less" : `Show all (${filteredItems.length})`}
+              </button>
+            </div>
+          )}
+        </>
       )}
-    </div>
+    </section>
   );
 };
