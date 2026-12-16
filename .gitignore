@@ -63,3 +63,7 @@ backend/check_db.js
 *.wmv
 frontend/.env.production
 .worktrees/
+
+# Local design & planning artifacts
+.brand-preview/
+.superpowers/

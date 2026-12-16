@@ -35,6 +35,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSessionMonitor } from "@/hooks/useSessionMonitor";
 import { SessionExpiredModal } from "@/components/SessionExpiredModal";
+import { ThemeProvider } from "next-themes";
 
 const ReferralRedirect = () => {
   const { slug } = useParams();
@@ -102,97 +103,97 @@ const App = () => {
     };
   }, []);
 
-  if (!ready) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background via-background to-muted text-foreground px-4">
-        <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card/80 shadow-sm px-6 py-8 space-y-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mb-1">
-            {isOnline ? (
-              <ShieldCheck className="h-6 w-6" />
-            ) : (
-              <WifiOff className="h-6 w-6" />
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <h1 className="text-lg font-semibold tracking-tight">
-              {isOnline ? "Securing your session" : "You're offline"}
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              {isOnline
-                ? "We're connecting to your Privy wallet and syncing balances. This usually takes just a moment."
-                : "We couldn't reach our authentication service. Your funds remain safe on-chain – check your connection and try again."}
-            </p>
-          </div>
-
-          <div className="flex flex-col items-center gap-3 pt-2">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="relative inline-flex h-3 w-3">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40 opacity-75" />
-                <span className="relative inline-flex h-3 w-3 rounded-full bg-primary" />
-              </span>
-              <span>
-                {isOnline
-                  ? "Auto-retrying connection"
-                  : "Waiting for internet connection"}
-              </span>
+  return (
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="corre-theme">
+      {!ready ? (
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background via-background to-muted text-foreground px-4">
+          <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card/80 shadow-sm px-6 py-8 space-y-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mb-1">
+              {isOnline ? (
+                <ShieldCheck className="h-6 w-6" />
+              ) : (
+                <WifiOff className="h-6 w-6" />
+              )}
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="inline-flex items-center gap-1.5"
-              onClick={() => window.location.reload()}
-            >
-              <RefreshCw className="h-3 w-3" />
-              Refresh app
-            </Button>
+            <div className="space-y-1">
+              <h1 className="text-lg font-semibold tracking-tight">
+                {isOnline ? "Securing your session" : "You're offline"}
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                {isOnline
+                  ? "We're connecting to your Privy wallet and syncing balances. This usually takes just a moment."
+                  : "We couldn't reach our authentication service. Your funds remain safe on-chain – check your connection and try again."}
+              </p>
+            </div>
+
+            <div className="flex flex-col items-center gap-3 pt-2">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="relative inline-flex h-3 w-3">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40 opacity-75" />
+                  <span className="relative inline-flex h-3 w-3 rounded-full bg-primary" />
+                </span>
+                <span>
+                  {isOnline
+                    ? "Auto-retrying connection"
+                    : "Waiting for internet connection"}
+                </span>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="inline-flex items-center gap-1.5"
+                onClick={() => window.location.reload()}
+              >
+                <RefreshCw className="h-3 w-3" />
+                Refresh app
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Sonner />
-        <BrowserRouter>
-          <ScrollToTop />
-          <SessionExpiredModal open={sessionExpired} onOpenChange={setSessionExpired} />
-          <Routes>
-            <Route path="/" element={<Index />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/home" element={<Home />} />
-            <Route path="/send" element={<Send />} />
-            <Route path="/send/wallet" element={<SendWallet />} />
-            <Route path="/send/bank" element={<SendBank />} />
-            <Route path="/save" element={<Save />} />
-            <Route path="/save/regular" element={<SaveRegular />} />
-            <Route path="/save/protected" element={<SaveProtected />} />
-            <Route path="/invest" element={<Invest />} />
-            <Route path="/invest/us-stocks" element={<InvestUSStocks />} />
-            <Route path="/invest/us-stocks/:mint" element={<InvestStockDetails />} />
-            <Route path="/invest/private-market" element={<InvestPrivateMarket />} />
-            <Route path="/invest/private-market/:id" element={<InvestPrivateMarketDetails />} />
-            <Route path="/send/bank/africa" element={<SendBankAfrica />} />
-            <Route path="/buy-usdc" element={<BuyUSDC />} />
-            <Route path="/buy-usdc/naira" element={<BuyUSDCNaira />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/privacy" element={<Privacy />} />
-            <Route path="/disclaimer" element={<Disclaimer />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/referrals" element={<Referrals />} />
-            <Route path="/ai-guide" element={<AIGuide />} />
-            <Route path="/r/:slug" element={<ReferralRedirect />} />
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-      </TooltipProvider>
-    </QueryClientProvider>
+      ) : (
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <Toaster />
+            <Sonner />
+            <BrowserRouter>
+              <ScrollToTop />
+              <SessionExpiredModal open={sessionExpired} onOpenChange={setSessionExpired} />
+              <Routes>
+                <Route path="/" element={<Index />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/home" element={<Home />} />
+                <Route path="/send" element={<Send />} />
+                <Route path="/send/wallet" element={<SendWallet />} />
+                <Route path="/send/bank" element={<SendBank />} />
+                <Route path="/save" element={<Save />} />
+                <Route path="/save/regular" element={<SaveRegular />} />
+                <Route path="/save/protected" element={<SaveProtected />} />
+                <Route path="/invest" element={<Invest />} />
+                <Route path="/invest/us-stocks" element={<InvestUSStocks />} />
+                <Route path="/invest/us-stocks/:mint" element={<InvestStockDetails />} />
+                <Route path="/invest/private-market" element={<InvestPrivateMarket />} />
+                <Route path="/invest/private-market/:id" element={<InvestPrivateMarketDetails />} />
+                <Route path="/send/bank/africa" element={<SendBankAfrica />} />
+                <Route path="/buy-usdc" element={<BuyUSDC />} />
+                <Route path="/buy-usdc/naira" element={<BuyUSDCNaira />} />
+                <Route path="/terms" element={<Terms />} />
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/disclaimer" element={<Disclaimer />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/referrals" element={<Referrals />} />
+                <Route path="/ai-guide" element={<AIGuide />} />
+                <Route path="/r/:slug" element={<ReferralRedirect />} />
+                {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </BrowserRouter>
+          </TooltipProvider>
+        </QueryClientProvider>
+      )}
+    </ThemeProvider>
   );
 };
 
