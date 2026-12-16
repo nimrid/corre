@@ -1,41 +1,51 @@
-import Navigation from "@/components/Navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { usePrivy, useWallets as useEvmWallets } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
-import { useEffect, useRef, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
-import { Copy, ChevronDown, QrCode, Plus, Wallet, ExternalLink, ShieldCheck, RefreshCw } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
-import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Copy,
+  PiggyBank,
+  Plus,
+  RefreshCw,
+  Shield,
+  TrendingUp,
+} from "lucide-react";
+import { AppShell, useAppShell } from "@/components/layout/AppShell";
+import { MCPAgentBanner } from "@/components/MCPAgentBanner";
+import { TransactionHistory } from "@/components/dashboard/TransactionHistory";
+import { WalletQRDialog } from "@/components/dashboard/WalletComponents";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { US_STOCK_TOKENS } from "@/config/usStockTokens";
-import { fetchSunriseStocks, type SunriseStockItem } from "@/services/sunriseService";
 import { RWA_TOKENS } from "@/config/rwaTokens";
 import {
-  getGetEquityConnection,
-  fetchUserRwaHolding,
-  fetchRwaAsset,
-  fetchJupiterExchangeRate,
-} from "@/services/getEquityService";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { QRCodeSVG } from "qrcode.react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { apiFetch } from "@/services/apiClient";
-import { fetchTokensAsset } from "@/services/tokensService";
-import { getAllTransactions } from "paj_ramp";
-import type { PajTransaction } from "paj_ramp";
+  usePortfolioBalances,
+  type WalletBalanceInput,
+} from "@/hooks/usePortfolioBalances";
 import { usePajSession } from "@/hooks/usePajSession";
-
-import { TotalBalance } from "@/components/dashboard/BalanceComponents";
-import { WalletRow, LinkedWalletRow } from "@/components/dashboard/WalletComponents";
-import { TransactionHistory } from "@/components/dashboard/TransactionHistory";
 import { useTransactionHistory } from "@/hooks/useTransactionHistory";
-import MCPAgentBanner from "@/components/MCPAgentBanner";
+import { apiFetch } from "@/services/apiClient";
+import {
+  fetchJupiterExchangeRate,
+  fetchRwaAsset,
+  fetchUserRwaHolding,
+  getGetEquityConnection,
+} from "@/services/getEquityService";
+import {
+  fetchSunriseStocks,
+  type SunriseStockItem,
+} from "@/services/sunriseService";
+import { fetchTokensAsset } from "@/services/tokensService";
+import {
+  computePortfolioSummary,
+  type WalletNetwork,
+} from "@/utils/portfolioMath";
+import { cn } from "@/lib/utils";
 
 interface StockHolding {
   mint: string;
@@ -51,86 +61,266 @@ interface StockHolding {
   localSymbol?: string;
 }
 
+interface PrivyLinkedAccountLike {
+  type?: string;
+  chainType?: string;
+  chain_type?: string;
+  chain?: string;
+  address?: string;
+  walletClientType?: string;
+}
 
+interface PrivyWalletLike {
+  type?: string;
+  address?: string;
+  walletClientType?: string;
+  standardWallet?: {
+    name?: string;
+  };
+}
 
-const Home = () => {
+interface UnifiedHoldingRow {
+  key: string;
+  kind: "us-stock" | "african-market" | "savings-shielded" | "savings-standard";
+  title: string;
+  sublabel: string;
+  to: string;
+  sortUsdValue: number;
+  primaryValue: string;
+  secondaryValue?: string;
+  tertiaryValue?: string;
+  iconUrl?: string;
+  fallbackText?: string;
+}
+
+const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatUsd(value: number): string {
+  return USD_FORMATTER.format(Number.isFinite(value) ? value : 0);
+}
+
+function formatShares(amount: number): string {
+  return amount.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+  });
+}
+
+function truncateAddress(address: string): string {
+  if (!address) return "";
+  if (address.length <= 14) return address;
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function getSolanaWalletLabel(wallet: PrivyWalletLike): string {
+  const standardName = wallet.standardWallet?.name;
+  if (standardName) {
+    return standardName.toLowerCase().includes("privy")
+      ? "Embedded"
+      : standardName;
+  }
+  if (!wallet.walletClientType || wallet.walletClientType === "privy") {
+    return "Embedded";
+  }
+  return String(wallet.walletClientType);
+}
+
+const HomeContent = () => {
   const { ready, authenticated, user } = usePrivy();
   const { wallets: evmWallets, ready: evmWalletsReady } = useEvmWallets();
-  const { wallets: solanaWalletsList, ready: solanaWalletsReady } = useSolanaWallets();
-  const walletsReady = evmWalletsReady && solanaWalletsReady;
-  const wallets = [...evmWallets, ...solanaWalletsList];
-
+  const { wallets: solanaWalletsList, ready: solanaWalletsReady } =
+    useSolanaWallets();
+  const { openWallets } = useAppShell();
   const navigate = useNavigate();
+
+  const walletsReady = evmWalletsReady && solanaWalletsReady;
   const hasSyncedRef = useRef(false);
-  const [activeNetwork, setActiveNetwork] = useState<"solana" | "arc">("solana");
-  const [stocksOpen, setStocksOpen] = useState(false);
-  const [stockBalances, setStockBalances] = useState<StockHolding[] | null>(null);
+  const fetchedStocksAddressRef = useRef<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const [activeNetwork, setActiveNetwork] = useState<WalletNetwork>("solana");
+  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
+  const [stockBalances, setStockBalances] = useState<StockHolding[] | null>(
+    null,
+  );
   const [stocksLoading, setStocksLoading] = useState(false);
   const [stocksError, setStocksError] = useState<string | null>(null);
 
   const { sessionToken } = usePajSession();
 
-  const linkedWallets = (user?.linkedAccounts ?? []).filter(
-    (a: any) => a.type === "wallet" || a.type === "smart_wallet"
-  );
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
-  const linkedSolana = linkedWallets.filter(
-    (a: any) => a.chainType === "solana" || a.chain === "solana"
-  );
-  const linkedEthereum = linkedWallets.filter(
-    (a: any) =>
-      a.chainType === "ethereum" ||
-      a.chain === "ethereum" ||
-      (typeof a.address === "string" && a.address.startsWith("0x"))
-  );
+  // Redirect unauthenticated visitors back to landing
+  useEffect(() => {
+    if (ready && !authenticated) {
+      navigate("/");
+    }
+  }, [ready, authenticated, navigate]);
 
-  const solanaWallets = solanaWalletsList.length
-    ? solanaWalletsList
-    : (evmWallets as any[]).filter((w) => w.walletClientType === "solana");
+  // Extract deduplication-ready wallet inputs matching AppShell for React Query cache sharing
+  const {
+    solanaWalletInputs,
+    arcWalletInputs,
+    primarySolanaAddress,
+    primaryArcAddress,
+  } = useMemo(() => {
+    if (!authenticated || !user) {
+      return {
+        solanaWalletInputs: [] as WalletBalanceInput[],
+        arcWalletInputs: [] as WalletBalanceInput[],
+        primarySolanaAddress: undefined as string | undefined,
+        primaryArcAddress: undefined as string | undefined,
+      };
+    }
 
-  const primarySolanaAddress: string | undefined =
-    (solanaWallets[0] as any)?.address ??
-    (linkedSolana[0] as any)?.address ??
-    (!user?.wallet?.address?.startsWith("0x") ? user?.wallet?.address : undefined);
+    const linkedAccounts = (user.linkedAccounts ??
+      []) as PrivyLinkedAccountLike[];
+    const linkedWallets = linkedAccounts.filter(
+      (a) =>
+        a.type === "wallet" ||
+        a.type === "smart_wallet" ||
+        a.type === "solana",
+    );
 
-  const arcWallets = (evmWallets as any[]).filter(
-    (w) =>
-      w.type === "ethereum" ||
-      w.walletClientType === "ethereum" ||
-      w.walletClientType === "privy" ||
-      (typeof w.address === "string" && w.address.startsWith("0x"))
-  );
+    const linkedSolana = linkedWallets.filter(
+      (a) =>
+        a.chainType === "solana" ||
+        a.chain_type === "solana" ||
+        a.chain === "solana" ||
+        (typeof a.address === "string" &&
+          a.address.length > 0 &&
+          !a.address.startsWith("0x")),
+    );
 
-  const primaryArcAddress: string | undefined =
-    (arcWallets[0] as any)?.address ??
-    (linkedEthereum[0] as any)?.address ??
-    (user?.wallet?.address?.startsWith("0x") ? user.wallet.address : undefined);
+    const linkedEvm = linkedWallets.filter(
+      (a) =>
+        a.chainType === "ethereum" ||
+        a.chain_type === "ethereum" ||
+        a.chain === "ethereum" ||
+        (typeof a.address === "string" && a.address.startsWith("0x")),
+    );
 
-  const effectiveArcWallets = arcWallets.length
-    ? arcWallets
-    : primaryArcAddress
-    ? [{ address: primaryArcAddress, walletClientType: "Embedded" }]
-    : [];
+    const evmWalletList = evmWallets as unknown as PrivyWalletLike[];
+    const solanaConnectedList = solanaWalletsList as unknown as PrivyWalletLike[];
 
-  const solanaCount =
-    solanaWallets.length +
-    linkedSolana.filter(
-      (a: any) => !solanaWallets.some((w: any) => w.address && w.address === a.address)
-    ).length;
+    const activeSolana =
+      solanaConnectedList.length > 0
+        ? solanaConnectedList
+        : evmWalletList.filter((w) => w.walletClientType === "solana");
 
-  const arcCount =
-    effectiveArcWallets.length +
-    linkedEthereum.filter(
-      (a: any) =>
-        !effectiveArcWallets.some((w: any) => w.address && w.address === a.address)
-    ).length;
+    const activeArc = evmWalletList.filter(
+      (w) =>
+        w.type === "ethereum" ||
+        w.walletClientType === "ethereum" ||
+        w.walletClientType === "privy" ||
+        (typeof w.address === "string" && w.address.startsWith("0x")),
+    );
+
+    const solInputs: WalletBalanceInput[] = [
+      ...activeSolana.map((w) => ({
+        address: w.address,
+        label: getSolanaWalletLabel(w),
+        isLinked: false,
+      })),
+      ...linkedSolana.map((a) => ({
+        address: a.address,
+        label: a.walletClientType === "privy" ? "Embedded" : "Linked",
+        isLinked: a.walletClientType !== "privy",
+      })),
+    ];
+
+    if (
+      solInputs.length === 0 &&
+      user.wallet?.address &&
+      !user.wallet.address.startsWith("0x")
+    ) {
+      solInputs.push({
+        address: user.wallet.address,
+        label: "Embedded",
+        isLinked: false,
+      });
+    }
+
+    const arcInputs: WalletBalanceInput[] = [
+      ...activeArc.map((w) => ({
+        address: w.address,
+        label:
+          !w.walletClientType || w.walletClientType === "privy"
+            ? "Embedded"
+            : String(w.walletClientType),
+        isLinked: false,
+      })),
+      ...linkedEvm.map((a) => ({
+        address: a.address,
+        label: a.walletClientType === "privy" ? "Embedded" : "Linked",
+        isLinked: a.walletClientType !== "privy",
+      })),
+    ];
+
+    if (
+      arcInputs.length === 0 &&
+      user.wallet?.address &&
+      user.wallet.address.startsWith("0x")
+    ) {
+      arcInputs.push({
+        address: user.wallet.address,
+        label: "Embedded",
+        isLinked: false,
+      });
+    }
+
+    const primarySol =
+      activeSolana[0]?.address ??
+      linkedSolana[0]?.address ??
+      (user.wallet?.address && !user.wallet.address.startsWith("0x")
+        ? user.wallet.address
+        : undefined);
+
+    const primaryArc =
+      activeArc[0]?.address ??
+      linkedEvm[0]?.address ??
+      (user.wallet?.address && user.wallet.address.startsWith("0x")
+        ? user.wallet.address
+        : undefined);
+
+    return {
+      solanaWalletInputs: solInputs,
+      arcWalletInputs: arcInputs,
+      primarySolanaAddress: primarySol,
+      primaryArcAddress: primaryArc,
+    };
+  }, [authenticated, user, solanaWalletsList, evmWallets]);
+
+  // Unified Cash + Dollar Savings balances
+  const balances = usePortfolioBalances({
+    privyUserId: authenticated ? user?.id : undefined,
+    solanaWallets: solanaWalletInputs,
+    arcWallets: arcWalletInputs,
+    primarySolanaAddress,
+  });
 
   // React Query cached transaction history
   const {
     data: txHistoryData,
     isLoading: txHistoryLoading,
     error: txHistoryError,
-  } = useTransactionHistory(user?.id, primarySolanaAddress, sessionToken, primaryArcAddress);
+  } = useTransactionHistory(
+    user?.id,
+    primarySolanaAddress,
+    sessionToken,
+    primaryArcAddress,
+  );
 
   const transactions = txHistoryData?.transactions ?? [];
   const savingsActivity = txHistoryData?.savingsActivity ?? [];
@@ -138,12 +328,7 @@ const Home = () => {
   const privateMarketHistory = txHistoryData?.privateMarketHistory ?? [];
   const fiatTransactions = txHistoryData?.fiatTransactions ?? [];
 
-  useEffect(() => {
-    if (ready && !authenticated) {
-      navigate("/");
-    }
-  }, [ready, authenticated, navigate]);
-
+  // Sync user record & linked wallets to backend once per session
   useEffect(() => {
     if (!ready || !authenticated || !user) return;
     if (hasSyncedRef.current) return;
@@ -163,7 +348,9 @@ const Home = () => {
           }));
 
         const linkedEthereum = linkedWallets
-          .filter((a: any) => a.chainType === "ethereum" || a.chain === "ethereum")
+          .filter(
+            (a: any) => a.chainType === "ethereum" || a.chain === "ethereum",
+          )
           .map((a: any) => ({
             address: a.address,
             chainType: "ethereum" as const,
@@ -188,17 +375,25 @@ const Home = () => {
 
         hasSyncedRef.current = true;
       } catch {
-        // Swallow errors for now; you can add toasts/logging if desired
+        // Swallow errors silently on background sync
       }
     };
 
     void syncUser();
   }, [ready, authenticated, user]);
 
+  // Fetch Sunrise US stock holdings + GetEquity African Private Market holdings
   const fetchStocks = useCallback(
     async (forceRefresh = false) => {
       if (!primarySolanaAddress) return;
-      if (!forceRefresh && stockBalances !== null) return;
+      if (
+        !forceRefresh &&
+        fetchedStocksAddressRef.current === primarySolanaAddress
+      ) {
+        return;
+      }
+
+      fetchedStocksAddressRef.current = primarySolanaAddress;
 
       try {
         setStocksLoading(true);
@@ -241,10 +436,13 @@ const Home = () => {
                 const mint: string | undefined = asset?.id;
                 if (!mint) continue;
 
-                const tokenInfo: any = asset.token_info ?? asset?.tokenInfo ?? {};
+                const tokenInfo: any =
+                  asset.token_info ?? asset?.tokenInfo ?? {};
                 const rawBalance = tokenInfo.balance;
                 const decimals =
-                  typeof tokenInfo.decimals === "number" ? tokenInfo.decimals : 0;
+                  typeof tokenInfo.decimals === "number"
+                    ? tokenInfo.decimals
+                    : 0;
 
                 if (rawBalance == null) continue;
 
@@ -254,7 +452,9 @@ const Home = () => {
                     : Number(rawBalance);
                 if (Number.isNaN(asNumber)) continue;
 
-                const uiAmount = decimals ? asNumber / 10 ** decimals : asNumber;
+                const uiAmount = decimals
+                  ? asNumber / 10 ** decimals
+                  : asNumber;
                 amountsByMint[mint] = (amountsByMint[mint] ?? 0) + uiAmount;
               }
             }
@@ -270,17 +470,19 @@ const Home = () => {
         await Promise.all(
           RWA_TOKENS.map(async (token) => {
             try {
-              // Direct on-chain Token-2022 balance check ensures real-time accuracy with zero indexing lag
               const onChain = await fetchUserRwaHolding(
                 rwaConnection,
                 primarySolanaAddress,
-                token.mint
+                token.mint,
               );
               const dasAmount = amountsByMint[token.mint] ?? 0;
               const finalAmount = Math.max(dasAmount, onChain.uiAmount);
 
               if (finalAmount > 0) {
-                let unitPriceCngn = token.minBuyCostPayout && token.minBuyShares ? token.minBuyCostPayout / token.minBuyShares : 525;
+                let unitPriceCngn =
+                  token.minBuyCostPayout && token.minBuyShares
+                    ? token.minBuyCostPayout / token.minBuyShares
+                    : 525;
                 try {
                   const asset = await fetchRwaAsset(rwaConnection, token.mint);
                   if (asset?.priceCents) {
@@ -290,7 +492,10 @@ const Home = () => {
                   // Fallback to default asset unit price
                 }
 
-                const jupRes = await fetchJupiterExchangeRate().catch(() => ({ rate: 1370, priceImpactPct: 0 }));
+                const jupRes = await fetchJupiterExchangeRate().catch(() => ({
+                  rate: 1370,
+                  priceImpactPct: 0,
+                }));
                 const jupRate = jupRes?.rate > 0 ? jupRes.rate : 1370;
 
                 const totalCngn = finalAmount * unitPriceCngn;
@@ -311,9 +516,12 @@ const Home = () => {
                 });
               }
             } catch (rwaErr) {
-              console.warn(`Failed to fetch RWA holding for ${token.symbol}:`, rwaErr);
+              console.warn(
+                `Failed to fetch RWA holding for ${token.symbol}:`,
+                rwaErr,
+              );
             }
-          })
+          }),
         );
 
         // 3. Process US Stock holdings (Sunrise Backpack Securities + legacy fallback)
@@ -321,7 +529,10 @@ const Home = () => {
         try {
           sunriseCatalog = await fetchSunriseStocks();
         } catch (sunErr) {
-          console.warn("Failed to load Sunrise catalog for Home holdings:", sunErr);
+          console.warn(
+            "Failed to load Sunrise catalog for Home holdings:",
+            sunErr,
+          );
         }
 
         const sunriseMintSet = new Set(sunriseCatalog.map((t) => t.address));
@@ -334,9 +545,10 @@ const Home = () => {
               name: token.displayName,
               symbol: token.symbol,
               amount,
-              usdValue: token.usdPrice != null ? amount * token.usdPrice : undefined,
+              usdValue:
+                token.usdPrice != null ? amount * token.usdPrice : undefined,
               icon: token.icon ?? undefined,
-              category: "US Stock • 1:1 Backed",
+              category: "US Stock",
               url: `/invest/us-stocks/${token.address}`,
               isRwa: false,
             };
@@ -344,21 +556,23 @@ const Home = () => {
           .filter((h) => h.amount > 0);
 
         const legacyHoldings: StockHolding[] = US_STOCK_TOKENS.filter(
-          (token) => !sunriseMintSet.has(token.mint)
+          (token) => !sunriseMintSet.has(token.mint),
         )
           .map((token) => ({
             mint: token.mint,
             name: token.name,
             symbol: token.symbol,
             amount: amountsByMint[token.mint] ?? 0,
+            category: "US Stock",
             url: `/invest/us-stocks/${token.mint}`,
             isRwa: false,
           }))
           .filter((h) => h.amount > 0);
 
-        const holdingsNeedingPrice = [...sunriseHoldings, ...legacyHoldings].filter(
-          (h) => h.usdValue == null
-        );
+        const holdingsNeedingPrice = [
+          ...sunriseHoldings,
+          ...legacyHoldings,
+        ].filter((h) => h.usdValue == null);
 
         if (holdingsNeedingPrice.length > 0) {
           await Promise.all(
@@ -371,447 +585,620 @@ const Home = () => {
               } catch (e) {
                 console.warn(`Failed to fetch price for ${holding.symbol}`, e);
               }
-            })
+            }),
           );
         }
 
-        const combined = [...rwaHoldings, ...sunriseHoldings, ...legacyHoldings].sort(
-          (a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0)
-        );
+        const combined = [
+          ...rwaHoldings,
+          ...sunriseHoldings,
+          ...legacyHoldings,
+        ].sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
 
         setStockBalances(combined);
-      } catch (err: any) {
-        setStocksError(err?.message ?? "Failed to load stocks portfolio");
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Failed to load portfolio holdings";
+        setStocksError(message);
       } finally {
         setStocksLoading(false);
       }
     },
-    [primarySolanaAddress, stockBalances]
+    [primarySolanaAddress],
   );
 
+  // Automatically load stock & private market holdings once primary Solana address resolves
   useEffect(() => {
-    if (primarySolanaAddress && (stocksOpen || stockBalances === null)) {
-      void fetchStocks();
+    if (primarySolanaAddress) {
+      void fetchStocks(false);
     }
-  }, [stocksOpen, primarySolanaAddress, fetchStocks, stockBalances]);
+  }, [primarySolanaAddress, fetchStocks]);
+
+  const usStocksUsd = useMemo(
+    () =>
+      (stockBalances ?? [])
+        .filter((h) => !h.isRwa)
+        .reduce((sum, h) => sum + (h.usdValue ?? 0), 0),
+    [stockBalances],
+  );
+
+  const africanMarketsUsd = useMemo(
+    () =>
+      (stockBalances ?? [])
+        .filter((h) => h.isRwa)
+        .reduce((sum, h) => sum + (h.usdValue ?? 0), 0),
+    [stockBalances],
+  );
+
+  const summary = useMemo(
+    () =>
+      computePortfolioSummary({
+        solanaCashUsd: balances.solanaCashUsd,
+        arcCashUsd: balances.arcCashUsd,
+        standardSavingsUsd: balances.standardSavingsUsd,
+        shieldedSavingsUsd: balances.shieldedSavingsUsd,
+        pendingWithdrawalUsd: balances.pendingWithdrawalUsd,
+        usStocksUsd,
+        africanMarketsUsd,
+      }),
+    [
+      balances.solanaCashUsd,
+      balances.arcCashUsd,
+      balances.standardSavingsUsd,
+      balances.shieldedSavingsUsd,
+      balances.pendingWithdrawalUsd,
+      usStocksUsd,
+      africanMarketsUsd,
+    ],
+  );
+
+  // Non-zero portfolio breakdown buckets (or "$0.00 Cash" when all zero)
+  const breakdownItems = useMemo(() => {
+    const items: { label: string; value: number }[] = [];
+    if (summary.cashUsd > 0) {
+      items.push({ label: "Cash", value: summary.cashUsd });
+    }
+    if (summary.savingsUsd > 0) {
+      items.push({ label: "Savings", value: summary.savingsUsd });
+    }
+    if (summary.usStocksUsd > 0) {
+      items.push({ label: "US Stocks", value: summary.usStocksUsd });
+    }
+    if (summary.africanMarketsUsd > 0) {
+      items.push({
+        label: "African Markets",
+        value: summary.africanMarketsUsd,
+      });
+    }
+    if (items.length === 0) {
+      items.push({ label: "Cash", value: 0 });
+    }
+    return items;
+  }, [
+    summary.cashUsd,
+    summary.savingsUsd,
+    summary.usStocksUsd,
+    summary.africanMarketsUsd,
+  ]);
+
+  // Unified holdings rows: US Stocks + African Private Markets + Dollar Savings
+  const unifiedHoldings = useMemo<UnifiedHoldingRow[]>(() => {
+    const rows: UnifiedHoldingRow[] = [];
+
+    for (const holding of stockBalances ?? []) {
+      const isRwa = Boolean(holding.isRwa);
+      const destination =
+        holding.url ??
+        (isRwa
+          ? "/invest/private-market"
+          : `/invest/us-stocks/${holding.mint}`);
+
+      rows.push({
+        key: `holding-${holding.mint}`,
+        kind: isRwa ? "african-market" : "us-stock",
+        title: holding.name,
+        sublabel: `${holding.symbol} · ${isRwa ? holding.category || "African Market" : "US Stock"}`,
+        to: destination,
+        sortUsdValue: holding.usdValue ?? 0,
+        primaryValue:
+          holding.usdValue != null
+            ? formatUsd(holding.usdValue)
+            : `${formatShares(holding.amount)} ${holding.symbol}`,
+        secondaryValue:
+          holding.usdValue != null
+            ? `${formatShares(holding.amount)} ${isRwa ? "units" : "shares"}`
+            : undefined,
+        tertiaryValue:
+          holding.localValue != null && holding.localSymbol === "cNGN"
+            ? `₦${holding.localValue.toLocaleString("en-US", {
+                maximumFractionDigits: 2,
+              })}`
+            : undefined,
+        iconUrl: holding.icon,
+        fallbackText: holding.symbol.slice(0, 2).toUpperCase(),
+      });
+    }
+
+    if (summary.shieldedSavingsUsd > 0) {
+      rows.push({
+        key: "savings-shielded",
+        kind: "savings-shielded",
+        title: "Dollar Savings (Shielded)",
+        sublabel: "Instant withdrawals",
+        to: "/save/protected",
+        sortUsdValue: summary.shieldedSavingsUsd,
+        primaryValue: formatUsd(summary.shieldedSavingsUsd),
+        secondaryValue: "USDC",
+      });
+    }
+
+    const standardTotalUsd =
+      summary.standardSavingsUsd + summary.pendingWithdrawalUsd;
+    if (standardTotalUsd > 0) {
+      rows.push({
+        key: "savings-standard",
+        kind: "savings-standard",
+        title: "Dollar Savings (Standard)",
+        sublabel:
+          summary.pendingWithdrawalUsd > 0
+            ? `Includes ${formatUsd(summary.pendingWithdrawalUsd)} pending withdrawal`
+            : "~24h cooldown",
+        to: "/save/regular",
+        sortUsdValue: standardTotalUsd,
+        primaryValue: formatUsd(standardTotalUsd),
+        secondaryValue: "USDC",
+      });
+    }
+
+    return rows.sort((a, b) => b.sortUsdValue - a.sortUsdValue);
+  }, [
+    stockBalances,
+    summary.shieldedSavingsUsd,
+    summary.standardSavingsUsd,
+    summary.pendingWithdrawalUsd,
+  ]);
+
+  const handleRefreshHoldings = useCallback(() => {
+    void fetchStocks(true);
+    void balances.refetch();
+  }, [fetchStocks, balances]);
+
+  const isRefreshingHoldings = stocksLoading || balances.isFetching;
+  const isInitialHeroLoading = !walletsReady || balances.isLoading;
+  const isInitialHoldingsLoading =
+    isInitialHeroLoading ||
+    (Boolean(primarySolanaAddress) &&
+      stocksLoading &&
+      stockBalances === null &&
+      unifiedHoldings.length === 0);
+
+  // Available Cash card state
+  const activeNetworkLabel = activeNetwork === "solana" ? "Solana" : "Arc";
+  const activeNetworkCashUsd =
+    activeNetwork === "solana" ? balances.solanaCashUsd : balances.arcCashUsd;
+  const activeNetworkWallets =
+    activeNetwork === "solana" ? balances.solanaWallets : balances.arcWallets;
+  const primaryActiveWallet = activeNetworkWallets[0];
+  const extraWalletCount = Math.max(0, activeNetworkWallets.length - 1);
+
+  const handleCopyAddress = useCallback(async (address: string) => {
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopiedAddress(address);
+      toast.success("Address copied", {
+        description: truncateAddress(address),
+      });
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedAddress(null);
+      }, 1500);
+    } catch {
+      toast.error("Could not copy address");
+    }
+  }, []);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24">
-        <h1 className="text-4xl font-bold tracking-tight mb-8">Dashboard</h1>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div className="md:col-span-2 space-y-8">
-            {/* Account Card (Combined Balance & Wallets) */}
-            <div className="glass-card p-0 overflow-hidden border-primary/20 shadow-xl transition-all duration-300 hover:border-primary/30">
-              <div className="p-8 bg-gradient-to-br from-primary/10 via-transparent to-accent/5 relative overflow-hidden">
-                <div className="absolute top-0 right-0 -mr-8 -mt-8 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-                <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2 text-primary group">
-                      <ShieldCheck className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                      <p className="text-xs font-bold uppercase tracking-[0.2em]">Verified Assets</p>
-                    </div>
-                    <div className="space-y-1">
-                      <h2 className="text-muted-foreground text-sm font-medium">Total Balance</h2>
-                      <TotalBalance wallets={[...wallets, ...linkedSolana, ...linkedEthereum]} />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button 
-                      onClick={() => navigate('/buy-usdc')}
-                      className="rounded-full px-8 py-6 bg-primary text-primary-foreground hover:opacity-90 shadow-lg shadow-primary/20 text-base font-bold"
-                    >
-                      <Plus className="w-5 h-5 mr-2" />
-                      Buy USDC
-                    </Button>
-                  </div>
-                </div>
-              </div>
+    <div className="space-y-6">
+      {/* Portfolio Hero Card */}
+      <section
+        aria-label="Total portfolio"
+        className="rounded-2xl border border-border bg-brand-bg p-6 sm:p-8 space-y-6"
+      >
+        <div className="space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            TOTAL PORTFOLIO
+          </p>
 
-              <div className="p-8 bg-secondary/10 border-t border-border/40">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-                  <div className="flex items-center gap-2">
-                    <Wallet className="w-5 h-5 text-primary" />
-                    <h3 className="text-lg font-semibold">Your Wallets</h3>
-                    {!walletsReady && (
-                      <span className="flex items-center gap-2 text-xs text-muted-foreground ml-2">
-                        <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                        Syncing...
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Network Toggle Pills: Solana & Arc */}
-                  <div className="inline-flex self-start sm:self-auto p-1 rounded-xl bg-background/70 border border-border/50 backdrop-blur-sm">
-                    <button
-                      type="button"
-                      onClick={() => setActiveNetwork("solana")}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
-                        activeNetwork === "solana"
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/40"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          activeNetwork === "solana" ? "bg-white" : "bg-purple-400"
-                        }`}
-                      />
-                      Solana
-                      {solanaCount > 0 && (
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                            activeNetwork === "solana"
-                              ? "bg-white/20 text-white"
-                              : "bg-secondary text-muted-foreground"
-                          }`}
-                        >
-                          {solanaCount}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNetwork("arc")}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
-                        activeNetwork === "arc"
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/40"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          activeNetwork === "arc" ? "bg-white" : "bg-emerald-400"
-                        }`}
-                      />
-                      Arc
-                      {arcCount > 0 && (
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                            activeNetwork === "arc"
-                              ? "bg-white/20 text-white"
-                              : "bg-secondary text-muted-foreground"
-                          }`}
-                        >
-                          {arcCount}
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {!walletsReady ? (
-                    <div className="space-y-3">
-                      {[1, 2].map((i) => (
-                        <div key={i} className="h-16 rounded-2xl bg-secondary/30 animate-pulse" />
-                      ))}
-                    </div>
-                  ) : activeNetwork === "solana" ? (
-                    <>
-                      {solanaWallets.length || linkedSolana.length ? (
-                        <div className="grid grid-cols-1 gap-3">
-                          {solanaWallets.map((wallet) => (
-                            <WalletRow
-                              key={(wallet as any).id ?? wallet.address ?? Math.random()}
-                              wallet={wallet}
-                              chainLabel="Solana"
-                              chain="solana"
-                            />
-                          ))}
-                          {linkedSolana
-                            .filter(
-                              (a: any) =>
-                                !solanaWallets.some(
-                                  (w: any) => w.address && w.address === a.address
-                                )
-                            )
-                            .map((a: any, idx: number) => (
-                              <LinkedWalletRow
-                                key={`linked-sol-${idx}-${a.address}`}
-                                account={a}
-                                chainLabel="Solana"
-                                chain="solana"
-                              />
-                            ))}
-                        </div>
-                      ) : (
-                        <div className="text-center py-6 rounded-2xl bg-secondary/20 border border-dashed border-border/60">
-                          <p className="text-sm text-muted-foreground">No Solana wallets connected</p>
-                          <Button 
-                            variant="link" 
-                            size="sm" 
-                            className="mt-2 text-primary"
-                            onClick={() => navigate('/settings')}
-                          >
-                            Add a wallet
-                          </Button>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {effectiveArcWallets.length || linkedEthereum.length ? (
-                        <div className="grid grid-cols-1 gap-3">
-                          {effectiveArcWallets.map((wallet) => (
-                            <WalletRow
-                              key={(wallet as any).id ?? (wallet as any).address ?? Math.random()}
-                              wallet={wallet}
-                              chainLabel="Arc"
-                              chain="arc"
-                            />
-                          ))}
-                          {linkedEthereum
-                            .filter(
-                              (a: any) =>
-                                !effectiveArcWallets.some(
-                                  (w: any) => w.address && w.address === a.address
-                                )
-                            )
-                            .map((a: any, idx: number) => (
-                              <LinkedWalletRow
-                                key={`linked-arc-${idx}-${a.address}`}
-                                account={a}
-                                chainLabel="Arc"
-                                chain="arc"
-                              />
-                            ))}
-                        </div>
-                      ) : (
-                        <div className="text-center py-6 rounded-2xl bg-secondary/20 border border-dashed border-border/60">
-                          <p className="text-sm text-muted-foreground">No Arc wallets connected</p>
-                          <Button 
-                            variant="link" 
-                            size="sm" 
-                            className="mt-2 text-primary"
-                            onClick={() => navigate('/settings')}
-                          >
-                            Add a wallet
-                          </Button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
+          {isInitialHeroLoading ? (
+            <div className="space-y-2.5 pt-0.5">
+              <Skeleton className="h-10 w-44" />
+              <Skeleton className="h-4 w-60" />
             </div>
+          ) : (
+            <>
+              <p className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight text-foreground">
+                {formatUsd(summary.totalUsd)}
+              </p>
 
-            <MCPAgentBanner />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                {breakdownItems.map((item, idx) => (
+                  <span
+                    key={item.label}
+                    className="inline-flex items-center gap-2"
+                  >
+                    {idx > 0 && <span aria-hidden="true">·</span>}
+                    <span>
+                      <span className="font-mono tabular-nums text-foreground/90">
+                        {formatUsd(item.value)}
+                      </span>{" "}
+                      {item.label}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
 
-            <div className="glass-card p-6 order-3 md:order-3">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-2xl font-semibold">Stocks portfolio</h2>
-                  {primarySolanaAddress && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void fetchStocks(true);
-                      }}
-                      disabled={stocksLoading}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
-                      title="Refresh holdings"
-                    >
-                      <RefreshCw
-                        className={`w-4 h-4 ${stocksLoading ? "animate-spin text-primary" : ""}`}
-                      />
-                    </button>
-                  )}
-                </div>
+        {/* 4-Pill Action Strip */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/buy-usdc"
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span>Add Cash</span>
+          </Link>
+
+          <Link
+            to="/invest"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <TrendingUp className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span>Invest</span>
+          </Link>
+
+          <Link
+            to="/save"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <PiggyBank className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span>Save</span>
+          </Link>
+
+          <Link
+            to="/send/bank"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span>Cash Out</span>
+          </Link>
+        </div>
+      </section>
+
+      {/* 2-Column Editorial Bento */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column: Holdings + Recent Activity */}
+        <div className="lg:col-span-7 xl:col-span-8 space-y-6">
+          {/* Your Holdings Card */}
+          <section
+            aria-label="Your holdings"
+            className="rounded-2xl border border-border bg-card p-6"
+          >
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-border">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+                  Your holdings
+                </h2>
                 <button
                   type="button"
-                  onClick={() => setStocksOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={handleRefreshHoldings}
+                  disabled={isRefreshingHoldings}
+                  aria-label="Refresh holdings"
+                  title="Refresh holdings"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span>{stocksOpen ? "Hide" : "View"}</span>
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform ${stocksOpen ? "rotate-180" : "rotate-0"}`}
+                  <RefreshCw
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      isRefreshingHoldings && "animate-spin",
+                    )}
                   />
                 </button>
               </div>
 
-              {!primarySolanaAddress && (
-                <p className="text-sm text-muted-foreground">
-                  Connect a Solana wallet to see your stock and equity tokens.
+              <Link
+                to="/invest"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md px-1 py-0.5"
+              >
+                <span>Explore markets</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            {isInitialHoldingsLoading ? (
+              <div className="divide-y divide-border" aria-busy="true">
+                {Array.from({ length: 3 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-4 py-4"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <Skeleton className="h-9 w-9 rounded-full shrink-0" />
+                      <div className="space-y-2 flex-1">
+                        <Skeleton className="h-4 w-36" />
+                        <Skeleton className="h-3 w-24" />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5 text-right shrink-0">
+                      <Skeleton className="h-4 w-20 ml-auto" />
+                      <Skeleton className="h-3 w-14 ml-auto" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : unifiedHoldings.length === 0 && !stocksError ? (
+              <div className="py-10 text-center space-y-4">
+                <div className="space-y-1.5 max-w-sm mx-auto">
+                  <p className="text-sm font-medium text-foreground">
+                    Your holdings will appear here
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Start with fractional US stocks, African private markets, or
+                    daily-yield dollar savings.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    to="/invest"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Explore markets</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <Link
+                    to="/save"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Start saving</span>
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div>
+                {stocksError && !stocksLoading && (
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3.5 py-2.5 text-xs">
+                    <p className="text-destructive truncate">{stocksError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void fetchStocks(true)}
+                      className="shrink-0 font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground transition-colors"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {unifiedHoldings.length > 0 && (
+                  <ul className="divide-y divide-border">
+                    {unifiedHoldings.map((row) => (
+                      <li key={row.key}>
+                        <Link
+                          to={row.to}
+                          className="group flex items-center justify-between gap-3 py-3.5 first:pt-4 last:pb-1 transition-colors hover:bg-muted/40 -mx-2 px-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            {row.kind === "savings-shielded" ? (
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
+                                <Shield className="h-4 w-4" />
+                              </div>
+                            ) : row.kind === "savings-standard" ? (
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
+                                <PiggyBank className="h-4 w-4" />
+                              </div>
+                            ) : (
+                              <Avatar className="h-9 w-9 shrink-0 rounded-full border border-border bg-muted">
+                                <AvatarImage
+                                  src={row.iconUrl}
+                                  alt={row.title}
+                                  className="object-cover"
+                                />
+                                <AvatarFallback className="bg-muted font-mono text-xs font-medium text-foreground">
+                                  {row.fallbackText ?? "ST"}
+                                </AvatarFallback>
+                              </Avatar>
+                            )}
+
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <p className="truncate text-sm font-medium text-foreground">
+                                {row.title}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {row.sublabel}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="text-right">
+                              <p className="font-mono tabular-nums text-sm font-semibold text-foreground">
+                                {row.primaryValue}
+                              </p>
+                              {row.secondaryValue && (
+                                <p className="font-mono tabular-nums text-xs text-muted-foreground">
+                                  {row.secondaryValue}
+                                </p>
+                              )}
+                              {row.tertiaryValue && (
+                                <p className="font-mono tabular-nums text-[11px] text-muted-foreground/80">
+                                  {row.tertiaryValue}
+                                </p>
+                              )}
+                            </div>
+                            <ChevronRight className="h-4 w-4 text-muted-foreground/60 group-hover:text-foreground transition-colors" />
+                          </div>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {stocksLoading && unifiedHoldings.length > 0 && (
+                  <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                    <span>Updating market holdings…</span>
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Recent Activity Feed */}
+          <TransactionHistory
+            transactions={transactions}
+            savingsActivity={savingsActivity}
+            stockHistory={stockHistory}
+            fiatTransactions={fiatTransactions}
+            privateMarketHistory={privateMarketHistory}
+            txLoading={txHistoryLoading}
+            savingsLoading={txHistoryLoading}
+            fiatLoading={txHistoryLoading}
+            txError={txHistoryError ? (txHistoryError as Error).message : null}
+            savingsError={null}
+            fiatError={null}
+          />
+        </div>
+
+        {/* Right Column: MCP Agent Banner + Available Cash Card */}
+        <div className="lg:col-span-5 xl:col-span-4 space-y-6">
+          <MCPAgentBanner />
+
+          {/* Available Cash Card */}
+          <section
+            aria-label="Available cash"
+            className="rounded-2xl border border-border bg-card p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                AVAILABLE CASH
+              </span>
+
+              <div
+                role="tablist"
+                aria-label="Available cash network"
+                className="inline-flex items-center rounded-full border border-border bg-muted p-0.5"
+              >
+                {(["solana", "arc"] as const).map((network) => {
+                  const isActive = activeNetwork === network;
+                  return (
+                    <button
+                      key={network}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setActiveNetwork(network)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isActive
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {network === "solana" ? "Solana" : "Arc"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              {isInitialHeroLoading ? (
+                <Skeleton className="h-8 w-32" />
+              ) : (
+                <p className="font-mono tabular-nums text-2xl font-semibold tracking-tight text-foreground">
+                  {formatUsd(activeNetworkCashUsd)}
                 </p>
               )}
+              <p className="text-xs text-muted-foreground">
+                Ready to invest or cash out to bank
+              </p>
+            </div>
 
-              {primarySolanaAddress && !stocksOpen && (
-                <div className="space-y-1">
-                  <p className="text-sm text-muted-foreground">
-                    View balances for your tokenized US stocks and African stocks held in your
-                    Solana wallet.
-                  </p>
-                  {stockBalances && stockBalances.length > 0 && (
-                    <p className="text-xs font-medium text-primary flex items-center gap-1.5 pt-1">
-                      <span className="inline-block w-2 h-2 rounded-full bg-primary" />
-                      {stockBalances.length} active position{stockBalances.length > 1 ? "s" : ""} in wallet
-                    </p>
-                  )}
-                </div>
-              )}
+            <div className="border-t border-border pt-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {primaryActiveWallet ? (
+                  <>
+                    <span
+                      className="font-mono text-xs text-muted-foreground truncate"
+                      title={primaryActiveWallet.address}
+                    >
+                      {truncateAddress(primaryActiveWallet.address)}
+                    </span>
+                    {extraWalletCount > 0 && (
+                      <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 font-mono tabular-nums text-[10px] text-muted-foreground">
+                        +{extraWalletCount} more
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-xs text-muted-foreground truncate">
+                    No {activeNetworkLabel} wallet
+                  </span>
+                )}
+              </div>
 
-              {primarySolanaAddress && stocksOpen && (
-                <div className="space-y-4">
-                  {stocksLoading && !stockBalances && (
-                    <p className="text-sm text-muted-foreground flex items-center gap-2">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
-                      <span>Loading stock & equity balances...</span>
-                    </p>
-                  )}
-
-                  {stocksError && !stocksLoading && (
-                    <p className="text-sm text-red-500 break-words">{stocksError}</p>
-                  )}
-
-                  {!stocksError && (
-                    <>
-                      {!stockBalances?.length ? (
-                        stocksLoading ? null : (
-                          <p className="text-sm text-muted-foreground">
-                            No supported stock or private equity tokens found in your Solana wallet.
-                          </p>
-                        )
+              <div className="flex items-center gap-1 shrink-0">
+                {primaryActiveWallet && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyAddress(primaryActiveWallet.address)
+                      }
+                      aria-label={`Copy ${activeNetworkLabel} wallet address`}
+                      title="Copy address"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {copiedAddress === primaryActiveWallet.address ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                       ) : (
-                        <div className="space-y-2">
-                          <p className="text-sm text-muted-foreground">
-                            Active Stock & Equity holdings in your wallet
-                          </p>
-                          <ul className="space-y-2">
-                            {stockBalances.slice(0, 5).map((holding) => (
-                              <li
-                                key={holding.mint}
-                                className="flex items-center justify-between rounded-xl bg-secondary/30 hover:bg-secondary/50 p-3 text-sm cursor-pointer transition-colors border border-border/40 hover:border-border/80"
-                                onClick={() => {
-                                  if (holding.url) {
-                                    navigate(holding.url);
-                                  }
-                                }}
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <Avatar className="w-9 h-9 rounded-xl border border-primary/20 bg-primary/10 flex-shrink-0">
-                                    <AvatarImage src={holding.icon} alt={holding.symbol} className="object-cover" />
-                                    <AvatarFallback className="rounded-xl bg-primary/10 text-primary text-xs font-bold">
-                                      {holding.symbol.slice(0, 2)}
-                                    </AvatarFallback>
-                                  </Avatar>
-                                  <div className="flex flex-col min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="font-semibold truncate text-foreground">{holding.name}</span>
-                                      {holding.category && (
-                                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 bg-primary/5 text-primary border-primary/20">
-                                          {holding.category}
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <span className="text-xs text-muted-foreground uppercase tracking-wide">
-                                      {holding.symbol}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="flex flex-col text-right flex-shrink-0 ml-3">
-                                  <span className="font-mono font-semibold text-foreground">
-                                    {holding.amount.toLocaleString(undefined, {
-                                      maximumFractionDigits: 4,
-                                    })}
-                                  </span>
-                                  {holding.usdValue != null && (
-                                    <span className="text-xs text-muted-foreground mt-0.5">
-                                      ≈ ${holding.usdValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC
-                                      {holding.localValue != null && holding.localSymbol === "cNGN" && (
-                                        <span className="block text-[11px] text-muted-foreground/80">
-                                          (₦{holding.localValue.toLocaleString(undefined, { maximumFractionDigits: 2 })})
-                                        </span>
-                                      )}
-                                    </span>
-                                  )}
-                                </div>
-                              </li>
-                            ))}
-                            {stockBalances.length > 5 && (
-                              <li className="text-xs text-muted-foreground pt-1">
-                                + {stockBalances.length - 5} more holdings
-                              </li>
-                            )}
-                          </ul>
-                        </div>
+                        <Copy className="h-3.5 w-3.5" />
                       )}
+                    </button>
+                    <div className="shrink-0 text-muted-foreground hover:text-foreground transition-colors">
+                      <WalletQRDialog
+                        address={primaryActiveWallet.address}
+                        label={`${activeNetworkLabel} (${primaryActiveWallet.label})`}
+                      />
+                    </div>
+                  </>
+                )}
 
-                      <div className="pt-2 flex items-center gap-2 flex-wrap">
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="rounded-full text-xs font-semibold"
-                          onClick={() => navigate("/invest/us-stocks")}
-                        >
-                          Browse US stocks
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="rounded-full text-xs font-semibold"
-                          onClick={() => navigate("/invest/private-market")}
-                        >
-                          Browse African stocks
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>            {/* Transaction History */}
-            <TransactionHistory 
-              transactions={transactions}
-              savingsActivity={savingsActivity}
-              stockHistory={stockHistory}
-              fiatTransactions={fiatTransactions}
-              privateMarketHistory={privateMarketHistory}
-              txLoading={txHistoryLoading}
-              savingsLoading={txHistoryLoading}
-              fiatLoading={txHistoryLoading}
-              txError={txHistoryError ? (txHistoryError as Error).message : null}
-              savingsError={null}
-              fiatError={null}
-            />
-          </div>
-        </div>
-      </main>
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-full px-4 sm:px-0">
-        <div className="max-w-md mx-auto flex gap-3 rounded-full bg-background/95 border border-border/80 shadow-xl px-4 sm:px-8 py-3 sm:py-4">
-          <button
-            className="flex-1 text-sm sm:text-base font-semibold px-3 py-2 rounded-full bg-primary text-primary-foreground hover:opacity-90 transition"
-            type="button"
-            onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); navigate('/home'); }}
-          >
-            Home
-          </button>
-          <button
-            className="flex-1 text-sm sm:text-base font-medium px-3 py-2 rounded-full hover:bg-secondary transition-colors"
-            type="button"
-            onClick={() => navigate("/send")}
-          >
-            Send
-          </button>
-          <button
-            className="flex-1 text-sm sm:text-base font-medium px-3 py-2 rounded-full hover:bg-secondary transition-colors"
-            type="button"
-            onClick={() => navigate("/save")}
-          >
-            Save
-          </button>
-          <button
-            className="flex-1 text-sm sm:text-base font-medium px-3 py-2 rounded-full hover:bg-secondary transition-colors"
-            type="button"
-            onClick={() => navigate("/invest")}
-          >
-            Invest
-          </button>
+                <button
+                  type="button"
+                  onClick={openWallets}
+                  className="ml-1 inline-flex items-center rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  All wallets
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </div>
+  );
+};
+
+const Home = () => {
+  return (
+    <AppShell subtitle="Markets open 24/7">
+      <HomeContent />
+    </AppShell>
   );
 };
 

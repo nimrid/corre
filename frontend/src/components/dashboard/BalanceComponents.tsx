@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { usePrivy } from "@privy-io/react-auth";
-import { useNavigate } from "react-router-dom";
+import { dedupeWallets, type RawWalletInput } from "@/utils/portfolioMath";
 
 export const Balance = ({ wallet, address, chain }: { wallet: any; address?: string; chain?: "solana" | "arc" }) => {
   const { user } = usePrivy();
@@ -137,75 +137,120 @@ export const Balance = ({ wallet, address, chain }: { wallet: any; address?: str
     };
   }, [user?.id, address, walletChain, chain]);
 
-  return <p className="text-lg font-bold">{balance}</p>;
+  return (
+    <p className="font-mono tabular-nums text-base font-semibold text-foreground">
+      {balance}
+    </p>
+  );
 };
 
 export const TotalBalance = ({ wallets }: { wallets: any[] }) => {
   const [total, setTotal] = useState<string>("-");
 
-  // Create a stable key from the wallets array to avoid re-fetching on reference changes
-  const walletsKey = useMemo(() => {
-    return wallets
-      .map((w) => `${(w as any)?.address || ""}:${(w as any)?.chainType || (w as any)?.walletClientType || (w as any)?.chain || ""}`)
-      .join("|");
+  const normalizedWallets = useMemo(() => {
+    const rawInputs: RawWalletInput[] = wallets
+      .map((wallet): RawWalletInput | null => {
+        const address = wallet?.address as string | undefined;
+        if (!address || typeof address !== "string") return null;
+
+        const isArc =
+          wallet?.chain === "arc" ||
+          wallet?.chainType === "ethereum" ||
+          wallet?.chain_type === "ethereum" ||
+          wallet?.chain === "ethereum" ||
+          wallet?.walletClientType === "ethereum" ||
+          address.startsWith("0x");
+
+        return {
+          address,
+          network: isArc ? "arc" : "solana",
+        };
+      })
+      .filter((item): item is RawWalletInput => item !== null);
+
+    return dedupeWallets(rawInputs);
   }, [wallets]);
+
+  const normalizedWalletsRef = useRef(normalizedWallets);
+  normalizedWalletsRef.current = normalizedWallets;
+
+  // Create a stable key from deduplicated wallets to avoid re-fetching on reference changes
+  const walletsKey = useMemo(() => {
+    return normalizedWallets
+      .map((w) => `${w.network}:${w.network === "arc" ? w.address.toLowerCase() : w.address}`)
+      .join("|");
+  }, [normalizedWallets]);
 
   useEffect(() => {
     let isMounted = true;
+    const currentWallets = normalizedWalletsRef.current;
 
     const fetchTotal = async () => {
       try {
-        if (!wallets.length) {
+        if (!currentWallets.length) {
           if (isMounted) setTotal("-");
           return;
         }
 
-        let sum = 0;
+        const solanaWallets = currentWallets.filter((w) => w.network === "solana");
+        const arcWallets = currentWallets.filter((w) => w.network === "arc");
 
-        for (const wallet of wallets) {
-          const address = (wallet as any).address as string | undefined;
-          if (!address) continue;
+        const solanaPromise = (async () => {
+          if (!solanaWallets.length) return 0;
+          const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+          const settled = await Promise.allSettled(
+            solanaWallets.map((w) => fetchSolanaUsdcBalance(w.address)),
+          );
+          return settled.reduce((acc, outcome) => {
+            if (outcome.status !== "fulfilled") return acc;
+            const val = Number(outcome.value);
+            return acc + (Number.isFinite(val) && val > 0 ? val : 0);
+          }, 0);
+        })();
 
-          if (
-            wallet.chainType === 'solana' ||
-            (wallet as any).walletClientType === 'solana' ||
-            (wallet as any).chain === 'solana'
-          ) {
-            const { fetchSolanaUsdcBalance } = await import('@/services/solanaRpc');
-            const ui = await fetchSolanaUsdcBalance(address);
-            sum += ui || 0;
-          } else if (wallet.chainType === 'ethereum') {
-            const { ethers } = await import('ethers');
-            const provider = new ethers.JsonRpcProvider((wallet as any).rpcUrl ?? undefined);
-            const chainId: number | undefined = wallet.chainId;
-            const USDC_BY_CHAIN: Record<number, string> = {
-              8453: '0x833589fCD6edb6E08f4c7C32D4f71b54bDA02913',
-            };
-            const usdcAddress = chainId ? USDC_BY_CHAIN[chainId] : undefined;
-            if (!usdcAddress) continue;
-            const abi = [
-              'function balanceOf(address) view returns (uint256)',
-              'function decimals() view returns (uint8)'
-            ];
-            const usdc = new ethers.Contract(usdcAddress, abi, provider);
-            const [raw, decimals] = await Promise.all([
-              usdc.balanceOf(address),
-              usdc.decimals(),
+        const arcPromise = (async () => {
+          if (!arcWallets.length) return 0;
+          try {
+            const [{ formatEther }, { getArcPublicClient }] = await Promise.all([
+              import("viem"),
+              import("@/config/arcChain"),
             ]);
-            const formatted = ethers.formatUnits(raw, decimals);
-            sum += Number(formatted) || 0;
+            const client = getArcPublicClient();
+            const settled = await Promise.allSettled(
+              arcWallets.map(async (w) => {
+                const raw = await client.getBalance({
+                  address: w.address as `0x${string}`,
+                });
+                return Number(formatEther(raw));
+              }),
+            );
+            return settled.reduce((acc, outcome) => {
+              if (outcome.status !== "fulfilled") return acc;
+              const val = Number(outcome.value);
+              return acc + (Number.isFinite(val) && val > 0 ? val : 0);
+            }, 0);
+          } catch {
+            return 0;
           }
-        }
+        })();
+
+        const [solanaSum, arcSum] = await Promise.all([solanaPromise, arcPromise]);
+        const sum = solanaSum + arcSum;
 
         if (isMounted) {
-          setTotal(`${sum.toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC`);
+          setTotal(
+            `${sum.toLocaleString("en-US", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })} USDC`,
+          );
         }
       } catch {
         if (isMounted) setTotal("-");
       }
     };
 
-    fetchTotal();
+    void fetchTotal();
 
     return () => {
       isMounted = false;
@@ -214,7 +259,9 @@ export const TotalBalance = ({ wallets }: { wallets: any[] }) => {
 
   return (
     <div className="flex items-center gap-3">
-      <p className="text-5xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground via-foreground to-foreground/50">{total}</p>
+      <p className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight text-foreground">
+        {total}
+      </p>
     </div>
   );
 };
