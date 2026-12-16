@@ -1,283 +1,415 @@
-import Navigation from "@/components/Navigation";
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Calculator, TrendingUp, PiggyBank, ShieldCheck, Sparkles } from "lucide-react";
-import { formatApy, calculateYieldAmount } from "@/utils/yieldCalculations";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  ArrowRight,
+  Calculator,
+  Clock,
+  PiggyBank,
+  ShieldCheck,
+  Zap,
+} from "lucide-react";
+import { AppShell } from "@/components/layout/AppShell";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { calculateYieldAmount, formatApy } from "@/utils/yieldCalculations";
+import { cn } from "@/lib/utils";
 
 interface PoolInfo {
   type: string;
   apy: number;
 }
 
+function formatMoneyString(value: string): string {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "0.00";
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 const Save = () => {
-  const navigate = useNavigate();
   const [regular, setRegular] = useState<PoolInfo | null>(null);
   const [protectedPool, setProtectedPool] = useState<PoolInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Estimator States
+  // Estimator state
   const [depositAmount, setDepositAmount] = useState<string>("1000");
   const [durationMonths, setDurationMonths] = useState<string>("12");
-  const [selectedPool, setSelectedPool] = useState<"Standard" | "Shielded">("Standard");
+  const [selectedPool, setSelectedPool] = useState<"Standard" | "Shielded">(
+    "Standard",
+  );
 
-  useEffect(() => {
-    const fetchPools = async () => {
-      const apiKey = import.meta.env.VITE_LULO_API_KEY;
-      if (!apiKey) {
-        setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-        setLoading(false);
-        return;
+  const fetchPools = useCallback(async () => {
+    const apiKey = import.meta.env.VITE_LULO_API_KEY;
+    if (!apiKey) {
+      setError("Lulo API key is not configured (VITE_LULO_API_KEY).");
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+
+      const res = await fetch("https://api.lulo.fi/v1/pool.getPools", {
+        method: "GET",
+        headers: {
+          "x-api-key": apiKey,
+          "Content-Type": "application/json",
+        },
+      });
+
+      if (!res.ok) {
+        throw new Error(`Failed to fetch savings rates (${res.status})`);
       }
 
-      try {
-        setLoading(true);
-        setError(null);
+      const data: unknown = await res.json();
+      const typedData = data as {
+        regular?: PoolInfo;
+        protected?: PoolInfo;
+      };
 
-        const res = await fetch("https://api.lulo.fi/v1/pool.getPools", {
-          method: "GET",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-        });
+      const regularPool = typedData?.regular;
+      const protectedPoolData = typedData?.protected;
 
-        if (!res.ok) {
-          throw new Error(`Failed to fetch pools: ${res.status}`);
-        }
-
-        const data = await res.json();
-        // Adjust this based on the exact shape, but expect data.regular / data.protected
-        const regularPool: PoolInfo | undefined = (data as any)?.regular;
-        const protectedPoolData: PoolInfo | undefined = (data as any)?.protected;
-
-        if (!regularPool && !protectedPoolData) {
-          setError("No regular/protected pools returned from Lulo API");
-        }
-
-        if (regularPool) setRegular(regularPool);
-        if (protectedPoolData) setProtectedPool(protectedPoolData);
-      } catch (err: any) {
-        setError(err?.message ?? "Failed to load pools");
-      } finally {
-        setLoading(false);
+      if (!regularPool && !protectedPoolData) {
+        setError("No savings options returned from the rate feed.");
       }
-    };
 
-    fetchPools();
+      if (regularPool) setRegular(regularPool);
+      if (protectedPoolData) setProtectedPool(protectedPoolData);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to load savings rates.";
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const getSelectedApy = () => {
-    if (selectedPool === "Standard") return regular?.apy || 0;
-    if (selectedPool === "Shielded") return protectedPool?.apy || 0;
-    return 0;
-  };
+  useEffect(() => {
+    void fetchPools();
+  }, [fetchPools]);
 
-  const calculateYield = () => {
-    const apy = getSelectedApy();
-    return calculateYieldAmount(depositAmount, durationMonths, apy);
-  };
+  const selectedApy =
+    selectedPool === "Standard"
+      ? regular?.apy || 0
+      : protectedPool?.apy || 0;
 
-  const { earnings, balance } = calculateYield();
+  const { earnings, balance } = calculateYieldAmount(
+    depositAmount,
+    durationMonths,
+    selectedApy,
+  );
+
+  const parsedMonths = Math.max(0, parseInt(durationMonths, 10) || 0);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 space-y-8">
-        <button
-          type="button"
-          onClick={() => navigate("/home")}
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
-        </button>
-
-        <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium border border-primary/20">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>High-Yield DeFi Vaults</span>
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight">Save & Earn</h1>
-          <p className="text-muted-foreground">
-            Select a high-yield USDC savings option below to start earning automated APY interest.
+    <AppShell subtitle="Dollar savings">
+      <div className="space-y-8">
+        {/* Editorial Header */}
+        <header className="space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            DOLLAR SAVINGS
           </p>
-        </div>
+          <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
+            Save &amp; Earn
+          </h1>
+          <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+            Earn automated daily yield on your USD savings. Pick higher rates or instant withdrawals anytime.
+          </p>
+        </header>
 
+        {/* Loading State */}
         {loading && (
-          <p className="text-sm text-muted-foreground">Loading pools...</p>
+          <div className="space-y-6" aria-busy="true">
+            <div className="grid gap-6 md:grid-cols-2">
+              {Array.from({ length: 2 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border border-border bg-card p-6 space-y-5"
+                >
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-10 w-10 rounded-xl" />
+                    <Skeleton className="h-6 w-28 rounded-full" />
+                  </div>
+                  <div className="space-y-2">
+                    <Skeleton className="h-5 w-28" />
+                    <Skeleton className="h-9 w-36" />
+                    <Skeleton className="h-4 w-full" />
+                  </div>
+                  <Skeleton className="h-4 w-28" />
+                </div>
+              ))}
+            </div>
+            <div className="rounded-2xl border border-border bg-card p-6 sm:p-8">
+              <Skeleton className="h-6 w-40 mb-6" />
+              <div className="grid gap-6 md:grid-cols-2">
+                <div className="space-y-4">
+                  <Skeleton className="h-11 w-full rounded-xl" />
+                  <Skeleton className="h-11 w-full rounded-xl" />
+                  <Skeleton className="h-10 w-full rounded-xl" />
+                </div>
+                <Skeleton className="h-48 w-full rounded-xl" />
+              </div>
+            </div>
+          </div>
         )}
 
+        {/* Error State */}
         {error && !loading && (
-          <p className="text-sm text-red-500">{error}</p>
+          <div className="rounded-2xl border border-border bg-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">
+                Unable to load current savings rates
+              </p>
+              <p className="text-xs text-destructive">{error}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchPools()}
+              className="self-start sm:self-auto rounded-full border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+            >
+              Try again
+            </button>
+          </div>
         )}
 
+        {/* Main Content */}
         {!loading && !error && (
           <div className="space-y-8">
+            {/* Side-by-Side Savings Cards */}
             <div className="grid gap-6 md:grid-cols-2">
-              {/* Standard Vault Card */}
-              <div
-                onClick={() => navigate("/save/regular")}
-                className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group"
+              {/* Standard */}
+              <Link
+                to="/save/regular"
+                className="group rounded-2xl border border-border bg-card p-6 flex flex-col justify-between transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity pointer-events-none">
-                  <PiggyBank className="w-28 h-28 text-primary" />
-                </div>
-
-                <div className="space-y-4 relative z-10">
-                  <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
-                      <PiggyBank className="w-6 h-6 text-primary" />
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted text-foreground">
+                      <PiggyBank className="h-5 w-5" />
                     </div>
-                    <div className="px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-bold text-sm flex items-center gap-1">
-                      <TrendingUp className="w-3.5 h-3.5" />
-                      <span>{formatApy(regular?.apy)} APY</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                      <Clock className="h-3 w-3 shrink-0" />
+                      <span>~24h cooldown</span>
+                    </span>
                   </div>
 
-                  <div>
-                    <h2 className="text-xl font-bold mb-1 group-hover:text-primary transition-colors">Standard Vault</h2>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Standard USDC savings vault with dynamic, variable yield interest.
+                  <div className="space-y-2">
+                    <h2 className="text-lg font-semibold tracking-tight text-foreground">
+                      Standard
+                    </h2>
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono tabular-nums text-3xl font-semibold tracking-tight text-foreground">
+                        {formatApy(regular?.apy)}
+                      </span>
+                      <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        APY
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted-foreground leading-relaxed pt-1">
+                      Higher yield on USD savings · withdrawals settle automatically after a 24-hour cooldown
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-border/40 flex items-center justify-between text-xs font-semibold text-primary group-hover:translate-x-1 transition-transform relative z-10">
-                  <span>Deposit & Earn</span>
-                  <ArrowRight className="w-4 h-4" />
+                <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs font-medium text-foreground">
+                  <span>Deposit into Standard</span>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-transform" />
                 </div>
-              </div>
+              </Link>
 
-              {/* Shielded Vault Card */}
-              <div
-                onClick={() => navigate("/save/protected")}
-                className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group"
+              {/* Shielded */}
+              <Link
+                to="/save/protected"
+                className="group rounded-2xl border border-border bg-card p-6 flex flex-col justify-between transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity pointer-events-none">
-                  <ShieldCheck className="w-28 h-28 text-primary" />
-                </div>
-
-                <div className="space-y-4 relative z-10">
-                  <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
-                      <ShieldCheck className="w-6 h-6 text-primary" />
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted text-foreground">
+                      <ShieldCheck className="h-5 w-5" />
                     </div>
-                    <div className="px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-bold text-sm flex items-center gap-1">
-                      <TrendingUp className="w-3.5 h-3.5" />
-                      <span>{formatApy(protectedPool?.apy)} APY</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground">
+                      <Zap className="h-3 w-3 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                      <span>Instant access</span>
+                    </span>
                   </div>
 
-                  <div>
-                    <h2 className="text-xl font-bold mb-1 group-hover:text-primary transition-colors">Shielded Vault</h2>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Protected savings option with dedicated yield insurance coverage.
+                  <div className="space-y-2">
+                    <h2 className="text-lg font-semibold tracking-tight text-foreground">
+                      Shielded
+                    </h2>
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono tabular-nums text-3xl font-semibold tracking-tight text-foreground">
+                        {formatApy(protectedPool?.apy)}
+                      </span>
+                      <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        APY
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted-foreground leading-relaxed pt-1">
+                      Auto-protected against protocol risk · withdraw anytime with zero cooldown
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-border/40 flex items-center justify-between text-xs font-semibold text-primary group-hover:translate-x-1 transition-transform relative z-10">
-                  <span>Deposit & Protect</span>
-                  <ArrowRight className="w-4 h-4" />
+                <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs font-medium text-foreground">
+                  <span>Deposit into Shielded</span>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-transform" />
                 </div>
-              </div>
+              </Link>
             </div>
 
-              {/* Yield Estimator */}
-              <div className="glass-card p-6 sm:p-8 rounded-2xl border border-border/60 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
-                <div className="flex items-center gap-2 mb-6 text-xl font-bold">
-                  <Calculator className="w-5 h-5 text-primary" />
-                  <h2>Yield Estimator</h2>
+            {/* Yield Estimator */}
+            <section
+              aria-label="Yield estimator"
+              className="rounded-2xl border border-border bg-card p-6 sm:p-8 space-y-6"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
+                  <Calculator className="h-4 w-4" />
                 </div>
-
-                <div className="grid gap-8 md:grid-cols-2">
-                  <div className="space-y-5">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-foreground">
-                        Deposit Amount ($)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={depositAmount}
-                        onChange={(e) => setDepositAmount(e.target.value)}
-                        className="flex h-11 w-full rounded-xl border border-input bg-background/50 px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
-                        placeholder="1000"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-foreground">
-                        Duration (Months)
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={durationMonths}
-                        onChange={(e) => setDurationMonths(e.target.value)}
-                        className="flex h-11 w-full rounded-xl border border-input bg-background/50 px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
-                        placeholder="12"
-                      />
-                    </div>
-
-                    <div className="space-y-3">
-                      <label className="text-sm font-medium text-foreground">
-                        Select Pool
-                      </label>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPool("Standard")}
-                          className={`flex-1 py-2.5 px-4 rounded-xl text-sm font-medium transition-all ${selectedPool === "Standard"
-                            ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                            : "bg-secondary/50 text-secondary-foreground hover:bg-secondary/80"
-                            }`}
-                        >
-                          Standard ({formatApy(regular?.apy)})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPool("Shielded")}
-                          className={`flex-1 py-2.5 px-4 rounded-xl text-sm font-medium transition-all ${selectedPool === "Shielded"
-                            ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                            : "bg-secondary/50 text-secondary-foreground hover:bg-secondary/80"
-                            }`}
-                        >
-                          Shielded ({formatApy(protectedPool?.apy)})
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="glass-card p-6 md:p-8 rounded-2xl border border-primary/20 bg-primary/5 flex flex-col justify-center gap-6 shadow-inner">
-                    <div className="flex items-center gap-2 text-primary font-medium">
-                      <TrendingUp className="w-5 h-5" />
-                      <h3 className="text-lg">Potential Outcome</h3>
-                    </div>
-
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium text-muted-foreground">Est. Earnings</p>
-                      <p className="text-4xl font-bold text-green-500 tracking-tight">
-                        +${earnings}
-                      </p>
-                    </div>
-
-                    <div className="h-px w-full bg-border/50"></div>
-
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium text-muted-foreground">Total Balance</p>
-                      <p className="text-2xl font-semibold text-foreground tracking-tight">
-                        ${balance}
-                      </p>
-                    </div>
-                  </div>
+                <div>
+                  <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+                    Yield estimator
+                  </h2>
                 </div>
               </div>
-            </div>
-          )}
-      </main>
-    </div>
+
+              <div className="grid gap-8 md:grid-cols-2">
+                <div className="space-y-5">
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="save-deposit-amount"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Deposit amount (USD)
+                    </label>
+                    <Input
+                      id="save-deposit-amount"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={depositAmount}
+                      onChange={(e) => setDepositAmount(e.target.value)}
+                      placeholder="1000"
+                      className="h-11 rounded-xl border-border bg-background font-mono tabular-nums text-sm text-foreground"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="save-duration-months"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Duration (months)
+                    </label>
+                    <Input
+                      id="save-duration-months"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={durationMonths}
+                      onChange={(e) => setDurationMonths(e.target.value)}
+                      placeholder="12"
+                      className="h-11 rounded-xl border-border bg-background font-mono tabular-nums text-sm text-foreground"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-xs font-medium text-foreground">
+                      Savings option
+                    </span>
+                    <div
+                      role="tablist"
+                      aria-label="Savings option"
+                      className="grid grid-cols-2 gap-1.5 rounded-full border border-border bg-muted p-1"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedPool === "Standard"}
+                        onClick={() => setSelectedPool("Standard")}
+                        className={cn(
+                          "rounded-full py-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selectedPool === "Standard"
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Standard{" "}
+                        <span className="font-mono tabular-nums">
+                          ({formatApy(regular?.apy)})
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedPool === "Shielded"}
+                        onClick={() => setSelectedPool("Shielded")}
+                        className={cn(
+                          "rounded-full py-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selectedPool === "Shielded"
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Shielded{" "}
+                        <span className="font-mono tabular-nums">
+                          ({formatApy(protectedPool?.apy)})
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Projected Outcome Panel */}
+                <div className="rounded-xl border border-border bg-brand-bg p-6 flex flex-col justify-center gap-5">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                    PROJECTED OUTCOME
+                  </p>
+
+                  <div className="space-y-1">
+                    <p className="text-xs text-muted-foreground">
+                      Estimated earnings
+                    </p>
+                    <p className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight text-emerald-700 dark:text-emerald-400">
+                      +${formatMoneyString(earnings)}
+                    </p>
+                  </div>
+
+                  <div className="h-px w-full bg-border" />
+
+                  <div className="space-y-1">
+                    <p className="text-xs text-muted-foreground">
+                      Projected balance
+                    </p>
+                    <p className="font-mono tabular-nums text-2xl font-semibold tracking-tight text-foreground">
+                      ${formatMoneyString(balance)}
+                    </p>
+                  </div>
+
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    Based on the current{" "}
+                    <span className="font-mono tabular-nums text-foreground">
+                      {formatApy(selectedApy)}
+                    </span>{" "}
+                    variable APY over{" "}
+                    <span className="font-mono tabular-nums text-foreground">
+                      {parsedMonths}
+                    </span>{" "}
+                    {parsedMonths === 1 ? "month" : "months"}. Rates update live.
+                  </p>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+    </AppShell>
   );
 };
 
