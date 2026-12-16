@@ -205,10 +205,11 @@ const HomeContent = () => {
 
     const linkedEvm = linkedWallets.filter(
       (a) =>
-        a.chainType === "ethereum" ||
-        a.chain_type === "ethereum" ||
-        a.chain === "ethereum" ||
-        (typeof a.address === "string" && a.address.startsWith("0x")),
+        a.chainType !== "solana" &&
+        a.chain_type !== "solana" &&
+        a.chain !== "solana" &&
+        typeof a.address === "string" &&
+        a.address.startsWith("0x"),
     );
 
     const evmWalletList = evmWallets as unknown as PrivyWalletLike[];
@@ -221,10 +222,10 @@ const HomeContent = () => {
 
     const activeArc = evmWalletList.filter(
       (w) =>
-        w.type === "ethereum" ||
-        w.walletClientType === "ethereum" ||
-        w.walletClientType === "privy" ||
-        (typeof w.address === "string" && w.address.startsWith("0x")),
+        w.type !== "solana" &&
+        w.walletClientType !== "solana" &&
+        typeof w.address === "string" &&
+        w.address.startsWith("0x"),
     );
 
     const solInputs: WalletBalanceInput[] = [
@@ -770,8 +771,8 @@ const HomeContent = () => {
   const isInitialHoldingsLoading =
     isInitialHeroLoading ||
     (Boolean(primarySolanaAddress) &&
-      stocksLoading &&
       stockBalances === null &&
+      !stocksError &&
       unifiedHoldings.length === 0);
 
   // Available Cash card state
@@ -1088,7 +1089,7 @@ const HomeContent = () => {
               </span>
 
               <div
-                role="tablist"
+                role="group"
                 aria-label="Available cash network"
                 className="inline-flex items-center rounded-full border border-border bg-muted p-0.5"
               >
@@ -1098,8 +1099,7 @@ const HomeContent = () => {
                     <button
                       key={network}
                       type="button"
-                      role="tab"
-                      aria-selected={isActive}
+                      aria-pressed={isActive}
                       onClick={() => setActiveNetwork(network)}
                       className={cn(
                         "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

@@ -98,13 +98,16 @@ const Save = () => {
       ? regular?.apy || 0
       : protectedPool?.apy || 0;
 
+  const rawDeposit = parseFloat(depositAmount);
+  const clampedDeposit = Number.isFinite(rawDeposit) ? Math.max(0, rawDeposit) : 0;
+  const rawMonths = parseInt(durationMonths, 10);
+  const parsedMonths = Number.isFinite(rawMonths) ? Math.max(0, rawMonths) : 0;
+
   const { earnings, balance } = calculateYieldAmount(
-    depositAmount,
-    durationMonths,
+    clampedDeposit,
+    parsedMonths,
     selectedApy,
   );
-
-  const parsedMonths = Math.max(0, parseInt(durationMonths, 10) || 0);
 
   return (
     <AppShell subtitle="Dollar savings">

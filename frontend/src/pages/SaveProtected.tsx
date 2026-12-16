@@ -8,6 +8,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import { useSignAndSendTransaction, useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { apiFetch } from "@/services/apiClient";
+import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import { Buffer } from "buffer";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -20,6 +21,7 @@ const SaveProtected = () => {
   const { user } = usePrivy();
   const { signAndSendTransaction } = useSignAndSendTransaction();
   const { wallets } = useSolanaWallets();
+  const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
 
   const [amount, setAmount] = useState("");
 
@@ -231,6 +233,7 @@ const SaveProtected = () => {
         signature = result?.signature?.toString() ?? "";
       }
       setSuccess(signature ? `Deposit transaction submitted: ${signature}` : "Deposit transaction submitted.");
+      void invalidatePortfolioBalances();
 
       const privyUserId = user?.id;
       if (privyUserId && signature) {
@@ -413,6 +416,7 @@ const SaveProtected = () => {
         signature = result?.signature?.toString() ?? "";
       }
       setSuccess(signature ? `Withdraw transaction submitted: ${signature}` : "Withdraw transaction submitted.");
+      void invalidatePortfolioBalances();
 
       const privyUserId = user?.id;
       if (privyUserId && signature) {

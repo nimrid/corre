@@ -120,7 +120,7 @@ export default function TradeDialog({
                     Network gas
                   </span>
                   {trade.signedBySponsor ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                       Free (Sponsored)
                     </span>
                   ) : (
@@ -157,7 +157,7 @@ export default function TradeDialog({
                       <span
                         className={`font-medium tabular-nums ${
                           isExpiringSoon
-                            ? "text-amber-600 dark:text-amber-400"
+                            ? "text-amber-700 dark:text-amber-400"
                             : "text-foreground"
                         }`}
                       >
@@ -186,15 +186,15 @@ export default function TradeDialog({
             )}
 
             {trade.quoteError && (
-              <p className="text-xs text-red-500 break-words pt-1">{trade.quoteError}</p>
+              <p className="text-xs text-destructive break-words pt-1">{trade.quoteError}</p>
             )}
 
             {trade.executeError && !trade.quoteError && (
-              <p className="text-xs text-red-500 break-words pt-1">{trade.executeError}</p>
+              <p className="text-xs text-destructive break-words pt-1">{trade.executeError}</p>
             )}
 
             {trade.executeSuccess && (
-              <div className="flex items-start gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 pt-1">
+              <div className="flex items-start gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 pt-1">
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 <span className="break-words">{trade.executeSuccess}</span>
               </div>

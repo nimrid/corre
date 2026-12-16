@@ -118,6 +118,11 @@ const AIGuide = () => {
     );
   }, [user?.linkedAccounts]);
 
+  useEffect(() => {
+    setJustAuthorized(false);
+    setAuthError(null);
+  }, [authenticated, solWallet?.address]);
+
   const needsDelegation = Boolean(
     authenticated && solWallet && !solWallet.delegated && !justAuthorized,
   );

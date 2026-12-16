@@ -164,7 +164,7 @@ const BuyUSDC = () => {
                     {/* Option 1: Global Card Onramp */}
                     <Dialog open={cardModalOpen} onOpenChange={setCardModalOpen}>
                         <DialogTrigger asChild>
-                            <div className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group">
+                            <div className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-colors duration-300 hover:-translate-y-1 cursor-pointer flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group">
                                 <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                                     <CreditCard className="w-24 h-24 text-primary" />
                                 </div>
@@ -259,7 +259,7 @@ const BuyUSDC = () => {
                     <button
                         type="button"
                         onClick={() => navigate("/buy-usdc/naira")}
-                        className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group"
+                        className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-colors duration-300 hover:-translate-y-1 flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group"
                     >
                         <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                             <Landmark className="w-24 h-24 text-primary" />
@@ -295,7 +295,7 @@ const BuyUSDC = () => {
                         <DialogTrigger asChild>
                             <button
                                 type="button"
-                                className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group"
+                                className="glass-card p-6 text-left rounded-2xl hover:shadow-xl transition-colors duration-300 hover:-translate-y-1 flex flex-col justify-between border border-border/60 hover:border-primary/50 relative overflow-hidden group"
                             >
                                 <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                                     <QrCode className="w-24 h-24 text-primary" />

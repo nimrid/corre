@@ -18,6 +18,7 @@ import {
   useWallets as useSolanaWallets,
 } from "@privy-io/react-auth/solana";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
+import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import { apiFetch } from "@/services/apiClient";
 import { arc, getArcPublicClient } from "@/config/arcChain";
 import { isAddress, parseEther, formatEther } from "viem";
@@ -30,6 +31,7 @@ const SendWallet = () => {
   const { wallets: solanaWallets } = useSolanaWallets();
   const { wallets: evmWallets } = useEvmWallets();
   const invalidateTxHistory = useInvalidateTransactionHistory();
+  const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
 
   const [amount, setAmount] = useState("");
   const [address, setAddress] = useState("");
@@ -190,9 +192,11 @@ const SendWallet = () => {
             }),
           }).finally(() => {
             void invalidateTxHistory();
+            void invalidatePortfolioBalances();
           });
         } else {
           void invalidateTxHistory();
+          void invalidatePortfolioBalances();
         }
       } catch (err: unknown) {
         console.error("[SendWallet] Arc transfer error:", err);
@@ -459,9 +463,11 @@ const SendWallet = () => {
           }),
         }).finally(() => {
           void invalidateTxHistory();
+          void invalidatePortfolioBalances();
         });
       } else {
         void invalidateTxHistory();
+        void invalidatePortfolioBalances();
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);

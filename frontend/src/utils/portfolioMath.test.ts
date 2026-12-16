@@ -128,6 +128,11 @@ describe("parsePendingUsdcAmount", () => {
     assert.equal(parsePendingUsdcAmount(Number.POSITIVE_INFINITY), 0);
     assert.equal(parsePendingUsdcAmount("not-a-number"), 0);
   });
+
+  it("clamps negative native amounts to 0", () => {
+    assert.equal(parsePendingUsdcAmount(-5000000), 0);
+    assert.equal(parsePendingUsdcAmount("-2500000"), 0);
+  });
 });
 
 describe("computePortfolioSummary", () => {
@@ -188,6 +193,31 @@ describe("computePortfolioSummary", () => {
     assert.equal(summary.usStocksUsd, 0);
     assert.equal(summary.africanMarketsUsd, 0);
     assert.equal(summary.totalUsd, 0);
+  });
+
+  it("clamps negative bucket values to 0 so totals never go negative", () => {
+    const summary = computePortfolioSummary({
+      solanaCashUsd: -100,
+      arcCashUsd: 25,
+      standardSavingsUsd: -50,
+      shieldedSavingsUsd: 10,
+      pendingWithdrawalUsd: -5,
+      usStocksUsd: -200,
+      africanMarketsUsd: -1,
+    });
+
+    assert.deepEqual(summary, {
+      cashUsd: 25,
+      solanaCashUsd: 0,
+      arcCashUsd: 25,
+      savingsUsd: 10,
+      standardSavingsUsd: 0,
+      shieldedSavingsUsd: 10,
+      pendingWithdrawalUsd: 0,
+      usStocksUsd: 0,
+      africanMarketsUsd: 0,
+      totalUsd: 35,
+    });
   });
 });
 

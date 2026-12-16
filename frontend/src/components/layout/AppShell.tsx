@@ -295,10 +295,11 @@ export function AppShell({
 
       const linkedEvm = linkedWallets.filter(
         (a) =>
-          a.chainType === "ethereum" ||
-          a.chain_type === "ethereum" ||
-          a.chain === "ethereum" ||
-          (typeof a.address === "string" && a.address.startsWith("0x")),
+          a.chainType !== "solana" &&
+          a.chain_type !== "solana" &&
+          a.chain !== "solana" &&
+          typeof a.address === "string" &&
+          a.address.startsWith("0x"),
       );
 
       const evmWalletList = evmWallets as unknown as PrivyWalletLike[];
@@ -311,10 +312,10 @@ export function AppShell({
 
       const activeArc = evmWalletList.filter(
         (w) =>
-          w.type === "ethereum" ||
-          w.walletClientType === "ethereum" ||
-          w.walletClientType === "privy" ||
-          (typeof w.address === "string" && w.address.startsWith("0x")),
+          w.type !== "solana" &&
+          w.walletClientType !== "solana" &&
+          typeof w.address === "string" &&
+          w.address.startsWith("0x"),
       );
 
       const solInputs: WalletBalanceInput[] = [
@@ -412,6 +413,26 @@ export function AppShell({
 
   const isReferralsActive =
     pathname === "/referrals" || pathname.startsWith("/referrals/");
+
+  const themeToggleLabel = isDark
+    ? "Switch to light mode"
+    : "Switch to dark mode";
+
+  const themeToggleButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={themeToggleLabel}
+      title={themeToggleLabel}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {isDark ? (
+        <Sun className="h-3.5 w-3.5" />
+      ) : (
+        <Moon className="h-3.5 w-3.5" />
+      )}
+    </button>
+  );
 
   return (
     <AppShellContext.Provider value={contextValue}>
@@ -587,27 +608,7 @@ export function AppShell({
                     </button>
 
                     {/* 3. Theme Toggle */}
-                    <button
-                      type="button"
-                      onClick={toggleTheme}
-                      aria-label={
-                        isDark
-                          ? "Switch to light mode"
-                          : "Switch to dark mode"
-                      }
-                      title={
-                        isDark
-                          ? "Switch to light mode"
-                          : "Switch to dark mode"
-                      }
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {isDark ? (
-                        <Sun className="h-3.5 w-3.5" />
-                      ) : (
-                        <Moon className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                    {themeToggleButton}
 
                     {/* 4. Account Dropdown */}
                     <DropdownMenu>
@@ -675,27 +676,7 @@ export function AppShell({
                 ) : ready ? (
                   <>
                     {/* 1. Theme Toggle */}
-                    <button
-                      type="button"
-                      onClick={toggleTheme}
-                      aria-label={
-                        isDark
-                          ? "Switch to light mode"
-                          : "Switch to dark mode"
-                      }
-                      title={
-                        isDark
-                          ? "Switch to light mode"
-                          : "Switch to dark mode"
-                      }
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {isDark ? (
-                        <Sun className="h-3.5 w-3.5" />
-                      ) : (
-                        <Moon className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                    {themeToggleButton}
 
                     {/* 2. In-place Log in pill (preserves MCP deep links) */}
                     <button

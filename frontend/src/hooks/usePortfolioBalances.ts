@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useRef } from "react";
-import { useQuery, type QueryObserverResult } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryObserverResult,
+} from "@tanstack/react-query";
 import { formatEther } from "viem";
 import { fetchSolanaUsdcBalance, invalidateSolanaBalanceCache, SOLANA_USDC_MINT } from "@/services/solanaRpc";
 import { getArcPublicClient } from "@/config/arcChain";
@@ -113,12 +117,21 @@ export function usePortfolioBalances({
   );
 
   const solanaAddressKey = useMemo(
-    () => dedupedSolana.map((w) => `${w.address}:${w.label}`).join("|"),
+    () =>
+      dedupedSolana
+        .map((w) => `${w.address}:${w.label}:${w.isLinked ? "1" : "0"}`)
+        .join("|"),
     [dedupedSolana],
   );
 
   const arcAddressKey = useMemo(
-    () => dedupedArc.map((w) => `${w.address.toLowerCase()}:${w.label}`).join("|"),
+    () =>
+      dedupedArc
+        .map(
+          (w) =>
+            `${w.address.toLowerCase()}:${w.label}:${w.isLinked ? "1" : "0"}`,
+        )
+        .join("|"),
     [dedupedArc],
   );
 
@@ -139,7 +152,7 @@ export function usePortfolioBalances({
     ],
     enabled,
     staleTime: 15_000,
-    queryFn: async (): Promise<PortfolioBalancesQueryData> => {
+    queryFn: async ({ signal }): Promise<PortfolioBalancesQueryData> => {
       const luloApiKey = (import.meta.env.VITE_LULO_API_KEY as string | undefined)?.trim();
 
       // 1. Solana USDC balances (per-wallet graceful degradation to 0)
@@ -201,6 +214,7 @@ export function usePortfolioBalances({
                 "x-api-key": luloApiKey,
                 "Content-Type": "application/json",
               },
+              signal,
             },
           );
 
@@ -228,6 +242,7 @@ export function usePortfolioBalances({
           try {
             const res = await apiFetch(
               `/withdrawals/pending?privyUserId=${encodeURIComponent(privyUserId)}`,
+              { signal },
             );
             if (res.ok) {
               const data: any = await res.json();
@@ -256,6 +271,7 @@ export function usePortfolioBalances({
                   "x-api-key": luloApiKey,
                   "Content-Type": "application/json",
                 },
+                signal,
               },
             );
 
@@ -360,4 +376,12 @@ export function usePortfolioBalances({
     isFetching: query.isFetching,
     refetch,
   };
+}
+
+export function useInvalidatePortfolioBalances() {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    invalidateSolanaBalanceCache();
+    return queryClient.invalidateQueries({ queryKey: ["portfolioBalances"] });
+  }, [queryClient]);
 }

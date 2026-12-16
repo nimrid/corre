@@ -230,9 +230,9 @@ export default function SunriseFundamentals({
                         <span
                           className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             isBeat
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                               : isMiss
-                              ? "bg-red-500/15 text-red-600 dark:text-red-400"
+                              ? "bg-red-500/15 text-red-700 dark:text-red-400"
                               : "bg-muted text-muted-foreground"
                           }`}
                         >
@@ -248,9 +248,9 @@ export default function SunriseFundamentals({
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             isBeat
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                               : isMiss
-                              ? "bg-red-500/15 text-red-600 dark:text-red-400"
+                              ? "bg-red-500/15 text-red-700 dark:text-red-400"
                               : "bg-muted text-muted-foreground"
                           }`}
                         >
@@ -294,7 +294,7 @@ export default function SunriseFundamentals({
               <span>Dividends (Last 12 Months)</span>
             </h2>
             {annualDivTotal > 0 && (
-              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 ${annualDivTotal.toFixed(2)} / share TTM
               </span>
             )}

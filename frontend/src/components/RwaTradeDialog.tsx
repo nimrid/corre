@@ -9,6 +9,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import { ExternalLink, Loader2, CheckCircle2, ArrowRight, AlertCircle } from "lucide-react";
 import { apiFetch } from "@/services/apiClient";
 import type { RwaTokenConfig } from "@/config/rwaTokens";
@@ -74,6 +75,7 @@ export default function RwaTradeDialog({
   initialAmount,
 }: RwaTradeDialogProps) {
   const { toast } = useToast();
+  const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
   const isBuy = direction === "buy";
   const isCngnSettled = tokenConfig.payoutSymbol === "cNGN";
 
@@ -546,6 +548,7 @@ export default function RwaTradeDialog({
           : `Successfully ${isBuy ? "bought" : "sold"} ${finalSharesDisplay.toFixed(4)} ${tokenConfig.symbol}!`,
       });
 
+      void invalidatePortfolioBalances();
       onTradeSuccess();
     } catch (err: unknown) {
       console.error("[RwaTradeDialog] Trade error:", err);
@@ -618,7 +621,7 @@ export default function RwaTradeDialog({
 
         {txSignature ? (
           <div className="space-y-4 py-4 text-center">
-            <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-500 mx-auto flex items-center justify-center">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 mx-auto flex items-center justify-center">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="space-y-1">
@@ -905,7 +908,7 @@ export default function RwaTradeDialog({
 
                 <div className="border-t border-border/50 pt-2 flex items-center justify-between font-semibold text-sm">
                   <span>{isBuy ? "Total Cost" : "Net Proceeds"}</span>
-                  <span className={isBuy ? "text-primary" : "text-emerald-500"}>
+                  <span className={isBuy ? "text-primary" : "text-emerald-700 dark:text-emerald-400"}>
                     {isBuy && paymentToken === "USDC"
                       ? `$${estimatedUsdcCost.toFixed(2)} USDC`
                       : `${currSymbol}${(isBuy ? (standardQuote as BuyQuote)?.totalCostUSD : (standardQuote as SellQuote)?.netProceedsUSD)?.toFixed(2) || "0.00"} ${tokenConfig.payoutSymbol}`}
@@ -915,7 +918,7 @@ export default function RwaTradeDialog({
             )}
 
             {marketOverview?.asset && !marketOverview.asset.isActive && (
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2">
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold block">Trading Pending Activation on Solana</span>

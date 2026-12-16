@@ -15,7 +15,7 @@ const SendBank = () => {
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to send</span>
+          <span>Back to Send</span>
         </button>
 
         <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">

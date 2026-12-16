@@ -74,7 +74,7 @@ export default function StockHeader({
             className="p-1 rounded hover:bg-secondary focus:outline-none focus:ring-1 focus:ring-primary"
           >
             {copied ? (
-              <Check className="w-3 h-3 text-emerald-500" />
+              <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
             ) : (
               <Copy className="w-3 h-3" />
             )}
@@ -107,7 +107,7 @@ export default function StockHeader({
         {tokensAsset?.priceChange24hPercent != null && (
           <p
             className={`text-xs font-semibold flex items-center justify-end gap-1 ${
-              tokensAsset.priceChange24hPercent >= 0 ? "text-emerald-500" : "text-red-500"
+              tokensAsset.priceChange24hPercent >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"
             }`}
           >
             {tokensAsset.priceChange24hPercent >= 0 ? (

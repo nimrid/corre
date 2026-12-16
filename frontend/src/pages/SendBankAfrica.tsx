@@ -29,6 +29,7 @@ import { webhookUrl, apiFetch } from "@/services/apiClient";
 import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
 import { parseEther, formatEther } from "viem";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
+import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 
 // USDC mint on Solana
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -40,6 +41,7 @@ const SendBankAfrica = () => {
   const { wallets: solanaWallets } = useSolanaWallets();
   const { wallets: evmWallets } = useEvmWallets();
   const invalidateTxHistory = useInvalidateTransactionHistory();
+  const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
   
   // PAJ Session Management
   const { 
@@ -490,9 +492,11 @@ const SendBankAfrica = () => {
                 }),
               }).finally(() => {
                 void invalidateTxHistory();
+                void invalidatePortfolioBalances();
               });
             } else {
               void invalidateTxHistory();
+              void invalidatePortfolioBalances();
             }
           }
         } else {
@@ -692,9 +696,11 @@ const SendBankAfrica = () => {
                 }),
               }).finally(() => {
                 void invalidateTxHistory();
+                void invalidatePortfolioBalances();
               });
             } else {
               void invalidateTxHistory();
+              void invalidatePortfolioBalances();
             }
           }
         }

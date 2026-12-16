@@ -73,7 +73,7 @@ export const MCPAgentBanner = () => {
           <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground leading-tight">
             Run Corre inside ChatGPT &amp; Claude
           </h2>
-          <p className="text-sm text-muted-foreground leading-relaxed line-clamp-2">
+          <p className="text-sm text-muted-foreground leading-relaxed">
             Check your portfolio, track savings yields, and trade US stocks hands-free from ChatGPT, Claude, or Cursor.
           </p>
         </div>

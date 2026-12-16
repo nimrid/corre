@@ -24,17 +24,17 @@ interface RwaContentRendererProps {
 const renderIcon = (name: RwaFeatureCard["iconName"]) => {
   switch (name) {
     case "Shield":
-      return <Shield className="w-4 h-4 text-emerald-500" />;
+      return <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />;
     case "Lock":
       return <Lock className="w-4 h-4 text-primary" />;
     case "TrendingUp":
-      return <TrendingUp className="w-4 h-4 text-emerald-500" />;
+      return <TrendingUp className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />;
     case "Coins":
-      return <Coins className="w-4 h-4 text-blue-500" />;
+      return <Coins className="w-4 h-4 text-blue-700 dark:text-blue-400" />;
     case "Globe":
-      return <Globe className="w-4 h-4 text-amber-500" />;
+      return <Globe className="w-4 h-4 text-amber-700 dark:text-amber-400" />;
     case "Flame":
-      return <Flame className="w-4 h-4 text-orange-500" />;
+      return <Flame className="w-4 h-4 text-orange-700 dark:text-orange-400" />;
     case "Sparkles":
       return <Sparkles className="w-4 h-4 text-primary" />;
     case "Layers":
@@ -54,7 +54,7 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
         <div className="flex items-center gap-2 flex-wrap">
           <Badge
             variant="secondary"
-            className="gap-1 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs"
+            className="gap-1 bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{content.headlineBadge}</span>
@@ -151,7 +151,7 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
               <p
                 className={`font-semibold ${
                   term.isHighlight
-                    ? "text-emerald-600 dark:text-emerald-400"
+                    ? "text-emerald-700 dark:text-emerald-400"
                     : "text-foreground"
                 }`}
               >

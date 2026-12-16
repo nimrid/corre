@@ -150,7 +150,7 @@ export const RwaHeaderMetrics: React.FC<RwaHeaderMetricsProps> = ({
 
       {/* Inactive Notice Banner */}
       {!isActive && (
-        <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-4 flex items-start gap-3 text-xs text-amber-600 dark:text-amber-400">
+        <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-4 flex items-start gap-3 text-xs text-amber-700 dark:text-amber-400">
           <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold text-sm block">

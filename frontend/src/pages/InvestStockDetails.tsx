@@ -142,11 +142,11 @@ const InvestStockDetails = () => {
           <span className="text-xs text-muted-foreground">
             {t("invest_stock_details.your_holdings")}
           </span>
-          <span className="mt-1 font-semibold">
+          <div className="mt-1 font-semibold">
             {sharesLoading ? (
               "Checking..."
             ) : userShares != null && Number(userShares) > 0 ? (
-            <div className="flex flex-col font-mono tabular-nums">
+              <div className="flex flex-col font-mono tabular-nums">
                 <span>
                   {Number(userShares).toLocaleString(undefined, {
                     minimumFractionDigits: 2,
@@ -171,7 +171,7 @@ const InvestStockDetails = () => {
             ) : (
               "No shares detected"
             )}
-          </span>
+          </div>
         </div>
 
         {isSunriseToken && (

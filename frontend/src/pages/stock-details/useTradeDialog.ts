@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { apiFetch } from "@/services/apiClient";
+import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import {
   executeSunriseOrder,
   fetchSunriseOrderByTx,
@@ -156,6 +157,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
   const [input, setInput] = useState("");
   const [state, setState] = useState<TradeDialogState>(INITIAL_STATE);
   const [quoteExpiresInSec, setQuoteExpiresInSec] = useState<number | null>(null);
+  const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quoteSeqRef = useRef(0);
@@ -590,8 +592,19 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           });
         }
       }
+
+      void invalidatePortfolioBalances();
     },
-    [user?.id, token, direction, input, state.requestId, resolveTaker, setUserShares],
+    [
+      user?.id,
+      token,
+      direction,
+      input,
+      state.requestId,
+      resolveTaker,
+      setUserShares,
+      invalidatePortfolioBalances,
+    ],
   );
 
   // ── Execute trade ─────────────────────────────────────────────────────────

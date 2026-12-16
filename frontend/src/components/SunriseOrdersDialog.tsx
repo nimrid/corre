@@ -53,22 +53,22 @@ const STATUS_BADGE: Record<
 > = {
   PENDING: {
     label: "Pending",
-    className: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+    className: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
     icon: "pending",
   },
   OPEN: {
     label: "Open",
-    className: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
+    className: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
     icon: "pending",
   },
   FILLED: {
     label: "Filled",
-    className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+    className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
     icon: "success",
   },
   PARTIALLY_FILLED: {
     label: "Partial Fill",
-    className: "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30",
+    className: "bg-teal-500/15 text-teal-700 dark:text-teal-400 border-teal-500/30",
     icon: "warn",
   },
   CANCELLED: {
@@ -83,7 +83,7 @@ const STATUS_BADGE: Record<
   },
   FAILED: {
     label: "Failed",
-    className: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
+    className: "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30",
     icon: "error",
   },
 };
@@ -252,7 +252,7 @@ export default function SunriseOrdersDialog({
           )}
 
           {error && !loading && (
-            <p className="text-sm text-red-500 py-4 text-center break-words">{error}</p>
+            <p className="text-sm text-destructive py-4 text-center break-words">{error}</p>
           )}
 
           {!loading && !error && orders.length === 0 && (
@@ -319,7 +319,7 @@ export default function SunriseOrdersDialog({
                               <span
                                 className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                   isBuy
-                                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                                     : "bg-primary/15 text-primary"
                                 }`}
                               >
