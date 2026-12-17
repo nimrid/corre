@@ -168,7 +168,7 @@ const Save = () => {
               <p className="text-sm font-medium text-foreground">
                 Unable to load current savings rates
               </p>
-              <p className="text-xs text-destructive">{error}</p>
+              <p className="text-xs text-destructive dark:text-red-400">{error}</p>
             </div>
             <button
               type="button"
