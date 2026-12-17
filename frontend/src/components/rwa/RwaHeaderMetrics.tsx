@@ -87,8 +87,8 @@ export const RwaHeaderMetrics: React.FC<RwaHeaderMetricsProps> = ({
       </div>
 
       {/* 5-Metric Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-1">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+        <div className="rounded-2xl border border-border bg-card p-3.5 space-y-1 min-w-0">
           <span className="text-xs text-muted-foreground block">Unit Price</span>
           <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
             {currPrefix}
@@ -102,7 +102,7 @@ export const RwaHeaderMetrics: React.FC<RwaHeaderMetricsProps> = ({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-1">
+        <div className="rounded-2xl border border-border bg-card p-3.5 space-y-1 min-w-0">
           <span className="text-xs text-muted-foreground block">Min. Order</span>
           <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
             {rwaConfig.minBuyCostPayout
@@ -116,21 +116,21 @@ export const RwaHeaderMetrics: React.FC<RwaHeaderMetricsProps> = ({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-1">
+        <div className="rounded-2xl border border-border bg-card p-3.5 space-y-1 min-w-0">
           <span className="text-xs text-muted-foreground block">Trading Fee</span>
           <p className="font-mono tabular-nums text-lg font-semibold text-foreground">
             {feePct}%
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-1">
+        <div className="rounded-2xl border border-border bg-card p-3.5 space-y-1 min-w-0">
           <span className="text-xs text-muted-foreground block">Vault Liquidity</span>
           <p className="font-mono tabular-nums text-lg font-semibold text-foreground truncate">
             {vaultBal}
           </p>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 rounded-2xl border border-border bg-card p-4 space-y-1">
+        <div className="col-span-2 sm:col-span-2 xl:col-span-1 rounded-2xl border border-border bg-card p-3.5 space-y-1 min-w-0">
           <span className="text-xs text-muted-foreground block">Status</span>
           <div className="flex items-center gap-1.5 pt-1">
             <span
