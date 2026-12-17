@@ -385,7 +385,7 @@ const InvestStockDetails = () => {
         {/* Error State */}
         {error && !loading && (
           <div className="rounded-2xl border border-border bg-card p-6">
-            <p className="text-sm text-destructive break-words">{error}</p>
+            <p className="text-sm text-destructive dark:text-red-400 break-words">{error}</p>
           </div>
         )}
 

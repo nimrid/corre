@@ -276,11 +276,11 @@ export default function TradeDialog({
             )}
 
             {trade.quoteError && (
-              <p className="text-xs text-destructive break-words pt-1">{trade.quoteError}</p>
+              <p className="text-xs text-destructive dark:text-red-400 break-words pt-1">{trade.quoteError}</p>
             )}
 
             {trade.executeError && !trade.quoteError && (
-              <p className="text-xs text-destructive break-words pt-1">{trade.executeError}</p>
+              <p className="text-xs text-destructive dark:text-red-400 break-words pt-1">{trade.executeError}</p>
             )}
 
             {trade.executeSuccess && (

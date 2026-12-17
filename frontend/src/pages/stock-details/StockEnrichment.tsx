@@ -229,7 +229,7 @@ export default function StockEnrichment({
                   className={`text-sm font-bold font-mono tabular-nums ${
                     tokensAsset.priceChange1hPercent >= 0
                       ? "text-emerald-700 dark:text-emerald-400"
-                      : "text-destructive"
+                      : "text-destructive dark:text-red-400"
                   }`}
                 >
                   {tokensAsset.priceChange1hPercent >= 0 ? "▲" : "▼"}{" "}
@@ -246,7 +246,7 @@ export default function StockEnrichment({
                   className={`text-sm font-bold font-mono tabular-nums ${
                     tokensAsset.priceChange24hPercent >= 0
                       ? "text-emerald-700 dark:text-emerald-400"
-                      : "text-destructive"
+                      : "text-destructive dark:text-red-400"
                   }`}
                 >
                   {tokensAsset.priceChange24hPercent >= 0 ? "▲" : "▼"}{" "}
@@ -281,7 +281,7 @@ export default function StockEnrichment({
                       isPositive
                         ? "text-emerald-700 dark:text-emerald-400"
                         : isNegative
-                        ? "text-destructive"
+                        ? "text-destructive dark:text-red-400"
                         : "text-muted-foreground"
                     }`}
                   >
@@ -310,7 +310,7 @@ export default function StockEnrichment({
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                       : tokensAsset.riskScore <= 60
                       ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                      : "bg-destructive/15 text-destructive"
+                      : "bg-destructive/15 text-destructive dark:text-red-400"
                   }`}
                 >
                   Score: {tokensAsset.riskScore}
@@ -363,7 +363,7 @@ export default function StockEnrichment({
                       : status === "warning"
                       ? "text-amber-700 dark:text-amber-400"
                       : status === "danger"
-                      ? "text-destructive"
+                      ? "text-destructive dark:text-red-400"
                       : "text-muted-foreground";
                   return (
                     <div key={key} className="flex flex-col gap-1.5">

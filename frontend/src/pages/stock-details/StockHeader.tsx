@@ -116,7 +116,7 @@ export default function StockHeader({
               className={`font-mono tabular-nums text-xs font-semibold flex items-center sm:justify-end gap-1 ${
                 tokensAsset.priceChange24hPercent >= 0
                   ? "text-emerald-700 dark:text-emerald-400"
-                  : "text-destructive"
+                  : "text-destructive dark:text-red-400"
               }`}
             >
               {tokensAsset.priceChange24hPercent >= 0 ? (

@@ -229,7 +229,7 @@ export default function SunriseFundamentals({
                             isBeat
                               ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                               : isMiss
-                              ? "bg-destructive/15 text-destructive"
+                              ? "bg-destructive/15 text-destructive dark:text-red-400"
                               : "bg-muted text-muted-foreground"
                           }`}
                         >
@@ -247,7 +247,7 @@ export default function SunriseFundamentals({
                             isBeat
                               ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                               : isMiss
-                              ? "bg-destructive/15 text-destructive"
+                              ? "bg-destructive/15 text-destructive dark:text-red-400"
                               : "bg-muted text-muted-foreground"
                           }`}
                         >
