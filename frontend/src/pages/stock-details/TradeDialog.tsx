@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { computePercentageAmount } from "@/utils/investingHelpers";
 import { Link } from "react-router-dom";
 import {
   CheckCircle2,
@@ -20,15 +21,25 @@ interface TradeDialogProps {
   tokenSymbol: string | undefined;
   /** e.g. "4,230.12 USDC" or "12.5 AAPL" */
   availableLabel: string;
+  /** Raw numeric balance for percentage / Max preset calculations */
+  availableRaw?: number | null;
   /** "buy" | "sell" */
   direction: "buy" | "sell";
   isSunriseToken?: boolean;
 }
 
+const BUY_PRESETS = [25, 50, 100] as const;
+const SELL_FRACTIONS = [
+  { label: "25%", fraction: 0.25 },
+  { label: "50%", fraction: 0.5 },
+  { label: "100%", fraction: 1 },
+] as const;
+
 export default function TradeDialog({
   trade,
   tokenSymbol,
   availableLabel,
+  availableRaw,
   direction,
   isSunriseToken = true,
 }: TradeDialogProps) {
@@ -48,6 +59,24 @@ export default function TradeDialog({
   const isExpiringSoon =
     trade.quoteExpiresInSec != null && trade.quoteExpiresInSec <= 10;
 
+  const hasAvailable = typeof availableRaw === "number" && Number.isFinite(availableRaw) && availableRaw > 0;
+
+  const handleBuyMax = () => {
+    if (!hasAvailable) return;
+    const computed = computePercentageAmount(availableRaw, 1, 2);
+    if (computed) {
+      trade.setInput(computed);
+    }
+  };
+
+  const handleSellFraction = (fraction: number) => {
+    if (!hasAvailable) return;
+    const computed = computePercentageAmount(availableRaw, fraction, 6);
+    if (computed) {
+      trade.setInput(computed);
+    }
+  };
+
   return (
     <Dialog
       open={trade.open}
@@ -57,14 +86,14 @@ export default function TradeDialog({
         trade.setOpen(nextOpen);
       }}
     >
-      <DialogContent>
+      <DialogContent className="sm:max-w-md bg-card border-border">
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <DialogTitle>
+          <div className="flex flex-wrap items-center gap-2 pr-6">
+            <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground">
               {isBuy ? "Buy" : "Sell"} {tokenSymbol}
             </DialogTitle>
             {isSunriseToken && (
-              <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">
+              <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-medium">
                 <ShieldCheck className="w-3 h-3" />
                 Sunrise RFQ
               </span>
@@ -73,12 +102,17 @@ export default function TradeDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="text-sm text-muted-foreground flex items-center justify-between">
+          <div className="text-sm text-muted-foreground flex items-center justify-between gap-2">
             <span>{isBuy ? "Pay with USDC" : "Sell shares"}</span>
-            <span>Available: {availableLabel}</span>
+            <span>
+              Available:{" "}
+              <span className="font-mono tabular-nums font-medium text-foreground">
+                {availableLabel}
+              </span>
+            </span>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <Input
               type="number"
               min="0"
@@ -88,7 +122,62 @@ export default function TradeDialog({
               disabled={trade.executeLoading}
               value={trade.input}
               onChange={(e) => trade.setInput(e.target.value)}
+              className="font-mono tabular-nums text-xl h-12 bg-background border-border"
             />
+
+            {/* Quick preset pills */}
+            {isBuy ? (
+              <div className="grid grid-cols-4 gap-2">
+                {BUY_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={trade.executeLoading}
+                    onClick={() => trade.setInput(String(preset))}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-mono tabular-nums font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                      trade.input === String(preset)
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-muted/40 text-foreground border-border hover:bg-muted"
+                    }`}
+                  >
+                    ${preset}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={trade.executeLoading || !hasAvailable}
+                  onClick={handleBuyMax}
+                  className="rounded-full border border-border bg-muted/40 hover:bg-muted px-3 py-1.5 text-xs font-mono tabular-nums font-medium text-foreground transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Max
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {SELL_FRACTIONS.map(({ label, fraction }) => {
+                  const previewVal = hasAvailable
+                    ? computePercentageAmount(availableRaw, fraction, 6)
+                    : "";
+                  const isSelected = Boolean(previewVal && trade.input === previewVal);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={trade.executeLoading || !hasAvailable}
+                      onClick={() => handleSellFraction(fraction)}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-mono tabular-nums font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none ${
+                        isSelected
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-muted/40 text-foreground border-border hover:bg-muted"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <p className="text-xs text-muted-foreground">
               {isBuy
                 ? `Enter the amount of USDC you want to invest in ${tokenSymbol}. Minimum: $5.00`
@@ -97,12 +186,12 @@ export default function TradeDialog({
           </div>
 
           {/* Quote Summary Box */}
-          <div className="rounded-xl bg-secondary/40 border border-border/60 p-3.5 text-sm space-y-2">
-            <div className="flex items-center justify-between">
+          <div className="rounded-xl bg-muted/35 border border-border/60 p-4 text-sm space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {isBuy ? "Estimated shares" : "Estimated USDC"}
               </span>
-              <span className="font-semibold">
+              <span className="font-mono tabular-nums font-semibold text-foreground">
                 {trade.quoteLoading
                   ? "Fetching quote..."
                   : trade.outAmount != null
@@ -113,7 +202,7 @@ export default function TradeDialog({
 
             {/* Quote metadata rows (gas sponsorship, fee, ETA, live expiry countdown) */}
             {trade.outAmount && !trade.quoteLoading && isSunriseToken && (
-              <div className="pt-2 border-t border-border/50 space-y-1.5 text-xs">
+              <div className="pt-2.5 border-t border-border/60 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span className="inline-flex items-center gap-1">
                     <Fuel className="w-3 h-3" />
@@ -131,7 +220,7 @@ export default function TradeDialog({
                 {trade.integratorFeeBps != null && trade.integratorFeeBps > 0 && (
                   <div className="flex items-center justify-between text-muted-foreground">
                     <span>Platform fee (included)</span>
-                    <span className="font-medium text-foreground">
+                    <span className="font-mono tabular-nums font-medium text-foreground">
                       {(trade.integratorFeeBps / 100).toFixed(2)}%
                     </span>
                   </div>
@@ -143,7 +232,7 @@ export default function TradeDialog({
                       <Clock className="w-3 h-3" />
                       Est. settlement
                     </span>
-                    <span>~{estSeconds}s</span>
+                    <span className="font-mono tabular-nums text-foreground">~{estSeconds}s</span>
                   </div>
                 )}
 
@@ -155,7 +244,7 @@ export default function TradeDialog({
                     </span>
                     <div className="inline-flex items-center gap-1.5">
                       <span
-                        className={`font-medium tabular-nums ${
+                        className={`font-mono tabular-nums font-medium ${
                           isExpiringSoon
                             ? "text-amber-700 dark:text-amber-400"
                             : "text-foreground"
@@ -167,7 +256,8 @@ export default function TradeDialog({
                         type="button"
                         onClick={trade.refreshQuote}
                         title="Refresh quote"
-                        className="p-0.5 rounded hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                        aria-label="Refresh quote"
+                        className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                       >
                         <RefreshCw className="w-3 h-3" />
                       </button>
@@ -179,7 +269,7 @@ export default function TradeDialog({
 
             {/* Live RFQ Progress Indicator */}
             {isInFlight && trade.executionStatusMessage && (
-              <div className="pt-2 border-t border-border/50 flex items-center gap-2 text-xs text-primary">
+              <div className="pt-2.5 border-t border-border/60 flex items-center gap-2 text-xs text-primary">
                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 <span>{trade.executionStatusMessage}</span>
               </div>
@@ -219,7 +309,7 @@ export default function TradeDialog({
             <Button
               type="button"
               variant="outline"
-              className="w-full rounded-full font-semibold gap-1.5"
+              className="w-full h-11 rounded-full font-semibold gap-1.5"
               disabled={trade.quoteLoading}
               onClick={trade.refreshQuote}
             >
@@ -229,7 +319,7 @@ export default function TradeDialog({
           ) : (
             <Button
               type="button"
-              className="w-full rounded-full font-semibold"
+              className="w-full h-11 rounded-full font-semibold"
               disabled={
                 trade.complianceBlocked ||
                 !trade.outAmount ||

@@ -1,6 +1,4 @@
-import { ReactNode } from "react";
 import { BarChart2, Shield, Globe, Twitter, Droplets, Users, Activity } from "lucide-react";
-import TokensPriceChart from "@/components/TokensPriceChart";
 import type { TokensEnrichedAsset, PriceChartResponse } from "@/services/tokensService";
 import {
   formatUsd,
@@ -15,10 +13,7 @@ interface StockEnrichmentProps {
   tokensAsset: TokensEnrichedAsset | null;
   tokensLoading: boolean;
   tokensPriceChart: PriceChartResponse | null;
-  chartLastUpdated: Date | null;
-  chartRefreshing: boolean;
   statBlocks: StatBlock[];
-  children?: ReactNode;
 }
 
 export default function StockEnrichment({
@@ -26,110 +21,159 @@ export default function StockEnrichment({
   tokensAsset,
   tokensLoading,
   tokensPriceChart,
-  chartLastUpdated,
-  chartRefreshing,
   statBlocks,
-  children,
 }: StockEnrichmentProps) {
   return (
-    <>
-      {/* ── Tokens.xyz enrichment cards ── */}
+    <div className="space-y-6">
       {tokensLoading && (
-        <p className="text-xs text-muted-foreground animate-pulse">Loading enriched data…</p>
+        <div className="rounded-2xl border border-border bg-card p-6">
+          <p className="text-xs text-muted-foreground animate-pulse">Loading enriched data…</p>
+        </div>
       )}
 
       {tokensAsset && (
         <>
-          {/* Company description — from asset root */}
-          {tokensAsset?.assetDescription && (
-            <div className="rounded-xl bg-secondary/40 border border-border/60 p-4">
-              <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wide mb-2">About {token.name}</p>
-              <p className="text-sm leading-relaxed text-foreground/90">{tokensAsset.assetDescription}</p>
-            </div>
+          {/* Company description */}
+          {tokensAsset.assetDescription && (
+            <section className="rounded-2xl border border-border bg-card p-6 space-y-2.5">
+              <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+                About {token.name}
+              </h2>
+              <p className="text-sm leading-relaxed text-foreground/90">
+                {tokensAsset.assetDescription}
+              </p>
+            </section>
           )}
 
-          {/* Key metrics row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-            {(token.stats24h?.buyVolume != null || tokensAsset.volume24hUSD != null) && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-                <span className="text-xs text-muted-foreground flex items-center gap-1"><BarChart2 className="w-3 h-3" /> 24h Volume</span>
-                <span className="mt-1 font-semibold">{formatUsd((token.stats24h?.buyVolume || 0) + (token.stats24h?.sellVolume || 0) || tokensAsset.volume24hUSD || 0)}</span>
-              </div>
-            )}
-            {(token.mcap != null || tokensAsset.marketCap != null) && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-                <span className="text-xs text-muted-foreground">Market Cap</span>
-                <span className="mt-1 font-semibold">{formatUsd(token.mcap ?? tokensAsset.marketCap)}</span>
-              </div>
-            )}
-            {(token.fdv != null || tokensAsset.fdv != null) && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-                <span className="text-xs text-muted-foreground">FDV</span>
-                <span className="mt-1 font-semibold">{formatUsd(token.fdv ?? tokensAsset.fdv)}</span>
-              </div>
-            )}
-            {(token.liquidity != null || tokensAsset.liquidity != null) && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-                <span className="text-xs text-muted-foreground">Liquidity</span>
-                <span className="mt-1 font-semibold">{formatUsd(token.liquidity ?? tokensAsset.liquidity)}</span>
-              </div>
-            )}
-            {tokensAsset.allTimeHigh != null && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-                <span className="text-xs text-muted-foreground">All-Time High</span>
-                <span className="mt-1 font-semibold">
-                  {formatUsd(
-                    tokensPriceChart && tokensPriceChart.candles.length > 0 && tokensAsset.price
-                      ? tokensAsset.allTimeHigh * (tokensAsset.price / tokensPriceChart.candles[tokensPriceChart.candles.length - 1].close)
-                      : tokensAsset.allTimeHigh
-                  )}
-                </span>
-              </div>
-            )}
-            {(token.circSupply != null || tokensAsset.circulatingSupply != null) && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-                <span className="text-xs text-muted-foreground">Circ. Supply</span>
-                <span className="mt-1 font-semibold">{formatNumber(token.circSupply ?? tokensAsset.circulatingSupply, { maximumFractionDigits: 0 })}</span>
-              </div>
-            )}
-          </div>
+          {/* Key market metrics */}
+          <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+            <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+              Market metrics
+            </h2>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+              {(token.stats24h?.buyVolume != null || tokensAsset.volume24hUSD != null) && (
+                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                  <span className="text-xs text-muted-foreground flex items-center gap-1">
+                    <BarChart2 className="w-3 h-3" /> 24h Volume
+                  </span>
+                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                    {formatUsd(
+                      (token.stats24h?.buyVolume || 0) + (token.stats24h?.sellVolume || 0) ||
+                        tokensAsset.volume24hUSD ||
+                        0,
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {(token.mcap != null || tokensAsset.marketCap != null) && (
+                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                  <span className="text-xs text-muted-foreground">Market Cap</span>
+                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                    {formatUsd(token.mcap ?? tokensAsset.marketCap)}
+                  </span>
+                </div>
+              )}
+
+              {(token.fdv != null || tokensAsset.fdv != null) && (
+                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                  <span className="text-xs text-muted-foreground">FDV</span>
+                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                    {formatUsd(token.fdv ?? tokensAsset.fdv)}
+                  </span>
+                </div>
+              )}
+
+              {(token.liquidity != null || tokensAsset.liquidity != null) && (
+                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                  <span className="text-xs text-muted-foreground">Liquidity</span>
+                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                    {formatUsd(token.liquidity ?? tokensAsset.liquidity)}
+                  </span>
+                </div>
+              )}
+
+              {tokensAsset.allTimeHigh != null && (
+                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                  <span className="text-xs text-muted-foreground">All-Time High</span>
+                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                    {formatUsd(
+                      tokensPriceChart &&
+                        tokensPriceChart.candles.length > 0 &&
+                        tokensAsset.price
+                        ? tokensAsset.allTimeHigh *
+                            (tokensAsset.price /
+                              tokensPriceChart.candles[tokensPriceChart.candles.length - 1].close)
+                        : tokensAsset.allTimeHigh,
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {(token.circSupply != null || tokensAsset.circulatingSupply != null) && (
+                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                  <span className="text-xs text-muted-foreground">Circ. Supply</span>
+                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                    {formatNumber(token.circSupply ?? tokensAsset.circulatingSupply, {
+                      maximumFractionDigits: 0,
+                    })}
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
 
           {/* OHLCV latest bar */}
-          {tokensAsset.ohlcv && tokensAsset.ohlcv.length > 0 && (() => {
-            const lastBar = tokensAsset.ohlcv![tokensAsset.ohlcv!.length - 1];
-            const bar = { ...lastBar, close: tokensAsset.price ?? lastBar.close };
-            return (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3">
-                <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wide mb-2">Latest OHLCV</p>
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-sm">
-                  {(["open", "high", "low", "close", "volume"] as const).map((k) => (
-                    <div key={k} className="flex flex-col">
-                      <span className="text-[10px] text-muted-foreground uppercase">{k}</span>
-                      <span className="font-semibold text-xs">
-                        {k === "volume"
-                          ? formatNumber((bar as any)[k], { maximumFractionDigits: 0 })
-                          : formatUsd((bar as any)[k])}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
+          {tokensAsset.ohlcv &&
+            tokensAsset.ohlcv.length > 0 &&
+            (() => {
+              const lastBar = tokensAsset.ohlcv![tokensAsset.ohlcv!.length - 1];
+              const bar = { ...lastBar, close: tokensAsset.price ?? lastBar.close };
+              return (
+                <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+                  <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+                    Latest OHLCV
+                  </h2>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 text-sm">
+                    {(["open", "high", "low", "close", "volume"] as const).map((k) => (
+                      <div
+                        key={k}
+                        className="rounded-xl bg-muted/35 border border-border/60 p-3 flex flex-col"
+                      >
+                        <span className="text-[11px] text-muted-foreground uppercase">{k}</span>
+                        <span className="mt-1 font-mono tabular-nums font-semibold text-xs text-foreground">
+                          {k === "volume"
+                            ? formatNumber((bar as any)[k], { maximumFractionDigits: 0 })
+                            : formatUsd((bar as any)[k])}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
 
           {/* Markets (DEX pools) */}
           {tokensAsset.markets && tokensAsset.markets.length > 0 && (
-            <div className="rounded-xl bg-secondary/40 border border-border/60 p-3">
-              <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wide mb-2">DEX Markets</p>
+            <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+              <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+                DEX markets
+              </h2>
               <div className="space-y-2">
                 {tokensAsset.markets.slice(0, 5).map((m, i) => (
-                  <div key={i} className="flex items-center justify-between text-xs">
+                  <div
+                    key={i}
+                    className="rounded-xl bg-muted/30 border border-border/60 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs"
+                  >
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold">{m.source ?? "—"}</span>
+                      <span className="font-semibold text-foreground">{m.source ?? "—"}</span>
                       {m.name && <span className="text-muted-foreground">{m.name}</span>}
                     </div>
-                    <div className="flex items-center gap-4">
-                      {m.price != null && <span>{formatUsd(m.price)}</span>}
+                    <div className="flex items-center gap-4 font-mono tabular-nums">
+                      {m.price != null && (
+                        <span className="font-medium text-foreground">{formatUsd(m.price)}</span>
+                      )}
                       {m.volume24h != null && (
                         <span className="text-muted-foreground">{formatUsd(m.volume24h)} vol</span>
                       )}
@@ -140,93 +184,79 @@ export default function StockEnrichment({
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-
-          {/* ── tokens.xyz interactive price chart ── */}
-          {tokensPriceChart && tokensPriceChart.candles.length > 0 && (
-            <div className="rounded-xl bg-secondary/40 border border-border/60 p-4">
-              <TokensPriceChart
-                candles={(() => {
-                  if (!tokensPriceChart || !tokensPriceChart.candles || tokensPriceChart.candles.length === 0) return [];
-                  
-                  if (tokensAsset?.price != null) {
-                    const originalLastClose = tokensPriceChart.candles[tokensPriceChart.candles.length - 1].close;
-                    if (originalLastClose && originalLastClose > 0) {
-                      const ratio = tokensAsset.price / originalLastClose;
-                      return tokensPriceChart.candles.map(c => ({
-                        ...c,
-                        open: c.open * ratio,
-                        high: c.high * ratio,
-                        low: c.low * ratio,
-                        close: c.close * ratio,
-                      }));
-                    }
-                  }
-                  return tokensPriceChart.candles;
-                })()}
-                interval={tokensPriceChart.interval}
-                symbol={token.symbol}
-                lastUpdated={chartLastUpdated}
-                refreshing={chartRefreshing}
-              />
-            </div>
+            </section>
           )}
         </>
       )}
 
-      {children}
-
       {/* Supply details */}
-      <div className="grid grid-cols-2 gap-4 text-sm">
-        <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-          <span className="text-xs text-muted-foreground">Circulating supply</span>
-          <span className="mt-1 font-semibold">
-            {formatNumber(token.circSupply, { maximumFractionDigits: 0 })}
-          </span>
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+        <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+          Supply details
+        </h2>
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+            <span className="text-xs text-muted-foreground">Circulating supply</span>
+            <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+              {formatNumber(token.circSupply, { maximumFractionDigits: 0 })}
+            </span>
+          </div>
+          <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+            <span className="text-xs text-muted-foreground">Total supply</span>
+            <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+              {formatNumber(token.totalSupply, { maximumFractionDigits: 0 })}
+            </span>
+          </div>
         </div>
-        <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col">
-          <span className="text-xs text-muted-foreground">Total supply</span>
-          <span className="mt-1 font-semibold">
-            {formatNumber(token.totalSupply, { maximumFractionDigits: 0 })}
-          </span>
-        </div>
-      </div>
+      </section>
 
-      {/* Stats section */}
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+      {/* Performance & Risk */}
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+        <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
           Performance
         </h2>
+
         {/* Live price changes from tokens.xyz */}
-        {(tokensAsset?.priceChange1hPercent != null || tokensAsset?.priceChange24hPercent != null) && (
+        {(tokensAsset?.priceChange1hPercent != null ||
+          tokensAsset?.priceChange24hPercent != null) && (
           <div className="grid grid-cols-2 gap-3">
             {tokensAsset?.priceChange1hPercent != null && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground uppercase tracking-wide">1h Change</span>
-                <span className={`text-sm font-bold font-mono tabular-nums ${
-                  tokensAsset.priceChange1hPercent >= 0
-                    ? "text-emerald-700 dark:text-emerald-400"
-                    : "text-red-700 dark:text-red-400"
-                }`}>
-                  {tokensAsset.priceChange1hPercent >= 0 ? "▲" : "▼"} {Math.abs(tokensAsset.priceChange1hPercent).toFixed(3)}%
+              <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground uppercase tracking-wide">
+                  1h Change
+                </span>
+                <span
+                  className={`text-sm font-bold font-mono tabular-nums ${
+                    tokensAsset.priceChange1hPercent >= 0
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-destructive"
+                  }`}
+                >
+                  {tokensAsset.priceChange1hPercent >= 0 ? "▲" : "▼"}{" "}
+                  {Math.abs(tokensAsset.priceChange1hPercent).toFixed(3)}%
                 </span>
               </div>
             )}
             {tokensAsset?.priceChange24hPercent != null && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground uppercase tracking-wide">24h Change</span>
-                <span className={`text-sm font-bold font-mono tabular-nums ${
-                  tokensAsset.priceChange24hPercent >= 0
-                    ? "text-emerald-700 dark:text-emerald-400"
-                    : "text-red-700 dark:text-red-400"
-                }`}>
-                  {tokensAsset.priceChange24hPercent >= 0 ? "▲" : "▼"} {Math.abs(tokensAsset.priceChange24hPercent).toFixed(3)}%
+              <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground uppercase tracking-wide">
+                  24h Change
+                </span>
+                <span
+                  className={`text-sm font-bold font-mono tabular-nums ${
+                    tokensAsset.priceChange24hPercent >= 0
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-destructive"
+                  }`}
+                >
+                  {tokensAsset.priceChange24hPercent >= 0 ? "▲" : "▼"}{" "}
+                  {Math.abs(tokensAsset.priceChange24hPercent).toFixed(3)}%
                 </span>
               </div>
             )}
           </div>
         )}
+
         {/* Jupiter on-chain window stats */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {statBlocks.map(({ label, key }) => {
@@ -240,7 +270,7 @@ export default function StockEnrichment({
             return (
               <div
                 key={key}
-                className="rounded-xl bg-secondary/40 border border-border/60 p-3 flex flex-col gap-1"
+                className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground uppercase tracking-wide">
@@ -251,39 +281,40 @@ export default function StockEnrichment({
                       isPositive
                         ? "text-emerald-700 dark:text-emerald-400"
                         : isNegative
-                        ? "text-red-700 dark:text-red-400"
+                        ? "text-destructive"
                         : "text-muted-foreground"
                     }`}
                   >
                     {formatPercent(change)}
                   </span>
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  Buy volume: {formatUsd(buyVolume ?? null)}
+                <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                  Buy vol: {formatUsd(buyVolume ?? null)}
                 </span>
               </div>
             );
           })}
         </div>
 
-        {/* Risk score (under Performance) */}
+        {/* Risk score */}
         {tokensAsset?.riskScore != null && (
-          <div className="rounded-xl bg-secondary/40 border border-border/60 p-4 mt-4 space-y-4">
-            <div className="flex flex-col gap-1">
+          <div className="rounded-xl bg-muted/30 border border-border/60 p-4 space-y-4">
+            <div className="flex flex-col gap-1.5">
               <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1">
-                <Shield className="w-3 h-3" /> Risk Assessment
+                <Shield className="w-3.5 h-3.5" /> Risk Assessment
               </p>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <div
-                  className={`text-sm font-bold px-3 py-1 rounded-full ${
+                  className={`text-sm font-mono tabular-nums font-bold px-3 py-1 rounded-full ${
                     tokensAsset.riskScore <= 30
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                       : tokensAsset.riskScore <= 60
                       ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                      : "bg-red-500/15 text-red-700 dark:text-red-400"
+                      : "bg-destructive/15 text-destructive"
                   }`}
                 >
-                  Score: {tokensAsset.riskScore}{tokensAsset.riskGrade ? ` (${tokensAsset.riskGrade})` : ""}
+                  Score: {tokensAsset.riskScore}
+                  {tokensAsset.riskGrade ? ` (${tokensAsset.riskGrade})` : ""}
                 </div>
                 {tokensAsset.riskLabel && (
                   <span className="text-sm font-medium text-muted-foreground">
@@ -292,36 +323,61 @@ export default function StockEnrichment({
                 )}
               </div>
             </div>
-            {/* Risk component scores */}
+
             {tokensAsset.riskComponents && (
               <div className="grid grid-cols-3 gap-3">
-                {([
-                  { key: "liquidityHealth" as const, label: "Liquidity", icon: <Droplets className="w-3 h-3" /> },
-                  { key: "holderDistribution" as const, label: "Holders", icon: <Users className="w-3 h-3" /> },
-                  { key: "tradingActivity" as const, label: "Trading", icon: <Activity className="w-3 h-3" /> },
-                ]).map(({ key, label, icon }) => {
+                {(
+                  [
+                    {
+                      key: "liquidityHealth" as const,
+                      label: "Liquidity",
+                      icon: <Droplets className="w-3 h-3" />,
+                    },
+                    {
+                      key: "holderDistribution" as const,
+                      label: "Holders",
+                      icon: <Users className="w-3 h-3" />,
+                    },
+                    {
+                      key: "tradingActivity" as const,
+                      label: "Trading",
+                      icon: <Activity className="w-3 h-3" />,
+                    },
+                  ] as const
+                ).map(({ key, label, icon }) => {
                   const comp = tokensAsset.riskComponents?.[key];
                   if (!comp?.hasData) return null;
                   const score = comp.score ?? 0;
                   const status = comp.status ?? "info";
-                  const color = status === "safe" ? "bg-emerald-500" : status === "warning" ? "bg-yellow-500" : status === "danger" ? "bg-red-500" : "bg-muted";
+                  const color =
+                    status === "safe"
+                      ? "bg-emerald-500"
+                      : status === "warning"
+                      ? "bg-amber-500"
+                      : status === "danger"
+                      ? "bg-destructive"
+                      : "bg-muted-foreground/40";
                   const textColor =
                     status === "safe"
                       ? "text-emerald-700 dark:text-emerald-400"
                       : status === "warning"
                       ? "text-amber-700 dark:text-amber-400"
                       : status === "danger"
-                      ? "text-red-700 dark:text-red-400"
+                      ? "text-destructive"
                       : "text-muted-foreground";
                   return (
                     <div key={key} className="flex flex-col gap-1.5">
-                      <span className={`text-[10px] font-bold uppercase tracking-wide flex items-center gap-1 ${textColor}`}>
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wide flex items-center gap-1 ${textColor}`}
+                      >
                         {icon} {label}
                       </span>
-                      <div className="h-2 w-full rounded-full bg-secondary/80 overflow-hidden">
+                      <div className="h-2 w-full rounded-full bg-secondary overflow-hidden">
                         <div className={`h-full rounded-full ${color}`} style={{ width: `${score}%` }} />
                       </div>
-                      <span className="text-[11px] font-medium text-muted-foreground">{Number(score).toFixed(2)}/100</span>
+                      <span className="text-[11px] font-mono tabular-nums font-medium text-muted-foreground">
+                        {Number(score).toFixed(2)}/100
+                      </span>
                     </div>
                   );
                 })}
@@ -329,39 +385,47 @@ export default function StockEnrichment({
             )}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* About xStocks — product/platform description from profile — at bottom */}
+      {/* About xStocks */}
       {tokensAsset?.description && (
-        <div className="rounded-xl bg-secondary/30 border border-border/40 p-4 space-y-2">
-          <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wide">About xStocks</p>
-          <p className="text-xs leading-relaxed text-muted-foreground">{tokensAsset.description}</p>
+        <section className="rounded-2xl border border-border bg-card p-6 space-y-3">
+          <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+            About xStocks
+          </h2>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {tokensAsset.description}
+          </p>
           {(tokensAsset.website || tokensAsset.twitter) && (
-            <div className="flex items-center gap-3 pt-1">
+            <div className="flex items-center gap-4 pt-1">
               {tokensAsset.website && (
                 <a
                   href={tokensAsset.website}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
                 >
-                  <Globe className="w-3 h-3" /> Website
+                  <Globe className="w-3.5 h-3.5" /> Website
                 </a>
               )}
               {tokensAsset.twitter && (
                 <a
-                  href={tokensAsset.twitter.startsWith("http") ? tokensAsset.twitter : `https://x.com/${tokensAsset.twitter.replace(/^@/, "")}`}
+                  href={
+                    tokensAsset.twitter.startsWith("http")
+                      ? tokensAsset.twitter
+                      : `https://x.com/${tokensAsset.twitter.replace(/^@/, "")}`
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
                 >
-                  <Twitter className="w-3 h-3" /> Twitter / X
+                  <Twitter className="w-3.5 h-3.5" /> Twitter / X
                 </a>
               )}
             </div>
           )}
-        </div>
+        </section>
       )}
-    </>
+    </div>
   );
 }
