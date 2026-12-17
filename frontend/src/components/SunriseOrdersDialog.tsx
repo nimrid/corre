@@ -53,7 +53,7 @@ const STATUS_BADGE: Record<
 > = {
   PENDING: {
     label: "Pending",
-    className: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
+    className: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30",
     icon: "pending",
   },
   OPEN: {
@@ -208,15 +208,17 @@ export default function SunriseOrdersDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg w-full">
+      <DialogContent className="max-w-lg w-full bg-card border-border">
         <DialogHeader>
           <div className="flex items-center justify-between pr-6">
-            <DialogTitle>Sunrise RFQ Orders</DialogTitle>
+            <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground">
+              Your orders
+            </DialogTitle>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 px-2 text-xs gap-1"
+              className="h-8 px-2.5 text-xs gap-1.5 text-muted-foreground hover:text-foreground rounded-full"
               disabled={loading || !walletAddress}
               onClick={() => void loadOrders()}
             >
@@ -237,7 +239,7 @@ export default function SunriseOrdersDialog({
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors border ${
                   statusFilter === f.key
                     ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-secondary/40 text-muted-foreground border-border/60 hover:bg-secondary/70"
+                    : "bg-muted text-muted-foreground border-border hover:text-foreground hover:bg-muted/80"
                 }`}
               >
                 {f.label}
@@ -256,10 +258,10 @@ export default function SunriseOrdersDialog({
           )}
 
           {!loading && !error && orders.length === 0 && (
-            <div className="rounded-xl bg-secondary/30 border border-border/50 p-6 text-center space-y-1">
-              <p className="text-sm font-medium">No orders found</p>
+            <div className="rounded-xl bg-muted/50 border border-border p-6 text-center space-y-1">
+              <p className="text-sm font-medium text-foreground">No orders found</p>
               <p className="text-xs text-muted-foreground">
-                Your Sunrise tokenized stock buy and sell orders will appear here.
+                Your US stock buy and sell orders will appear here.
               </p>
             </div>
           )}
@@ -301,7 +303,7 @@ export default function SunriseOrdersDialog({
                 return (
                   <li
                     key={`${order.orderId}-${order.details.openTxHash ?? ""}`}
-                    className="rounded-xl bg-secondary/40 border border-border/60 p-3.5 space-y-2"
+                    className="rounded-xl bg-background border border-border p-3.5 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-2.5 min-w-0">
@@ -309,7 +311,7 @@ export default function SunriseOrdersDialog({
                           <img
                             src={meta.icon}
                             alt={symbol ?? "Stock"}
-                            className="w-8 h-8 rounded-full object-cover border border-border/50 shrink-0 mt-0.5"
+                            className="w-8 h-8 rounded-full object-cover border border-border bg-muted shrink-0 mt-0.5"
                           />
                         )}
 
@@ -320,7 +322,7 @@ export default function SunriseOrdersDialog({
                                 className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                   isBuy
                                     ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                                    : "bg-primary/15 text-primary"
+                                    : "bg-primary/10 text-primary"
                                 }`}
                               >
                                 {isBuy ? (
@@ -341,12 +343,12 @@ export default function SunriseOrdersDialog({
                                     navigate(`/invest/us-stocks/${h.stockMint}`);
                                   }
                                 }}
-                                className="text-sm font-semibold hover:underline truncate"
+                                className="text-sm font-medium text-foreground hover:underline truncate"
                               >
-                                {symbol}
+                                <span className="font-mono">{symbol}</span>
                                 {displayName ? (
-                                  <span className="text-xs font-normal text-muted-foreground ml-1">
-                                    • {displayName}
+                                  <span className="text-xs font-normal text-muted-foreground ml-1.5">
+                                    · {displayName}
                                   </span>
                                 ) : null}
                               </button>
@@ -362,25 +364,25 @@ export default function SunriseOrdersDialog({
 
                           {/* Matched trade amounts & timestamp */}
                           {h ? (
-                            <p className="text-xs text-muted-foreground">
+                            <p className="text-xs font-mono tabular-nums text-muted-foreground">
                               {h.sharesAmount
                                 ? `${Number(h.sharesAmount).toLocaleString(undefined, {
                                     maximumFractionDigits: 6,
                                   })} ${symbol ?? "shares"}`
                                 : ""}
-                              {h.sharesAmount && h.usdcAmount ? " • " : ""}
+                              {h.sharesAmount && h.usdcAmount ? " · " : ""}
                               {h.usdcAmount
                                 ? `$${Number(h.usdcAmount).toLocaleString(undefined, {
                                     minimumFractionDigits: 2,
                                     maximumFractionDigits: 2,
                                   })} USDC`
                                 : ""}
-                              {h.createdAt ? ` • ${formatOrderDate(h.createdAt)}` : ""}
+                              {h.createdAt ? ` · ${formatOrderDate(h.createdAt)}` : ""}
                             </p>
                           ) : (
-                            <p className="text-xs font-mono text-muted-foreground truncate">
+                            <p className="text-xs font-mono tabular-nums text-muted-foreground truncate">
                               Order {order.orderId.slice(0, 8)}...{order.orderId.slice(-6)}
-                              {deliveredFormatted ? ` • Delivered ${deliveredFormatted}` : ""}
+                              {deliveredFormatted ? ` · Delivered ${deliveredFormatted}` : ""}
                             </p>
                           )}
 
@@ -399,7 +401,7 @@ export default function SunriseOrdersDialog({
                           href={`https://solscan.io/tx/${txLink}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline mt-0.5"
+                          className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline mt-0.5 transition-colors"
                         >
                           <span>{txLabel}</span>
                           <ExternalLink className="w-3 h-3" />
