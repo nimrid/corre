@@ -1,61 +1,93 @@
+import { Link } from "react-router-dom";
+import { ArrowLeft, ArrowRight, Globe, Landmark } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/button";
-import { ArrowLeft, BanknoteIcon } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
 const SendBank = () => {
-  const navigate = useNavigate();
-
   return (
-    <AppShell subtitle="Send to bank" maxWidth="narrow">
+    <AppShell subtitle="Send to bank" maxWidth="default">
       <div className="space-y-6">
-        <button
-          type="button"
-          onClick={() => navigate("/send")}
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Send</span>
-        </button>
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            to="/send"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Send</span>
+          </Link>
+        </div>
 
-        <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
+        {/* Warm Editorial Header Band */}
+        <header className="rounded-2xl border border-border bg-brand-bg p-6 sm:p-8 space-y-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            BANK OFF-RAMP
+          </p>
           <div className="space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
               Send to bank
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Cash out your USDC to bank accounts across all supported countries. More added gradually.
+            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+              Cash out your USDC directly to a local bank account. More countries are added over time.
             </p>
           </div>
+        </header>
 
-          <div className="space-y-3">
-            <p className="text-xs sm:text-sm text-muted-foreground">
-              Choose your preferred off-ramp method:
-            </p>
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-2">
-              <Button
-                type="button"
-                size="lg"
-                className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold"
-                onClick={() => navigate("/send/bank/africa")}
-              >
-                <BanknoteIcon className="w-4 h-4" />
-                Nigeria bank off-ramp
-                <span className="text-[10px] ml-1 px-1.5 py-0.5 rounded-full bg-primary-foreground/15 text-primary-foreground font-normal">
-                  Solana &amp; Arc
+        {/* Destination Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* Active: Nigeria bank transfer */}
+          <Link
+            to="/send/bank/africa"
+            className="group rounded-2xl border border-border bg-card p-6 flex flex-col justify-between hover:border-foreground/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted text-foreground">
+                  <Landmark className="h-5 w-5" />
+                </div>
+                <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  NGN · Solana &amp; Arc
                 </span>
-              </Button>
+              </div>
 
-              <Button
-                type="button"
-                size="lg"
-                variant="outline"
-                disabled
-                className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold opacity-70"
-              >
-                <BanknoteIcon className="w-4 h-4" />
-                Global bank off-ramp (coming soon)
-              </Button>
+              <div className="space-y-1.5">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
+                  Nigeria bank transfer
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Withdraw USDC straight to any Nigerian bank account in Naira from Solana or Arc.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs font-medium text-foreground">
+              <span>Continue</span>
+              <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-transform" />
+            </div>
+          </Link>
+
+          {/* Calm muted non-interactive card: Global bank transfers */}
+          <div className="rounded-2xl border border-border bg-card/60 p-6 flex flex-col justify-between opacity-75">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
+                  <Globe className="h-5 w-5" />
+                </div>
+                <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  Coming soon
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
+                  Global bank transfers
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Direct payouts to US, UK, and European bank accounts are on the way.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span>Not yet available</span>
             </div>
           </div>
         </div>
