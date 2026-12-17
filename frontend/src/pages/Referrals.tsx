@@ -1,12 +1,14 @@
-import { AppShell } from "@/components/layout/AppShell";
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
-import { apiFetch } from "@/services/apiClient";
-import { Button } from "@/components/ui/button";
-import { ArrowLeft, Copy, Gift, UserPlus, CheckCircle2 } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { ArrowLeft, CheckCircle2, Copy, Gift, UserPlus } from "lucide-react";
+import { AppShell } from "@/components/layout/AppShell";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { apiFetch } from "@/services/apiClient";
+import { formatReferralName } from "@/utils/moneyMovementHelpers";
 
 type Action = {
   actionType: string;
@@ -34,10 +36,9 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const Referrals = () => {
-  const navigate = useNavigate();
   const { ready, authenticated, login, user } = usePrivy();
   const { toast } = useToast();
-  
+
   const [data, setData] = useState<ReferralData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -62,8 +63,6 @@ const Referrals = () => {
     fetchData();
   }, [ready, authenticated, user?.id]);
 
-
-
   const copyLink = () => {
     if (!data) return;
     const link = `${window.location.origin}/r/${data.referralCode}`;
@@ -74,11 +73,12 @@ const Referrals = () => {
   if (!ready) {
     return (
       <AppShell subtitle="Referrals" maxWidth="default">
-        <div className="animate-pulse space-y-6">
-          <div className="h-8 w-44 rounded-lg bg-secondary/40" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="h-44 rounded-2xl bg-secondary/30" />
-            <div className="h-44 rounded-2xl bg-secondary/30" />
+        <div className="space-y-6">
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-36 w-full rounded-2xl" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <Skeleton className="h-48 rounded-2xl" />
+            <Skeleton className="h-48 rounded-2xl" />
           </div>
         </div>
       </AppShell>
@@ -87,18 +87,19 @@ const Referrals = () => {
 
   if (!authenticated) {
     return (
-      <AppShell subtitle="Referrals" maxWidth="narrow">
+      <AppShell subtitle="Referrals" maxWidth="default">
         <div className="space-y-6">
-          <button
-            type="button"
-            onClick={() => navigate("/home")}
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Home</span>
-          </button>
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              to="/home"
+              className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Home</span>
+            </Link>
+          </div>
 
-          <div className="rounded-2xl border border-border bg-card p-8 sm:p-10 text-center space-y-4">
+          <div className="rounded-2xl border border-border bg-card p-8 sm:p-10 text-center space-y-4 max-w-xl mx-auto">
             <div className="w-12 h-12 rounded-xl border border-border bg-muted text-foreground flex items-center justify-center mx-auto">
               <Gift className="w-5 h-5" />
             </div>
@@ -127,103 +128,128 @@ const Referrals = () => {
 
   return (
     <AppShell subtitle="Referrals" maxWidth="default">
-      <div className="space-y-8">
-        <button
-          type="button"
-          onClick={() => navigate("/home")}
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Home</span>
-        </button>
-
-        <div className="space-y-2">
-          <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">Referrals</h1>
-          <p className="text-sm text-muted-foreground">Invite your friends and earn points for their actions.</p>
+      <div className="space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            to="/home"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Home</span>
+          </Link>
         </div>
 
+        {/* Warm Editorial Header Band */}
+        <header className="rounded-2xl border border-border bg-brand-bg p-6 sm:p-8 space-y-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            REFERRALS
+          </p>
+          <div className="space-y-2">
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
+              Referrals
+            </h1>
+            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+              Invite friends to Corre and earn points when they sign up, save, or invest.
+            </p>
+          </div>
+        </header>
+
         {loading ? (
-          <div className="animate-pulse space-y-8">
-            <div className="h-32 bg-secondary/30 rounded-2xl" />
-            <div className="h-64 bg-secondary/30 rounded-2xl" />
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <Skeleton className="h-48 rounded-2xl" />
+              <Skeleton className="h-48 rounded-2xl" />
+            </div>
+            <Skeleton className="h-56 rounded-2xl" />
           </div>
         ) : data ? (
           <>
-            {/* Top Cards: Points and Link */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Top Cards: Points and Referral Link */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Points Card */}
-              <div className="glass-card p-6 rounded-2xl relative overflow-hidden group">
-                <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
-                <div className="relative z-10 flex flex-col h-full justify-between">
-                  <div>
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider mb-4">
-                      <Gift className="w-3.5 h-3.5" />
-                      Total Points
-                    </div>
-                    <div className="font-mono tabular-nums text-5xl font-bold text-foreground">
-                      {data.totalPoints}
-                    </div>
+              <div className="rounded-2xl border border-border bg-card p-6 flex flex-col justify-between">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>Total Points</span>
                   </div>
-                  <div className="mt-6 flex items-center gap-2 text-sm text-primary font-medium">
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
-                    </span>
-                    Redemption is coming soon
+                  <div className="mt-3 font-mono tabular-nums text-5xl font-semibold tracking-tight text-foreground">
+                    {data.totalPoints}
                   </div>
+                </div>
+
+                <div className="mt-6">
+                  <span className="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                    Rewards redemption coming soon
+                  </span>
                 </div>
               </div>
 
               {/* Link Card */}
-              <div className="glass-card p-6 rounded-2xl border border-border/50 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-lg font-semibold">Your Referral Link</h2>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-secondary/30 border border-border/40 font-mono text-sm break-all">
+              <div className="rounded-2xl border border-border bg-card p-6 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+                    Your referral link
+                  </h2>
+                  <div className="p-3.5 rounded-xl bg-muted/50 border border-border font-mono text-xs sm:text-sm break-all text-foreground">
                     {window.location.origin}/r/{data.referralCode}
                   </div>
                 </div>
 
-                <Button className="w-full mt-6 rounded-xl gap-2 font-semibold" onClick={copyLink}>
+                <Button
+                  type="button"
+                  className="w-full mt-5 rounded-full gap-2 font-medium"
+                  onClick={copyLink}
+                >
                   <Copy className="w-4 h-4" />
-                  Copy Link
+                  <span>Copy link</span>
                 </Button>
               </div>
             </div>
 
-            {/* Frens List */}
-            <div className="space-y-4">
-              <h2 className="text-xl font-bold flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-primary" />
-                Your Frens ({data.frens.length})
-              </h2>
+            {/* Invited Friends List */}
+            <section aria-label="Invited friends" className="space-y-4 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-muted-foreground" />
+                  <span>Invited friends</span>
+                </h2>
+                <span className="text-xs font-mono tabular-nums text-muted-foreground">
+                  {data.frens.length}
+                </span>
+              </div>
 
               {data.frens.length === 0 ? (
-                <div className="glass-card p-12 rounded-2xl text-center border border-border/50">
-                  <div className="w-12 h-12 rounded-full bg-secondary/50 flex items-center justify-center mx-auto mb-4">
-                    <UserPlus className="w-6 h-6 text-muted-foreground" />
+                <div className="rounded-2xl border border-border bg-card p-10 text-center space-y-3">
+                  <div className="w-11 h-11 rounded-xl border border-border bg-muted text-muted-foreground flex items-center justify-center mx-auto">
+                    <UserPlus className="w-5 h-5" />
                   </div>
-                  <h3 className="text-lg font-medium">No frens yet</h3>
-                  <p className="text-muted-foreground mt-2">
+                  <h3 className="text-base font-medium text-foreground">
+                    No invited friends yet
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
                     Share your referral link to start earning points.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-4">
                   {data.frens.map((fren, idx) => (
-                    <div key={idx} className="glass-card p-5 rounded-2xl border border-border/50 space-y-4">
-                      <div className="flex items-center justify-between border-b border-border/40 pb-4">
-                        <div>
-                          <div className="font-semibold text-lg">{fren.name}</div>
-                          <div className="text-sm text-muted-foreground mt-0.5">
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-border bg-card p-5 space-y-4"
+                    >
+                      <div className="flex items-center justify-between border-b border-border pb-4 gap-4">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-base text-foreground truncate">
+                            {formatReferralName(fren.name)}
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-0.5">
                             Joined {format(new Date(fren.joinDate), "MMM d, yyyy")}
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-sm text-muted-foreground">Earned</div>
-                          <div className="font-mono tabular-nums font-bold text-primary">
+                        <div className="text-right shrink-0">
+                          <div className="text-xs text-muted-foreground">Earned</div>
+                          <div className="font-mono tabular-nums text-base font-semibold text-foreground">
                             {fren.actions.reduce((acc, act) => acc + act.points, 0)} pts
                           </div>
                         </div>
@@ -232,18 +258,20 @@ const Referrals = () => {
                       {fren.actions.length > 0 ? (
                         <div className="flex flex-wrap gap-2">
                           {fren.actions.map((act, i) => (
-                            <div 
+                            <div
                               key={i}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary/40 text-sm font-medium border border-border/50"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted/60 text-xs font-medium text-foreground border border-border"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                               <span>{ACTION_LABELS[act.actionType] || act.actionType}</span>
-                              <span className="text-primary font-bold ml-1">+{act.points}</span>
+                              <span className="font-mono tabular-nums font-semibold text-foreground ml-1">
+                                +{act.points}
+                              </span>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <div className="text-sm text-muted-foreground italic">
+                        <div className="text-xs text-muted-foreground">
                           No actions completed yet.
                         </div>
                       )}
@@ -251,10 +279,10 @@ const Referrals = () => {
                   ))}
                 </div>
               )}
-            </div>
+            </section>
           </>
         ) : (
-          <div className="text-center py-12 text-muted-foreground">
+          <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-destructive dark:text-red-400">
             Failed to load referral data.
           </div>
         )}
