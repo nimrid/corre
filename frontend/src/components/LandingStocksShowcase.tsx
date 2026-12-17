@@ -119,6 +119,7 @@ const LandingStocksShowcase = () => {
           {duplicationArray.map((stock, i) => (
             <div
               key={`${stock.symbol}-${i}`}
+              aria-hidden={i >= items.length ? true : undefined}
               className="bg-card border border-border rounded-2xl p-5 mx-2.5 flex flex-col items-start gap-4 transition-colors hover:border-primary/40 min-w-[205px] md:min-w-[235px]"
             >
               <StockLogo symbol={stock.symbol} icon={stock.icon} />

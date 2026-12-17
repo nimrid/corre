@@ -22,11 +22,8 @@ export function PublicArticleLayout({
   const navigate = useNavigate();
 
   const handleBack = () => {
-    if (
-      typeof window !== "undefined" &&
-      window.history.length > 1 &&
-      document.referrer.includes(window.location.host)
-    ) {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) {
       navigate(-1);
     } else {
       navigate("/");

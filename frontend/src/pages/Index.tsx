@@ -5,18 +5,31 @@ import LandingStocksShowcase from "@/components/LandingStocksShowcase";
 import Features from "@/components/Features";
 import Footer from "@/components/Footer";
 import { usePrivy } from "@privy-io/react-auth";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 
 const Index = () => {
   const { ready, authenticated } = usePrivy();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     if (ready && authenticated) {
       navigate("/home");
     }
   }, [ready, authenticated, navigate]);
+
+  useEffect(() => {
+    if (ready && authenticated) return;
+    if (!location.hash) return;
+    const rafId = requestAnimationFrame(() => {
+      const el = document.getElementById(location.hash.slice(1));
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [location.hash, ready, authenticated]);
 
   return (
     <div className="min-h-screen bg-background text-foreground">

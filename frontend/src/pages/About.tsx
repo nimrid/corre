@@ -4,7 +4,7 @@ import { ShieldCheck, Landmark, Globe, Zap } from "lucide-react";
 const About = () => {
   return (
     <PublicArticleLayout
-      kicker="About Corre"
+      kicker="Company"
       title="About Corre"
       subtitle="Own US stocks, African private markets, and high-yield dollars in one calm app — with an AI co-pilot that helps run your money on autopilot."
     >

@@ -127,20 +127,20 @@ const Navigation = () => {
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-6"
         >
-          <a
-            href="/#yield-estimator"
+          <Link
+            to="/#yield-estimator"
             onClick={(e) => handleSectionAnchor(e, "yield-estimator")}
             className="text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Yields
-          </a>
-          <a
-            href="/#stocks"
+          </Link>
+          <Link
+            to="/#stocks"
             onClick={(e) => handleSectionAnchor(e, "stocks")}
             className="text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             US Stocks
-          </a>
+          </Link>
           <Link
             to="/ai-guide"
             className={cn(
@@ -234,20 +234,20 @@ const Navigation = () => {
         <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md">
           <div className="max-w-6xl mx-auto px-4 py-5 space-y-4">
             <nav aria-label="Mobile navigation" className="flex flex-col space-y-1">
-              <a
-                href="/#yield-estimator"
+              <Link
+                to="/#yield-estimator"
                 onClick={(e) => handleSectionAnchor(e, "yield-estimator")}
                 className="rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Yields
-              </a>
-              <a
-                href="/#stocks"
+              </Link>
+              <Link
+                to="/#stocks"
                 onClick={(e) => handleSectionAnchor(e, "stocks")}
                 className="rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 US Stocks
-              </a>
+              </Link>
               <Link
                 to="/ai-guide"
                 onClick={() => setIsOpen(false)}
