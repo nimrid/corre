@@ -35,6 +35,7 @@ const SaveRegular = () => {
   const { user } = usePrivy();
   const { signAndSendTransaction } = useSignAndSendTransaction();
   const { wallets } = useSolanaWallets();
+  const walletAddress = wallets[0]?.address;
   const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
 
   const [mode, setMode] = useState<VaultActionMode>(() => {
@@ -120,9 +121,8 @@ const SaveRegular = () => {
   }, []);
 
   const fetchPosition = useCallback(
-    async (options?: { silent?: boolean }) => {
-      const selectedWallet = wallets[0];
-      if (!selectedWallet?.address) return;
+    async (options?: { silent?: boolean; forceRefresh?: boolean }) => {
+      if (!walletAddress) return;
 
       const apiKey = import.meta.env.VITE_LULO_API_KEY;
       if (!apiKey) {
@@ -136,7 +136,7 @@ const SaveRegular = () => {
         }
         setPositionError(null);
 
-        const params = new URLSearchParams({ owner: selectedWallet.address });
+        const params = new URLSearchParams({ owner: walletAddress });
         const res = await fetch(
           `${savings_base_url}/v1/account.getAccount?${params.toString()}`,
           {
@@ -178,13 +178,16 @@ const SaveRegular = () => {
         const { fetchSolanaUsdcBalance } = await import(
           "@/services/solanaRpc"
         );
-        const uiBalance = await fetchSolanaUsdcBalance(selectedWallet.address);
+        const uiBalance = await fetchSolanaUsdcBalance(
+          walletAddress,
+          Boolean(options?.forceRefresh),
+        );
         setUsdcWalletBalance(uiBalance);
       } catch {
         // Non-blocking; balance check will be skipped if fetch fails.
       }
     },
-    [wallets],
+    [walletAddress],
   );
 
   const fetchPending = useCallback(
@@ -215,14 +218,13 @@ const SaveRegular = () => {
         }
 
         // Sync from Lulo for any USDC pending withdrawals missing from DB
-        const selectedWallet = wallets[0];
         const luloUsdcItems: PendingWithdrawalItem[] = [];
 
-        if (selectedWallet?.address) {
+        if (walletAddress) {
           const apiKey = import.meta.env.VITE_LULO_API_KEY;
           if (apiKey) {
             const listParams = new URLSearchParams({
-              owner: selectedWallet.address,
+              owner: walletAddress,
             });
             const listRes = await fetch(
               `${savings_base_url}/v1/account.withdrawals.listPendingWithdrawals?${listParams.toString()}`,
@@ -242,7 +244,7 @@ const SaveRegular = () => {
               const matchingList = pendingList.filter(
                 (w) =>
                   w &&
-                  w.owner === selectedWallet.address &&
+                  w.owner === walletAddress &&
                   w.mintAddress === USDC_MINT,
               );
 
@@ -291,7 +293,7 @@ const SaveRegular = () => {
                       },
                       body: JSON.stringify({
                         privyUserId: user.id,
-                        owner: selectedWallet.address,
+                        owner: walletAddress,
                         withdrawalId: matching.withdrawalId,
                         mintAddress: matching.mintAddress,
                         nativeAmount: matching.nativeAmount,
@@ -322,7 +324,7 @@ const SaveRegular = () => {
         }
       }
     },
-    [user?.id, wallets],
+    [user?.id, walletAddress],
   );
 
   useEffect(() => {
@@ -337,7 +339,7 @@ const SaveRegular = () => {
     setRefreshing(true);
     try {
       await Promise.all([
-        fetchPosition({ silent: true }),
+        fetchPosition({ silent: true, forceRefresh: true }),
         fetchPending({ silent: true }),
       ]);
     } finally {
@@ -356,12 +358,13 @@ const SaveRegular = () => {
     setError(null);
     setSuccessState(null);
 
-    if (!amount || Number(amount) <= 0) {
+    const parsedAmount = Number(amount);
+    if (!amount || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setError("Please enter a valid amount.");
       return;
     }
 
-    if (Number(amount) < 1) {
+    if (parsedAmount < 1) {
       setError("Minimum deposit is $1. Please enter an amount of at least $1.");
       return;
     }
@@ -374,7 +377,7 @@ const SaveRegular = () => {
       return;
     }
 
-    if (usdcWalletBalance !== null && Number(amount) > usdcWalletBalance) {
+    if (usdcWalletBalance !== null && parsedAmount > usdcWalletBalance) {
       setError(
         `Insufficient USDC balance. You have ${usdcWalletBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC available.`,
       );
@@ -500,7 +503,7 @@ const SaveRegular = () => {
         }
 
         const sponsorData = await sponsorRes.json();
-        signature = sponsorData.transactionHash;
+        signature = sponsorData.transactionHash ?? "";
       } else {
         const result = await signAndSendTransaction({
           transaction: rawTx,
@@ -514,7 +517,7 @@ const SaveRegular = () => {
         message: "Deposit submitted.",
         signature: signature || undefined,
       });
-      void fetchPosition({ silent: true });
+      void fetchPosition({ silent: true, forceRefresh: true });
       void invalidatePortfolioBalances();
 
       const privyUserId = user?.id;
@@ -721,7 +724,7 @@ const SaveRegular = () => {
         }
 
         const sponsorData = await sponsorRes.json();
-        signature = sponsorData.transactionHash;
+        signature = sponsorData.transactionHash ?? "";
       } else {
         const result = await signAndSendTransaction({
           transaction: completeRawTx,
@@ -789,7 +792,7 @@ const SaveRegular = () => {
       setPendingWithdrawals((prev) =>
         prev.filter((item) => item.withdrawalId !== withdrawal.withdrawalId),
       );
-      void fetchPosition({ silent: true });
+      void fetchPosition({ silent: true, forceRefresh: true });
       void fetchPending({ silent: true });
       void invalidatePortfolioBalances();
     } catch (err: any) {
@@ -812,12 +815,13 @@ const SaveRegular = () => {
     setError(null);
     setSuccessState(null);
 
-    if (!amount || Number(amount) <= 0) {
+    const parsedAmount = Number(amount);
+    if (!amount || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setError("Please enter a valid amount.");
       return;
     }
 
-    if (Number(amount) < 1) {
+    if (parsedAmount < 1) {
       setError(
         "Minimum withdrawal is $1. Please enter an amount of at least $1.",
       );
@@ -829,7 +833,7 @@ const SaveRegular = () => {
       return;
     }
 
-    if (Number(amount) > regularDeposited) {
+    if (parsedAmount > regularDeposited) {
       setError(
         `Insufficient standard balance. You have ${regularDeposited.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC available.`,
       );
@@ -860,7 +864,7 @@ const SaveRegular = () => {
       const owner = selectedWallet.address;
       let feePayer = owner;
       let useGasSponsorship = false;
-      const withdrawAmount = Number(amount); // raw USDC amount, no 6-decimal conversion
+      const withdrawAmount = parsedAmount; // raw USDC amount, no 6-decimal conversion
 
       try {
         const eligibilityResponse = await apiFetch("/gas-sponsorship/check", {
@@ -978,115 +982,127 @@ const SaveRegular = () => {
         signature = result?.signature?.toString() ?? "";
       }
 
-      // Look up the pending withdrawal id via listPendingWithdrawals on Lulo,
-      // then persist it in our backend so cooldown state is shared across devices.
-      const listParams = new URLSearchParams({ owner });
-      const listRes = await fetch(
-        `${savings_base_url}/v1/account.withdrawals.listPendingWithdrawals?${listParams.toString()}`,
-        {
-          method: "GET",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-
-      if (!listRes.ok) {
-        throw new Error(
-          `Failed to list pending withdrawals: ${listRes.status}`,
-        );
-      }
-
-      const listData = await listRes.json();
-      const pendingList: any[] = Array.isArray((listData as any)?.pendingWithdrawals)
-        ? (listData as any).pendingWithdrawals
-        : [];
-
-      const matchingCandidates = pendingList
-        .filter(
-          (w) =>
-            w &&
-            w.owner === owner &&
-            w.mintAddress === USDC_MINT &&
-            !recentlyClaimedIdsRef.current.has(Number(w.withdrawalId)),
-        )
-        .sort(
-          (a, b) => (b.createdTimestamp ?? 0) - (a.createdTimestamp ?? 0),
-        );
-
-      const matching =
-        matchingCandidates.find(
-          (w) => !knownWithdrawalIds.has(Number(w.withdrawalId)),
-        ) ?? (knownWithdrawalIds.size === 0 ? matchingCandidates[0] : undefined);
-
-      if (!matching) {
+      const showConfirmationPendingSuccess = () => {
         setAmount("");
         setSuccessState({
           message:
             "Withdrawal submitted — it will appear in Pending Withdrawals once confirmed on-chain.",
           signature: signature || undefined,
         });
-        void fetchPosition({ silent: true });
+        void fetchPosition({ silent: true, forceRefresh: true });
         void fetchPending({ silent: true });
         void invalidatePortfolioBalances();
-        return;
-      }
-
-      const privyUserId = user?.id;
-      if (!privyUserId) {
-        throw new Error("User not found when recording pending withdrawal.");
-      }
-
-      const createdSec = Number(matching.createdTimestamp ?? 0);
-      const cooldownSec = Number(matching.cooldownSeconds ?? 0);
-
-      await apiFetch("/withdrawals/pending", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          privyUserId,
-          owner,
-          withdrawalId: matching.withdrawalId,
-          mintAddress: matching.mintAddress,
-          nativeAmount: matching.nativeAmount,
-          createdTimestamp: matching.createdTimestamp,
-          cooldownSeconds: cooldownSec,
-          source: "save_regular_withdraw",
-        }),
-      }).catch(() => {});
-
-      const timing = computePendingWithdrawalTiming({
-        createdTimestampSec: createdSec,
-        cooldownSeconds: cooldownSec,
-      });
-
-      const newPendingItem: PendingWithdrawalItem = {
-        withdrawalId: Number(matching.withdrawalId),
-        mintAddress: matching.mintAddress,
-        nativeAmount: String(matching.nativeAmount ?? "0"),
-        createdTimestamp: createdSec,
-        cooldownSeconds: cooldownSec,
-        readyAt: timing.readyAtIso,
-        canComplete: timing.canComplete,
       };
 
-      setAmount("");
-      setSuccessState({
-        message:
-          "Withdrawal initiated. You will be able to complete it after the cooldown period.",
-        signature: signature || undefined,
-      });
+      // Look up the pending withdrawal id via listPendingWithdrawals on Lulo,
+      // then persist it in our backend so cooldown state is shared across devices.
+      // Any lookup/persistence error after broadcast must still show confirmation-pending success.
+      try {
+        const listParams = new URLSearchParams({ owner });
+        const listRes = await fetch(
+          `${savings_base_url}/v1/account.withdrawals.listPendingWithdrawals?${listParams.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              "x-api-key": apiKey,
+              "Content-Type": "application/json",
+            },
+          },
+        );
 
-      // Refresh pending state so the UI shows the scheduled withdrawal.
-      setPendingWithdrawals((prev) =>
-        mergePendingWithdrawals(prev, [newPendingItem]),
-      );
-      void fetchPosition({ silent: true });
-      void fetchPending({ silent: true });
-      void invalidatePortfolioBalances();
+        if (!listRes.ok) {
+          showConfirmationPendingSuccess();
+          return;
+        }
+
+        const listData = await listRes.json();
+        const pendingList: any[] = Array.isArray(
+          (listData as any)?.pendingWithdrawals,
+        )
+          ? (listData as any).pendingWithdrawals
+          : [];
+
+        const matchingCandidates = pendingList
+          .filter(
+            (w) =>
+              w &&
+              w.owner === owner &&
+              w.mintAddress === USDC_MINT &&
+              !recentlyClaimedIdsRef.current.has(Number(w.withdrawalId)),
+          )
+          .sort(
+            (a, b) => (b.createdTimestamp ?? 0) - (a.createdTimestamp ?? 0),
+          );
+
+        const matching =
+          matchingCandidates.find(
+            (w) => !knownWithdrawalIds.has(Number(w.withdrawalId)),
+          ) ??
+          (knownWithdrawalIds.size === 0 ? matchingCandidates[0] : undefined);
+
+        if (!matching) {
+          showConfirmationPendingSuccess();
+          return;
+        }
+
+        const privyUserId = user?.id;
+        if (!privyUserId) {
+          showConfirmationPendingSuccess();
+          return;
+        }
+
+        const createdSec = Number(matching.createdTimestamp ?? 0);
+        const cooldownSec = Number(matching.cooldownSeconds ?? 0);
+
+        await apiFetch("/withdrawals/pending", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            privyUserId,
+            owner,
+            withdrawalId: matching.withdrawalId,
+            mintAddress: matching.mintAddress,
+            nativeAmount: matching.nativeAmount,
+            createdTimestamp: matching.createdTimestamp,
+            cooldownSeconds: cooldownSec,
+            source: "save_regular_withdraw",
+          }),
+        }).catch(() => {});
+
+        const timing = computePendingWithdrawalTiming({
+          createdTimestampSec: createdSec,
+          cooldownSeconds: cooldownSec,
+        });
+
+        const newPendingItem: PendingWithdrawalItem = {
+          withdrawalId: Number(matching.withdrawalId),
+          mintAddress: matching.mintAddress,
+          nativeAmount: String(matching.nativeAmount ?? "0"),
+          createdTimestamp: createdSec,
+          cooldownSeconds: cooldownSec,
+          readyAt: timing.readyAtIso,
+          canComplete: timing.canComplete,
+        };
+
+        setAmount("");
+        setSuccessState({
+          message:
+            "Withdrawal initiated. You will be able to complete it after the cooldown period.",
+          signature: signature || undefined,
+        });
+
+        // Refresh pending state so the UI shows the scheduled withdrawal.
+        setPendingWithdrawals((prev) =>
+          mergePendingWithdrawals(prev, [newPendingItem]),
+        );
+        void fetchPosition({ silent: true, forceRefresh: true });
+        void fetchPending({ silent: true });
+        void invalidatePortfolioBalances();
+      } catch {
+        showConfirmationPendingSuccess();
+      }
     } catch (err: any) {
       const msg = err?.message ?? "";
       const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(

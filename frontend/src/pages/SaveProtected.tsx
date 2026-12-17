@@ -33,6 +33,7 @@ const SaveProtected = () => {
   const { user } = usePrivy();
   const { signAndSendTransaction } = useSignAndSendTransaction();
   const { wallets } = useSolanaWallets();
+  const walletAddress = wallets[0]?.address;
   const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
 
   const [mode, setMode] = useState<VaultActionMode>(() => {
@@ -109,8 +110,7 @@ const SaveProtected = () => {
 
   const fetchAccount = useCallback(
     async (options?: { silent?: boolean; forceRefresh?: boolean }) => {
-      const selectedWallet = wallets[0];
-      const owner = selectedWallet?.address;
+      const owner = walletAddress;
 
       if (!owner) return;
 
@@ -177,7 +177,7 @@ const SaveProtected = () => {
         // Non-blocking; balance check will be skipped if fetch fails.
       }
     },
-    [wallets],
+    [walletAddress],
   );
 
   useEffect(() => {

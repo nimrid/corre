@@ -18,6 +18,9 @@ export interface PendingWithdrawalCardProps {
 }
 
 function formatPendingUsdc(nativeAmount: string): string {
+  if (nativeAmount.trim() === "") {
+    return "—";
+  }
   const num = Number(nativeAmount) / 1e6;
   if (!Number.isFinite(num)) {
     return "—";

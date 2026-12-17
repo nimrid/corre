@@ -166,13 +166,14 @@ export function VaultActionCard({
             <Input
               id={inputId}
               type="number"
+              inputMode="decimal"
               min="1"
               step={isDeposit ? "0.01" : "any"}
               placeholder="0.00"
               value={amount}
               disabled={isBusy}
               onChange={(e) => onAmountChange(e.target.value)}
-              className="h-12 pr-16 rounded-xl bg-background border-border font-mono tabular-nums text-xl"
+              className="h-12 pr-16 rounded-xl bg-background border-border font-mono tabular-nums text-xl md:text-xl"
             />
             <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-xs font-mono font-medium text-muted-foreground">
               USDC

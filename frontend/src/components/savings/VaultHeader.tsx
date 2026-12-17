@@ -96,7 +96,7 @@ export function VaultHeader({ vaultType, apy, apyLoading }: VaultHeaderProps) {
             <div className="sm:text-right shrink-0" aria-busy="true">
               <Skeleton className="h-10 w-28 sm:ml-auto" />
             </div>
-          ) : apy !== null ? (
+          ) : typeof apy === "number" && Number.isFinite(apy) ? (
             <div className="sm:text-right shrink-0">
               <p className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight text-foreground">
                 {formatApy(apy)}
