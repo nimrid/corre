@@ -428,7 +428,7 @@ const InvestUSStocks = () => {
             <div className="p-4 sm:p-5 border-b border-border space-y-3">
               {!isSearching && (
                 <div
-                  role="tablist"
+                  role="group"
                   aria-label="Stock categories"
                   className="flex items-center gap-1.5 overflow-x-auto pb-1"
                 >
@@ -440,8 +440,7 @@ const InvestUSStocks = () => {
                       <button
                         key={cat.key}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
+                        aria-pressed={active}
                         onClick={() => handleCategoryChange(cat.key)}
                         className={cn(
                           "inline-flex items-center gap-1.5 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -561,16 +560,20 @@ const InvestUSStocks = () => {
               {paginated.items.length === 0 ? (
                 <div className="py-12 px-4 text-center space-y-2">
                   <p className="text-sm font-medium text-foreground">
-                    {isSearching
-                      ? `No stocks matched "${search.trim()}"`
-                      : "No US stocks in this category"}
+                    {tokens.length === 0
+                      ? "No US stocks available"
+                      : isSearching
+                        ? `No stocks matched "${search.trim()}"`
+                        : "No US stocks in this category"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {isSearching
-                      ? "Try another ticker symbol or company name."
-                      : "Choose another category to browse available stocks."}
+                    {tokens.length === 0
+                      ? "Please check back shortly."
+                      : isSearching
+                        ? "Try another ticker symbol or company name."
+                        : "Choose another category to browse available stocks."}
                   </p>
-                  {isSearching && (
+                  {isSearching && tokens.length > 0 && (
                     <Button
                       type="button"
                       size="sm"
@@ -648,18 +651,19 @@ const InvestUSStocks = () => {
 
                   <nav
                     aria-label="Stocks pagination"
-                    className="flex items-center gap-1.5"
+                    className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5"
                   >
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      aria-label="Previous page"
                       disabled={paginated.page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="h-8 rounded-full border-border bg-background hover:bg-muted px-3 text-xs inline-flex items-center gap-1"
+                      className="h-8 rounded-full border-border bg-background hover:bg-muted px-2.5 sm:px-3 text-xs inline-flex items-center gap-1"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Previous</span>
+                      <span className="hidden sm:inline">Previous</span>
                     </Button>
 
                     <div className="flex items-center gap-1">
@@ -696,13 +700,14 @@ const InvestUSStocks = () => {
                       type="button"
                       size="sm"
                       variant="outline"
+                      aria-label="Next page"
                       disabled={paginated.page >= paginated.totalPages}
                       onClick={() =>
                         setPage((p) => Math.min(paginated.totalPages, p + 1))
                       }
-                      className="h-8 rounded-full border-border bg-background hover:bg-muted px-3 text-xs inline-flex items-center gap-1"
+                      className="h-8 rounded-full border-border bg-background hover:bg-muted px-2.5 sm:px-3 text-xs inline-flex items-center gap-1"
                     >
-                      <span>Next</span>
+                      <span className="hidden sm:inline">Next</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </Button>
                   </nav>
