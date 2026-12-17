@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import {
@@ -98,6 +98,7 @@ const SaveRegular = () => {
     PendingWithdrawalItem[]
   >([]);
   const [refreshing, setRefreshing] = useState(false);
+  const recentlyClaimedIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -205,7 +206,12 @@ const SaveRegular = () => {
           const data = await res.json();
           const list: PendingWithdrawalItem[] =
             (data?.pendingWithdrawals ?? []) as PendingWithdrawalItem[];
-          dbUsdcItems = list.filter((w) => w && w.mintAddress === USDC_MINT);
+          dbUsdcItems = list.filter(
+            (w) =>
+              w &&
+              w.mintAddress === USDC_MINT &&
+              !recentlyClaimedIdsRef.current.has(Number(w.withdrawalId)),
+          );
         }
 
         // Sync from Lulo for any USDC pending withdrawals missing from DB
@@ -240,6 +246,15 @@ const SaveRegular = () => {
                   w.mintAddress === USDC_MINT,
               );
 
+              const returnedLuloIds = new Set(
+                matchingList.map((w) => Number(w.withdrawalId)),
+              );
+              for (const claimedId of recentlyClaimedIdsRef.current) {
+                if (!returnedLuloIds.has(claimedId)) {
+                  recentlyClaimedIdsRef.current.delete(claimedId);
+                }
+              }
+
               const knownDbIds = new Set(
                 dbUsdcItems.map((item) => item.withdrawalId),
               );
@@ -247,6 +262,9 @@ const SaveRegular = () => {
 
               for (const matching of matchingList) {
                 const withdrawalId = Number(matching.withdrawalId);
+                if (recentlyClaimedIdsRef.current.has(withdrawalId)) {
+                  continue;
+                }
                 const createdSec = Number(matching.createdTimestamp ?? 0);
                 const cooldownSec = Number(matching.cooldownSeconds ?? 0);
                 const timing = computePendingWithdrawalTiming({
@@ -712,6 +730,8 @@ const SaveRegular = () => {
         signature = result?.signature?.toString() ?? "";
       }
 
+      recentlyClaimedIdsRef.current.add(withdrawal.withdrawalId);
+
       setSuccessState({
         message: "Withdrawal claimed to your wallet.",
         signature: signature || undefined,
@@ -979,14 +999,18 @@ const SaveRegular = () => {
       }
 
       const listData = await listRes.json();
-      const pendingList: any[] = (listData as any)?.pendingWithdrawals ?? [];
-
-      if (!Array.isArray(pendingList) || pendingList.length === 0) {
-        throw new Error("No pending withdrawals found after initiate.");
-      }
+      const pendingList: any[] = Array.isArray((listData as any)?.pendingWithdrawals)
+        ? (listData as any).pendingWithdrawals
+        : [];
 
       const matchingCandidates = pendingList
-        .filter((w) => w && w.owner === owner && w.mintAddress === USDC_MINT)
+        .filter(
+          (w) =>
+            w &&
+            w.owner === owner &&
+            w.mintAddress === USDC_MINT &&
+            !recentlyClaimedIdsRef.current.has(Number(w.withdrawalId)),
+        )
         .sort(
           (a, b) => (b.createdTimestamp ?? 0) - (a.createdTimestamp ?? 0),
         );
@@ -994,12 +1018,19 @@ const SaveRegular = () => {
       const matching =
         matchingCandidates.find(
           (w) => !knownWithdrawalIds.has(Number(w.withdrawalId)),
-        ) ?? matchingCandidates[0];
+        ) ?? (knownWithdrawalIds.size === 0 ? matchingCandidates[0] : undefined);
 
       if (!matching) {
-        throw new Error(
-          "No matching USDC pending withdrawal found after initiate.",
-        );
+        setAmount("");
+        setSuccessState({
+          message:
+            "Withdrawal submitted — it will appear in Pending Withdrawals once confirmed on-chain.",
+          signature: signature || undefined,
+        });
+        void fetchPosition({ silent: true });
+        void fetchPending({ silent: true });
+        void invalidatePortfolioBalances();
+        return;
       }
 
       const privyUserId = user?.id;
