@@ -1,5 +1,7 @@
 import { usePrivy, useSigners } from "@privy-io/react-auth";
+import { Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { Button } from "@/components/ui/button";
 
 /**
  * Dedicated OAuth Login page for ChatGPT / Claude MCP connector.
@@ -111,31 +113,41 @@ const Login = () => {
   }, [ready, authenticated, getAccessToken, addSigners, user]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background via-background to-muted text-foreground px-4">
-      <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card/80 shadow-sm px-6 py-8 space-y-4 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mb-1">
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-          </svg>
-        </div>
-        <div className="space-y-1">
-          <h1 className="text-lg font-semibold tracking-tight">
+    <main className="min-h-screen flex items-center justify-center bg-brand-bg text-foreground px-4 py-12">
+      <div className="w-full max-w-md bg-card border border-border rounded-2xl p-8 text-center space-y-5">
+        <img
+          src="/corre_logo.png"
+          alt="Corre"
+          className="w-11 h-11 mx-auto rounded-xl object-contain"
+        />
+        <div className="space-y-2">
+          <h1 className="font-serif text-3xl font-normal tracking-tight text-foreground">
             Connecting to Corre
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Securely signing you in and authorizing your AI agent with Privy. You'll be redirected back automatically.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Signing you in and authorizing your AI co-pilot with Privy. You'll be redirected back automatically.
           </p>
         </div>
-        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground pt-2">
-          <span className="relative inline-flex h-3 w-3">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40 opacity-75" />
-            <span className="relative inline-flex h-3 w-3 rounded-full bg-primary" />
-          </span>
+
+        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground pt-1">
+          <Loader2 className="h-4 w-4 animate-spin text-foreground" aria-hidden="true" />
           <span>Authenticating...</span>
         </div>
+
+        {ready && !authenticated && (
+          <div className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => login()}
+              className="rounded-full px-5"
+            >
+              Open sign-in modal
+            </Button>
+          </div>
+        )}
       </div>
-    </div>
+    </main>
   );
 };
 
