@@ -1,63 +1,125 @@
-import { AppShell } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { ArrowLeft } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
-import { useSignAndSendTransaction, useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
-import { apiFetch } from "@/services/apiClient";
-import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
+import {
+  useSignAndSendTransaction,
+  useWallets as useSolanaWallets,
+} from "@privy-io/react-auth/solana";
 import { Buffer } from "buffer";
+import { AppShell } from "@/components/layout/AppShell";
+import { PendingWithdrawalCard } from "@/components/savings/PendingWithdrawalCard";
+import { VaultActionCard } from "@/components/savings/VaultActionCard";
+import { VaultDetailsCard } from "@/components/savings/VaultDetailsCard";
+import { VaultHeader } from "@/components/savings/VaultHeader";
+import { VaultPositionCard } from "@/components/savings/VaultPositionCard";
+import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
+import { apiFetch } from "@/services/apiClient";
+import {
+  type PendingWithdrawalItem,
+  type VaultActionMode,
+  computePendingWithdrawalTiming,
+  fetchVaultApy,
+  mergePendingWithdrawals,
+  parseVaultActionParam,
+} from "@/utils/savingsHelpers";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const LULO_REFERRER = (import.meta.env.VITE_LULO_REFERRER || "597T8XMSLJkt39cmTivoQdEBKyufXGipC2nKeJSzPmHe").trim();
+const LULO_REFERRER = (
+  import.meta.env.VITE_LULO_REFERRER ||
+  "597T8XMSLJkt39cmTivoQdEBKyufXGipC2nKeJSzPmHe"
+).trim();
 const savings_base_url = "https://api.lulo.fi";
 
-interface PendingWithdrawal {
-  withdrawalId: number;
-  mintAddress: string;
-  nativeAmount: string;
-  createdTimestamp: number;
-  cooldownSeconds: number;
-  readyAt: string;
-  canComplete: boolean;
-}
-
 const SaveRegular = () => {
-  const navigate = useNavigate();
   const location = useLocation();
   const { user } = usePrivy();
   const { signAndSendTransaction } = useSignAndSendTransaction();
   const { wallets } = useSolanaWallets();
   const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
 
-  const [amount, setAmount] = useState("");
+  const [mode, setMode] = useState<VaultActionMode>(() => {
+    const searchString =
+      location.search ||
+      (typeof window !== "undefined" ? window.location.search : "") ||
+      "";
+    return parseVaultActionParam(searchString).mode;
+  });
+  const [amount, setAmount] = useState(() => {
+    const searchString =
+      location.search ||
+      (typeof window !== "undefined" ? window.location.search : "") ||
+      "";
+    return parseVaultActionParam(searchString).amount ?? "";
+  });
 
-  // Pre-fill amount when coming from ChatGPT / Claude MCP link
+  // Pre-fill mode and amount when coming from ChatGPT / Claude MCP link
   useEffect(() => {
-    const searchString = location.search || window.location.search || "";
-    const searchParams = new URLSearchParams(searchString);
-    const paramAmount = searchParams.get("amount");
-    if (paramAmount) {
-      setAmount(paramAmount);
+    const searchString =
+      location.search ||
+      (typeof window !== "undefined" ? window.location.search : "") ||
+      "";
+    const parsed = parseVaultActionParam(searchString);
+    if (new URLSearchParams(searchString).has("action")) {
+      setMode(parsed.mode);
+    }
+    if (parsed.amount !== null) {
+      setAmount(parsed.amount);
     }
   }, [location.search]);
-  const [loading, setLoading] = useState(false);
+
+  const [apy, setApy] = useState<number | null>(null);
+  const [apyLoading, setApyLoading] = useState(true);
+
+  const [pendingAction, setPendingAction] = useState<
+    "deposit" | "withdraw" | "complete" | null
+  >(null);
+  const [claimingWithdrawalId, setClaimingWithdrawalId] = useState<
+    number | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [successState, setSuccessState] = useState<{
+    message: string;
+    signature?: string;
+  } | null>(null);
+
   const [positionLoading, setPositionLoading] = useState(false);
   const [positionError, setPositionError] = useState<string | null>(null);
   const [regularDeposited, setRegularDeposited] = useState<number | null>(null);
-  const [regularInterestEarned, setRegularInterestEarned] = useState<number | null>(null);
+  const [regularInterestEarned, setRegularInterestEarned] = useState<
+    number | null
+  >(null);
+  const [usdcWalletBalance, setUsdcWalletBalance] = useState<number | null>(
+    null,
+  );
+
   const [pendingLoading, setPendingLoading] = useState(false);
   const [pendingError, setPendingError] = useState<string | null>(null);
-  const [pendingWithdrawal, setPendingWithdrawal] = useState<PendingWithdrawal | null>(null);
-  const [usdcWalletBalance, setUsdcWalletBalance] = useState<number | null>(null);
+  const [pendingWithdrawals, setPendingWithdrawals] = useState<
+    PendingWithdrawalItem[]
+  >([]);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    const fetchPosition = async () => {
+    let cancelled = false;
+    setApyLoading(true);
+    void fetchVaultApy("regular")
+      .then((value) => {
+        if (!cancelled) {
+          setApy(value);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setApyLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const fetchPosition = useCallback(
+    async (options?: { silent?: boolean }) => {
       const selectedWallet = wallets[0];
       if (!selectedWallet?.address) return;
 
@@ -68,17 +130,22 @@ const SaveRegular = () => {
       }
 
       try {
-        setPositionLoading(true);
+        if (!options?.silent) {
+          setPositionLoading(true);
+        }
         setPositionError(null);
 
         const params = new URLSearchParams({ owner: selectedWallet.address });
-        const res = await fetch(`${savings_base_url}/v1/account.getAccount?${params.toString()}`, {
-          method: "GET",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
+        const res = await fetch(
+          `${savings_base_url}/v1/account.getAccount?${params.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              "x-api-key": apiKey,
+              "Content-Type": "application/json",
+            },
           },
-        });
+        );
 
         if (!res.ok) {
           throw new Error(`Failed to fetch account: ${res.status}`);
@@ -88,7 +155,8 @@ const SaveRegular = () => {
 
         const maxWithdrawable = (data as any)?.maxWithdrawable ?? {};
         const regularMap = maxWithdrawable?.regular ?? {};
-        const regularForUsdc = typeof regularMap[USDC_MINT] === "number" ? regularMap[USDC_MINT] : 0;
+        const regularForUsdc =
+          typeof regularMap[USDC_MINT] === "number" ? regularMap[USDC_MINT] : 0;
 
         setRegularDeposited(regularForUsdc);
         setRegularInterestEarned(
@@ -99,48 +167,57 @@ const SaveRegular = () => {
       } catch (err: any) {
         setPositionError(err?.message ?? "Failed to load position");
       } finally {
-        setPositionLoading(false);
+        if (!options?.silent) {
+          setPositionLoading(false);
+        }
       }
 
       // Fetch wallet USDC balance via shared cached RPC helper
       try {
-        const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+        const { fetchSolanaUsdcBalance } = await import(
+          "@/services/solanaRpc"
+        );
         const uiBalance = await fetchSolanaUsdcBalance(selectedWallet.address);
         setUsdcWalletBalance(uiBalance);
       } catch {
         // Non-blocking; balance check will be skipped if fetch fails.
       }
-    };
+    },
+    [wallets],
+  );
 
-    fetchPosition();
-  }, [wallets]);
-
-  useEffect(() => {
-    const fetchPending = async () => {
+  const fetchPending = useCallback(
+    async (options?: { silent?: boolean }) => {
       if (!user?.id) return;
 
       try {
-        setPendingLoading(true);
+        if (!options?.silent) {
+          setPendingLoading(true);
+        }
         setPendingError(null);
 
         const res = await apiFetch(
           `/withdrawals/pending?privyUserId=${encodeURIComponent(user.id)}`,
         );
 
-        let regular: PendingWithdrawal | null = null;
-
+        let dbUsdcItems: PendingWithdrawalItem[] = [];
         if (res.ok) {
           const data = await res.json();
-          const list: PendingWithdrawal[] = (data?.pendingWithdrawals ?? []) as PendingWithdrawal[];
-          regular = list.find((w) => w.mintAddress === USDC_MINT) ?? null;
+          const list: PendingWithdrawalItem[] =
+            (data?.pendingWithdrawals ?? []) as PendingWithdrawalItem[];
+          dbUsdcItems = list.filter((w) => w && w.mintAddress === USDC_MINT);
         }
 
-        // Sync from Lulo if not found in DB
+        // Sync from Lulo for any USDC pending withdrawals missing from DB
         const selectedWallet = wallets[0];
-        if (!regular && selectedWallet?.address) {
+        const luloUsdcItems: PendingWithdrawalItem[] = [];
+
+        if (selectedWallet?.address) {
           const apiKey = import.meta.env.VITE_LULO_API_KEY;
           if (apiKey) {
-            const listParams = new URLSearchParams({ owner: selectedWallet.address });
+            const listParams = new URLSearchParams({
+              owner: selectedWallet.address,
+            });
             const listRes = await fetch(
               `${savings_base_url}/v1/account.withdrawals.listPendingWithdrawals?${listParams.toString()}`,
               {
@@ -154,61 +231,112 @@ const SaveRegular = () => {
 
             if (listRes.ok) {
               const listData = await listRes.json();
-              const pendingList: any[] = (listData as any)?.pendingWithdrawals ?? [];
-              const matching = pendingList
-                .filter((w) => w && w.owner === selectedWallet.address && w.mintAddress === USDC_MINT)
-                .sort((a, b) => (b.createdTimestamp ?? 0) - (a.createdTimestamp ?? 0))[0];
+              const pendingList: any[] =
+                (listData as any)?.pendingWithdrawals ?? [];
+              const matchingList = pendingList.filter(
+                (w) =>
+                  w &&
+                  w.owner === selectedWallet.address &&
+                  w.mintAddress === USDC_MINT,
+              );
 
-              if (matching) {
-                await apiFetch("/withdrawals/pending", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify({
-                    privyUserId: user.id,
-                    owner: selectedWallet.address,
-                    withdrawalId: matching.withdrawalId,
-                    mintAddress: matching.mintAddress,
-                    nativeAmount: matching.nativeAmount,
-                    createdTimestamp: matching.createdTimestamp,
-                    cooldownSeconds: Number(matching.cooldownSeconds ?? 0),
-                    source: "save_regular_withdraw_sync",
-                  }),
-                }).catch(() => { });
+              const knownDbIds = new Set(
+                dbUsdcItems.map((item) => item.withdrawalId),
+              );
+              const syncPromises: Promise<unknown>[] = [];
 
+              for (const matching of matchingList) {
+                const withdrawalId = Number(matching.withdrawalId);
                 const createdSec = Number(matching.createdTimestamp ?? 0);
                 const cooldownSec = Number(matching.cooldownSeconds ?? 0);
-                const readyAtMs = (createdSec + cooldownSec) * 1000;
-                regular = {
-                  withdrawalId: matching.withdrawalId,
+                const timing = computePendingWithdrawalTiming({
+                  createdTimestampSec: createdSec,
+                  cooldownSeconds: cooldownSec,
+                });
+
+                luloUsdcItems.push({
+                  withdrawalId,
                   mintAddress: matching.mintAddress,
-                  nativeAmount: matching.nativeAmount,
+                  nativeAmount: String(matching.nativeAmount ?? "0"),
                   createdTimestamp: createdSec,
                   cooldownSeconds: cooldownSec,
-                  readyAt: new Date(readyAtMs).toISOString(),
-                  canComplete: Date.now() >= readyAtMs,
-                };
+                  readyAt: timing.readyAtIso,
+                  canComplete: timing.canComplete,
+                });
+
+                if (!knownDbIds.has(withdrawalId)) {
+                  syncPromises.push(
+                    apiFetch("/withdrawals/pending", {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify({
+                        privyUserId: user.id,
+                        owner: selectedWallet.address,
+                        withdrawalId: matching.withdrawalId,
+                        mintAddress: matching.mintAddress,
+                        nativeAmount: matching.nativeAmount,
+                        createdTimestamp: matching.createdTimestamp,
+                        cooldownSeconds: cooldownSec,
+                        source: "save_regular_withdraw_sync",
+                      }),
+                    }).catch(() => {}),
+                  );
+                }
+              }
+
+              if (syncPromises.length > 0) {
+                await Promise.all(syncPromises);
               }
             }
           }
         }
 
-        setPendingWithdrawal(regular);
+        setPendingWithdrawals(
+          mergePendingWithdrawals(dbUsdcItems, luloUsdcItems),
+        );
       } catch (err: any) {
         setPendingError(err?.message ?? "Failed to load pending withdrawals");
       } finally {
-        setPendingLoading(false);
+        if (!options?.silent) {
+          setPendingLoading(false);
+        }
       }
-    };
+    },
+    [user?.id, wallets],
+  );
 
-    fetchPending();
-  }, [user?.id, wallets]);
+  useEffect(() => {
+    void fetchPosition();
+  }, [fetchPosition]);
+
+  useEffect(() => {
+    void fetchPending();
+  }, [fetchPending]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        fetchPosition({ silent: true }),
+        fetchPending({ silent: true }),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchPosition, fetchPending]);
+
+  const handleModeChange = useCallback((nextMode: VaultActionMode) => {
+    setMode(nextMode);
+    setError(null);
+    setSuccessState(null);
+  }, []);
 
   const handleDeposit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSuccess(null);
+    setSuccessState(null);
 
     if (!amount || Number(amount) <= 0) {
       setError("Please enter a valid amount.");
@@ -222,12 +350,16 @@ const SaveRegular = () => {
 
     const selectedWallet = wallets[0];
     if (!selectedWallet?.address) {
-      setError("No Solana wallet found. Please make sure your wallet is connected.");
+      setError(
+        "No Solana wallet found. Please make sure your wallet is connected.",
+      );
       return;
     }
 
     if (usdcWalletBalance !== null && Number(amount) > usdcWalletBalance) {
-      setError(`Insufficient USDC balance. You have ${usdcWalletBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC available.`);
+      setError(
+        `Insufficient USDC balance. You have ${usdcWalletBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC available.`,
+      );
       return;
     }
 
@@ -238,11 +370,12 @@ const SaveRegular = () => {
     }
 
     try {
-      setLoading(true);
+      setPendingAction("deposit");
 
       const owner = selectedWallet.address;
       let feePayer = owner;
       let useGasSponsorship = false;
+      const depositAmountStr = amount;
 
       try {
         const eligibilityResponse = await apiFetch("/gas-sponsorship/check", {
@@ -250,43 +383,53 @@ const SaveRegular = () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             privyUserId: user?.id,
-            amountUSD: Number(amount),
+            amountUSD: Number(depositAmountStr),
           }),
         });
 
         if (eligibilityResponse.ok) {
           const eligibility = await eligibilityResponse.json();
           if (!eligibility.allowed) {
-            setError(eligibility.reason || "Transaction not allowed at this time.");
-            setLoading(false);
+            setError(
+              eligibility.reason || "Transaction not allowed at this time.",
+            );
+            setPendingAction(null);
             return;
           }
-          if (eligibility.sponsorshipAllowed !== false && eligibility.feePayerAddress) {
+          if (
+            eligibility.sponsorshipAllowed !== false &&
+            eligibility.feePayerAddress
+          ) {
             useGasSponsorship = true;
             feePayer = eligibility.feePayerAddress;
           }
         }
-      } catch (err) {
-        console.warn("Gas sponsorship check failed, falling back to basic flow");
+      } catch {
+        console.warn(
+          "Gas sponsorship check failed, falling back to basic flow",
+        );
       }
 
-      const regularAmount = Number(amount); // pass raw USDC amount, no 6-decimal conversion
+      const regularAmount = Number(depositAmountStr); // pass raw USDC amount, no 6-decimal conversion
 
-      const res = await fetch(`${savings_base_url}/v1/generate.transactions.deposit`, {
-        method: "POST",
-        headers: {
-          "x-api-key": apiKey,
-          "Content-Type": "application/json",
+      const res = await fetch(
+        `${savings_base_url}/v1/generate.transactions.deposit`,
+        {
+          method: "POST",
+          headers: {
+            "x-api-key": apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            owner,
+            feePayer,
+            mintAddress: USDC_MINT,
+            regularAmount,
+            protectedAmount: 0,
+            referrer: LULO_REFERRER,
+          }),
         },
-        body: JSON.stringify({
-          owner,
-          feePayer,
-          mintAddress: USDC_MINT,
-          regularAmount,
-          protectedAmount: 0,
-          referrer: LULO_REFERRER,
-        }),
-      });
+      );
 
       if (!res.ok) {
         throw new Error(`Failed to generate deposit transaction: ${res.status}`);
@@ -312,20 +455,29 @@ const SaveRegular = () => {
         const transaction = VersionedTransaction.deserialize(rawTx);
 
         const signedTxResponse = await (selectedWallet as any).signTransaction({
-           transaction: transaction.serialize()
+          transaction: transaction.serialize(),
         });
 
-        const serializedTransaction = Buffer.from(signedTxResponse.signedTransaction).toString('base64');
+        const serializedTransaction = Buffer.from(
+          signedTxResponse.signedTransaction,
+        ).toString("base64");
 
-        const sponsorRes = await apiFetch('/gas-sponsorship/sponsor-transaction', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ transaction: serializedTransaction })
-        });
+        const sponsorRes = await apiFetch(
+          "/gas-sponsorship/sponsor-transaction",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ transaction: serializedTransaction }),
+          },
+        );
 
         if (!sponsorRes.ok) {
           let errText = await sponsorRes.text();
-          try { errText = JSON.parse(errText).error || errText; } catch(e) {}
+          try {
+            errText = JSON.parse(errText).error || errText;
+          } catch {
+            // Keep raw text error when body is not JSON
+          }
           throw new Error(`Sponsorship failed: ${errText}`);
         }
 
@@ -338,7 +490,13 @@ const SaveRegular = () => {
         });
         signature = result?.signature?.toString() ?? "";
       }
-      setSuccess(signature ? `Deposit transaction submitted: ${signature}` : "Deposit transaction submitted.");
+
+      setAmount("");
+      setSuccessState({
+        message: "Deposit submitted.",
+        signature: signature || undefined,
+      });
+      void fetchPosition({ silent: true });
       void invalidatePortfolioBalances();
 
       const privyUserId = user?.id;
@@ -352,14 +510,14 @@ const SaveRegular = () => {
             privyUserId,
             chainType: "solana",
             assetSymbol: "USDC",
-            amount,
+            amount: depositAmountStr,
             direction: "outgoing",
             txSignature: signature,
             fromAddress: owner,
             toAddress: "lulo_vault_regular",
             source: "save_regular_deposit",
           }),
-        }).catch(() => { });
+        }).catch(() => {});
 
         void apiFetch("/savings-activity", {
           method: "POST",
@@ -370,35 +528,47 @@ const SaveRegular = () => {
             privyUserId,
             vaultType: "regular",
             direction: "deposit",
-            usdcAmount: amount,
+            usdcAmount: depositAmountStr,
             walletAddress: owner,
             txSignature: signature,
             source: "save_regular_deposit",
           }),
-        }).catch(() => { });
+        }).catch(() => {});
       }
     } catch (err: any) {
       const msg = err?.message ?? "";
-      const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(msg);
-      setError(isCancelled ? "Cancelled transaction." : (msg || "Failed to deposit into vault."));
+      const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(
+        msg,
+      );
+      setError(
+        isCancelled
+          ? "Cancelled transaction."
+          : msg || "Failed to deposit into vault.",
+      );
     } finally {
-      setLoading(false);
+      setPendingAction(null);
     }
   };
 
-  const handleCompleteWithdraw = async () => {
-    if (!pendingWithdrawal) return;
-
+  const handleCompleteWithdraw = async (withdrawal: PendingWithdrawalItem) => {
     setError(null);
-    setSuccess(null);
+    setSuccessState(null);
 
     const selectedWallet = wallets[0];
     if (!selectedWallet?.address) {
-      setError("No Solana wallet found. Please make sure your wallet is connected.");
+      setError(
+        "No Solana wallet found. Please make sure your wallet is connected.",
+      );
       return;
     }
 
-    if (!pendingWithdrawal.canComplete) {
+    const liveTiming = computePendingWithdrawalTiming({
+      createdTimestampSec: withdrawal.createdTimestamp,
+      cooldownSeconds: withdrawal.cooldownSeconds,
+      readyAtIso: withdrawal.readyAt,
+    });
+
+    if (!withdrawal.canComplete && !liveTiming.canComplete) {
       setError("Withdrawal is still in cooldown. Please try again later.");
       return;
     }
@@ -416,13 +586,16 @@ const SaveRegular = () => {
     }
 
     try {
-      setLoading(true);
+      setPendingAction("complete");
+      setClaimingWithdrawalId(withdrawal.withdrawalId);
 
       const owner = selectedWallet.address;
       let feePayer = owner;
       let useGasSponsorship = false;
 
-      const actualAmount = pendingWithdrawal.nativeAmount ? Number(pendingWithdrawal.nativeAmount) / Math.pow(10, 6) : 0;
+      const actualAmount = withdrawal.nativeAmount
+        ? Number(withdrawal.nativeAmount) / Math.pow(10, 6)
+        : 0;
 
       try {
         const eligibilityResponse = await apiFetch("/gas-sponsorship/check", {
@@ -437,17 +610,25 @@ const SaveRegular = () => {
         if (eligibilityResponse.ok) {
           const eligibility = await eligibilityResponse.json();
           if (!eligibility.allowed) {
-            setError(eligibility.reason || "Transaction not allowed at this time.");
-            setLoading(false);
+            setError(
+              eligibility.reason || "Transaction not allowed at this time.",
+            );
+            setPendingAction(null);
+            setClaimingWithdrawalId(null);
             return;
           }
-          if (eligibility.sponsorshipAllowed !== false && eligibility.feePayerAddress) {
+          if (
+            eligibility.sponsorshipAllowed !== false &&
+            eligibility.feePayerAddress
+          ) {
             useGasSponsorship = true;
             feePayer = eligibility.feePayerAddress;
           }
         }
-      } catch (err) {
-        console.warn("Gas sponsorship check failed, falling back to basic flow");
+      } catch {
+        console.warn(
+          "Gas sponsorship check failed, falling back to basic flow",
+        );
       }
 
       const completeRes = await fetch(
@@ -461,13 +642,15 @@ const SaveRegular = () => {
           body: JSON.stringify({
             owner,
             feePayer,
-            pendingWithdrawalId: pendingWithdrawal.withdrawalId,
+            pendingWithdrawalId: withdrawal.withdrawalId,
           }),
         },
       );
 
       if (!completeRes.ok) {
-        throw new Error(`Failed to generate complete withdraw transaction: ${completeRes.status}`);
+        throw new Error(
+          `Failed to generate complete withdraw transaction: ${completeRes.status}`,
+        );
       }
 
       const completeData = await completeRes.json();
@@ -478,10 +661,14 @@ const SaveRegular = () => {
         (completeData as any)?.transactions?.[0]?.transaction;
 
       if (!completeEncodedTx || typeof completeEncodedTx !== "string") {
-        throw new Error("Complete withdraw transaction not found in Lulo response.");
+        throw new Error(
+          "Complete withdraw transaction not found in Lulo response.",
+        );
       }
 
-      const completeRawTx = Uint8Array.from(atob(completeEncodedTx), (c) => c.charCodeAt(0));
+      const completeRawTx = Uint8Array.from(atob(completeEncodedTx), (c) =>
+        c.charCodeAt(0),
+      );
 
       let signature = "";
       if (useGasSponsorship) {
@@ -489,20 +676,29 @@ const SaveRegular = () => {
         const transaction = VersionedTransaction.deserialize(completeRawTx);
 
         const signedTxResponse = await (selectedWallet as any).signTransaction({
-           transaction: transaction.serialize()
+          transaction: transaction.serialize(),
         });
 
-        const serializedTransaction = Buffer.from(signedTxResponse.signedTransaction).toString('base64');
+        const serializedTransaction = Buffer.from(
+          signedTxResponse.signedTransaction,
+        ).toString("base64");
 
-        const sponsorRes = await apiFetch('/gas-sponsorship/sponsor-transaction', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ transaction: serializedTransaction })
-        });
+        const sponsorRes = await apiFetch(
+          "/gas-sponsorship/sponsor-transaction",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ transaction: serializedTransaction }),
+          },
+        );
 
         if (!sponsorRes.ok) {
           let errText = await sponsorRes.text();
-          try { errText = JSON.parse(errText).error || errText; } catch(e) {}
+          try {
+            errText = JSON.parse(errText).error || errText;
+          } catch {
+            // Keep raw text error when body is not JSON
+          }
           throw new Error(`Sponsorship failed: ${errText}`);
         }
 
@@ -515,21 +711,26 @@ const SaveRegular = () => {
         });
         signature = result?.signature?.toString() ?? "";
       }
-      setSuccess(
-        signature
-          ? `Withdraw transaction submitted: ${signature}`
-          : "Withdraw transaction submitted.",
-      );
+
+      setSuccessState({
+        message: "Withdrawal claimed to your wallet.",
+        signature: signature || undefined,
+      });
 
       await apiFetch("/withdrawals/complete", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ privyUserId, withdrawalId: pendingWithdrawal.withdrawalId }),
-      }).catch(() => { });
+        body: JSON.stringify({
+          privyUserId,
+          withdrawalId: withdrawal.withdrawalId,
+        }),
+      }).catch(() => {});
 
-      const actualAmountStr = pendingWithdrawal.nativeAmount ? (Number(pendingWithdrawal.nativeAmount) / Math.pow(10, 6)).toString() : "0";
+      const actualAmountStr = withdrawal.nativeAmount
+        ? (Number(withdrawal.nativeAmount) / Math.pow(10, 6)).toString()
+        : "0";
 
       await apiFetch("/transactions", {
         method: "POST",
@@ -547,7 +748,7 @@ const SaveRegular = () => {
           toAddress: owner,
           source: "save_regular_withdraw",
         }),
-      }).catch(() => { });
+      }).catch(() => {});
 
       void apiFetch("/savings-activity", {
         method: "POST",
@@ -563,22 +764,33 @@ const SaveRegular = () => {
           txSignature: signature,
           source: "save_regular_withdraw",
         }),
-      }).catch(() => { });
+      }).catch(() => {});
 
-      setPendingWithdrawal(null);
+      setPendingWithdrawals((prev) =>
+        prev.filter((item) => item.withdrawalId !== withdrawal.withdrawalId),
+      );
+      void fetchPosition({ silent: true });
+      void fetchPending({ silent: true });
       void invalidatePortfolioBalances();
     } catch (err: any) {
       const msg = err?.message ?? "";
-      const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(msg);
-      setError(isCancelled ? "Cancelled transaction." : (msg || "Failed to complete withdrawal."));
+      const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(
+        msg,
+      );
+      setError(
+        isCancelled
+          ? "Cancelled transaction."
+          : msg || "Failed to complete withdrawal.",
+      );
     } finally {
-      setLoading(false);
+      setPendingAction(null);
+      setClaimingWithdrawalId(null);
     }
   };
 
   const handleWithdraw = async () => {
     setError(null);
-    setSuccess(null);
+    setSuccessState(null);
 
     if (!amount || Number(amount) <= 0) {
       setError("Please enter a valid amount.");
@@ -586,7 +798,9 @@ const SaveRegular = () => {
     }
 
     if (Number(amount) < 1) {
-      setError("Minimum withdrawal is $1. Please enter an amount of at least $1.");
+      setError(
+        "Minimum withdrawal is $1. Please enter an amount of at least $1.",
+      );
       return;
     }
 
@@ -596,18 +810,32 @@ const SaveRegular = () => {
     }
 
     if (Number(amount) > regularDeposited) {
-      setError(`Insufficient standard balance. You have ${regularDeposited.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC available.`);
+      setError(
+        `Insufficient standard balance. You have ${regularDeposited.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC available.`,
+      );
       return;
     }
 
     const selectedWallet = wallets[0];
     if (!selectedWallet?.address) {
-      setError("No Solana wallet found. Please make sure your wallet is connected.");
+      setError(
+        "No Solana wallet found. Please make sure your wallet is connected.",
+      );
       return;
     }
 
+    const apiKey = import.meta.env.VITE_LULO_API_KEY;
+    if (!apiKey) {
+      setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
+      return;
+    }
+
+    const knownWithdrawalIds = new Set(
+      pendingWithdrawals.map((item) => item.withdrawalId),
+    );
+
     try {
-      setLoading(true);
+      setPendingAction("withdraw");
 
       const owner = selectedWallet.address;
       let feePayer = owner;
@@ -627,17 +855,24 @@ const SaveRegular = () => {
         if (eligibilityResponse.ok) {
           const eligibility = await eligibilityResponse.json();
           if (!eligibility.allowed) {
-            setError(eligibility.reason || "Transaction not allowed at this time.");
-            setLoading(false);
+            setError(
+              eligibility.reason || "Transaction not allowed at this time.",
+            );
+            setPendingAction(null);
             return;
           }
-          if (eligibility.sponsorshipAllowed !== false && eligibility.feePayerAddress) {
+          if (
+            eligibility.sponsorshipAllowed !== false &&
+            eligibility.feePayerAddress
+          ) {
             useGasSponsorship = true;
             feePayer = eligibility.feePayerAddress;
           }
         }
-      } catch (err) {
-        console.warn("Gas sponsorship check failed, falling back to basic flow");
+      } catch {
+        console.warn(
+          "Gas sponsorship check failed, falling back to basic flow",
+        );
       }
 
       // Phase 1: initiate regular withdraw
@@ -646,7 +881,7 @@ const SaveRegular = () => {
         {
           method: "POST",
           headers: {
-            "x-api-key": import.meta.env.VITE_LULO_API_KEY,
+            "x-api-key": apiKey,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
@@ -659,7 +894,9 @@ const SaveRegular = () => {
       );
 
       if (!initRes.ok) {
-        throw new Error(`Failed to generate initiate withdraw transaction: ${initRes.status}`);
+        throw new Error(
+          `Failed to generate initiate withdraw transaction: ${initRes.status}`,
+        );
       }
 
       const initData = await initRes.json();
@@ -670,37 +907,55 @@ const SaveRegular = () => {
         (initData as any)?.transactions?.[0]?.transaction;
 
       if (!initEncodedTx || typeof initEncodedTx !== "string") {
-        throw new Error("Initiate withdraw transaction not found in Lulo response.");
+        throw new Error(
+          "Initiate withdraw transaction not found in Lulo response.",
+        );
       }
 
-      const initRawTx = Uint8Array.from(atob(initEncodedTx), (c) => c.charCodeAt(0));
+      const initRawTx = Uint8Array.from(atob(initEncodedTx), (c) =>
+        c.charCodeAt(0),
+      );
 
+      let signature = "";
       if (useGasSponsorship) {
         const { VersionedTransaction } = await import("@solana/web3.js");
         const transaction = VersionedTransaction.deserialize(initRawTx);
 
         const signedTxResponse = await (selectedWallet as any).signTransaction({
-           transaction: transaction.serialize()
+          transaction: transaction.serialize(),
         });
 
-        const serializedTransaction = Buffer.from(signedTxResponse.signedTransaction).toString('base64');
+        const serializedTransaction = Buffer.from(
+          signedTxResponse.signedTransaction,
+        ).toString("base64");
 
-        const sponsorRes = await apiFetch('/gas-sponsorship/sponsor-transaction', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ transaction: serializedTransaction })
-        });
+        const sponsorRes = await apiFetch(
+          "/gas-sponsorship/sponsor-transaction",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ transaction: serializedTransaction }),
+          },
+        );
 
         if (!sponsorRes.ok) {
           let errText = await sponsorRes.text();
-          try { errText = JSON.parse(errText).error || errText; } catch(e) {}
+          try {
+            errText = JSON.parse(errText).error || errText;
+          } catch {
+            // Keep raw text error when body is not JSON
+          }
           throw new Error(`Sponsorship failed: ${errText}`);
         }
+
+        const sponsorData = await sponsorRes.json();
+        signature = sponsorData.transactionHash ?? "";
       } else {
-        await signAndSendTransaction({
+        const result = await signAndSendTransaction({
           transaction: initRawTx,
           wallet: selectedWallet,
         });
+        signature = result?.signature?.toString() ?? "";
       }
 
       // Look up the pending withdrawal id via listPendingWithdrawals on Lulo,
@@ -711,14 +966,16 @@ const SaveRegular = () => {
         {
           method: "GET",
           headers: {
-            "x-api-key": import.meta.env.VITE_LULO_API_KEY,
+            "x-api-key": apiKey,
             "Content-Type": "application/json",
           },
         },
       );
 
       if (!listRes.ok) {
-        throw new Error(`Failed to list pending withdrawals: ${listRes.status}`);
+        throw new Error(
+          `Failed to list pending withdrawals: ${listRes.status}`,
+        );
       }
 
       const listData = await listRes.json();
@@ -728,14 +985,30 @@ const SaveRegular = () => {
         throw new Error("No pending withdrawals found after initiate.");
       }
 
-      const matching = pendingList
+      const matchingCandidates = pendingList
         .filter((w) => w && w.owner === owner && w.mintAddress === USDC_MINT)
-        .sort((a, b) => (b.createdTimestamp ?? 0) - (a.createdTimestamp ?? 0))[0];
+        .sort(
+          (a, b) => (b.createdTimestamp ?? 0) - (a.createdTimestamp ?? 0),
+        );
+
+      const matching =
+        matchingCandidates.find(
+          (w) => !knownWithdrawalIds.has(Number(w.withdrawalId)),
+        ) ?? matchingCandidates[0];
+
+      if (!matching) {
+        throw new Error(
+          "No matching USDC pending withdrawal found after initiate.",
+        );
+      }
 
       const privyUserId = user?.id;
       if (!privyUserId) {
         throw new Error("User not found when recording pending withdrawal.");
       }
+
+      const createdSec = Number(matching.createdTimestamp ?? 0);
+      const cooldownSec = Number(matching.cooldownSeconds ?? 0);
 
       await apiFetch("/withdrawals/pending", {
         method: "POST",
@@ -749,191 +1022,107 @@ const SaveRegular = () => {
           mintAddress: matching.mintAddress,
           nativeAmount: matching.nativeAmount,
           createdTimestamp: matching.createdTimestamp,
-          cooldownSeconds: Number(matching.cooldownSeconds ?? 0),
+          cooldownSeconds: cooldownSec,
           source: "save_regular_withdraw",
         }),
-      }).catch(() => { });
+      }).catch(() => {});
 
-      setSuccess(
-        "Withdrawal initiated. You will be able to complete it after the cooldown period.",
-      );
+      const timing = computePendingWithdrawalTiming({
+        createdTimestampSec: createdSec,
+        cooldownSeconds: cooldownSec,
+      });
+
+      const newPendingItem: PendingWithdrawalItem = {
+        withdrawalId: Number(matching.withdrawalId),
+        mintAddress: matching.mintAddress,
+        nativeAmount: String(matching.nativeAmount ?? "0"),
+        createdTimestamp: createdSec,
+        cooldownSeconds: cooldownSec,
+        readyAt: timing.readyAtIso,
+        canComplete: timing.canComplete,
+      };
+
+      setAmount("");
+      setSuccessState({
+        message:
+          "Withdrawal initiated. You will be able to complete it after the cooldown period.",
+        signature: signature || undefined,
+      });
 
       // Refresh pending state so the UI shows the scheduled withdrawal.
-      setPendingWithdrawal({
-        withdrawalId: matching.withdrawalId,
-        mintAddress: matching.mintAddress,
-        nativeAmount: matching.nativeAmount,
-        createdTimestamp: matching.createdTimestamp,
-        cooldownSeconds: Number(matching.cooldownSeconds ?? 0),
-        readyAt: "", // backend will compute this on next fetch
-        canComplete: false,
-      });
+      setPendingWithdrawals((prev) =>
+        mergePendingWithdrawals(prev, [newPendingItem]),
+      );
+      void fetchPosition({ silent: true });
+      void fetchPending({ silent: true });
       void invalidatePortfolioBalances();
     } catch (err: any) {
       const msg = err?.message ?? "";
-      const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(msg);
-      setError(isCancelled ? "Cancelled transaction." : (msg || "Failed to withdraw from vault."));
+      const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(
+        msg,
+      );
+      setError(
+        isCancelled
+          ? "Cancelled transaction."
+          : msg || "Failed to withdraw from vault.",
+      );
     } finally {
-      setLoading(false);
+      setPendingAction(null);
     }
   };
 
+  const actionCard = (
+    <VaultActionCard
+      vaultType="regular"
+      mode={mode}
+      onModeChange={handleModeChange}
+      amount={amount}
+      onAmountChange={setAmount}
+      walletBalance={usdcWalletBalance}
+      vaultBalance={regularDeposited}
+      apy={apy}
+      pendingAction={pendingAction}
+      error={error}
+      success={successState}
+      onDeposit={handleDeposit}
+      onWithdraw={handleWithdraw}
+    />
+  );
+
   return (
-    <AppShell subtitle="Standard savings" maxWidth="narrow">
+    <AppShell subtitle="Standard savings" maxWidth="default">
       <div className="space-y-6">
-        <button
-          type="button"
-          onClick={() => navigate("/save")}
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Save &amp; Earn</span>
-        </button>
+        <VaultHeader vaultType="regular" apy={apy} apyLoading={apyLoading} />
 
-        <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
-          <div className="space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              Standard save
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Higher yield on USD savings · withdrawals settle after a ~24-hour cooldown.
-            </p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 space-y-6">
+            <VaultPositionCard
+              vaultType="regular"
+              balance={regularDeposited}
+              interestEarned={regularInterestEarned}
+              loading={positionLoading}
+              error={positionError}
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+            />
+
+            <div className="lg:hidden">{actionCard}</div>
+
+            <PendingWithdrawalCard
+              withdrawals={pendingWithdrawals}
+              loading={pendingLoading}
+              error={pendingError}
+              pendingAction={pendingAction}
+              claimingWithdrawalId={claimingWithdrawalId}
+              onClaim={handleCompleteWithdraw}
+            />
+
+            <VaultDetailsCard vaultType="regular" apy={apy} />
           </div>
 
-          <div className="rounded-xl border border-border/60 bg-secondary/30 px-4 py-3 text-sm">
-            {positionLoading ? (
-              <p className="text-muted-foreground">Loading your position...</p>
-            ) : positionError ? (
-              <p className="text-destructive">{positionError}</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="min-w-0">
-                  <p className="text-muted-foreground truncate">Standard balance</p>
-                  <p
-                    className="font-mono tabular-nums font-semibold break-all"
-                    title={
-                      regularDeposited !== null
-                        ? `${regularDeposited.toFixed(2)} USDC`
-                        : undefined
-                    }
-                  >
-                    {regularDeposited !== null
-                      ? `${regularDeposited.toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })} USDC`
-                      : "-"}
-                  </p>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-muted-foreground truncate">Earnings so far</p>
-                  <p
-                    className="font-mono tabular-nums font-semibold break-all"
-                    title={
-                      regularInterestEarned !== null
-                        ? `${regularInterestEarned.toFixed(4)} USDC`
-                        : undefined
-                    }
-                  >
-                    {regularInterestEarned !== null
-                      ? `${regularInterestEarned.toLocaleString(undefined, {
-                        minimumFractionDigits: 4,
-                        maximumFractionDigits: 4,
-                      })} USDC`
-                      : "-"}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-xl border border-border/60 bg-secondary/20 px-4 py-3 text-sm space-y-1">
-            {pendingLoading ? (
-              <p className="text-muted-foreground">Checking pending withdrawals...</p>
-            ) : pendingError ? (
-              <p className="text-destructive">{pendingError}</p>
-            ) : pendingWithdrawal ? (
-              <>
-                <p className="text-muted-foreground">
-                  Pending standard withdrawal (ID: {pendingWithdrawal.withdrawalId})
-                </p>
-                <p className="font-mono tabular-nums text-foreground font-medium">
-                  Amount: {(Number(pendingWithdrawal.nativeAmount) / 1000000).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} USDC
-                </p>
-                {pendingWithdrawal.readyAt && (
-                  <p className="text-muted-foreground">
-                    Ready at: {new Date(pendingWithdrawal.readyAt).toLocaleString()}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="text-muted-foreground">No pending standard withdrawals.</p>
-            )}
-          </div>
-
-          <form className="space-y-6" onSubmit={handleDeposit}>
-            <div className="space-y-2">
-              <Label htmlFor="amount">Amount (USDC)</Label>
-              <Input
-                id="amount"
-                type="number"
-                min="1"
-                step="0.01"
-                placeholder="1.00"
-                className="bg-background border-border font-mono tabular-nums"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Minimum deposit: $1.00
-                {usdcWalletBalance !== null && (
-                  <> · Wallet balance: <span className="font-mono tabular-nums text-foreground">{usdcWalletBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span></>
-                )}
-              </p>
-            </div>
-
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            {success && <p className="text-sm text-emerald-700 dark:text-emerald-400 break-all">{success}</p>}
-
-            <div className="flex gap-3 pt-2">
-              <Button
-                type="submit"
-                className="flex-1 rounded-full disabled:opacity-60"
-                disabled={loading}
-              >
-                {loading ? "Depositing..." : "Deposit"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1 rounded-full"
-                onClick={handleWithdraw}
-                disabled={loading}
-              >
-                {loading ? "Withdrawing..." : "Withdraw"}
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Withdrawals have a ~24 hr cooldown. Once ready, you can finalize and claim your USDC right here.
-            </p>
-
-            {pendingWithdrawal && (
-              <div className="flex gap-3 pt-2">
-                <Button
-                  type="button"
-                  className="flex-1 rounded-full"
-                  onClick={handleCompleteWithdraw}
-                  disabled={loading || !pendingWithdrawal.canComplete}
-                >
-                  {loading
-                    ? "Completing..."
-                    : pendingWithdrawal.canComplete
-                      ? "Complete withdrawal"
-                      : "Complete (cooldown active)"}
-                </Button>
-              </div>
-            )}
-          </form>
+          <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-20">
+            {actionCard}
+          </aside>
         </div>
       </div>
     </AppShell>
