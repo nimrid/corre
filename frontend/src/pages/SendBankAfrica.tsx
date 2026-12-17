@@ -1,8 +1,11 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { ArrowLeft, Landmark, Loader2, CheckCircle2, AlertCircle, Check, ChevronsUpDown, Send, ShieldAlert, ExternalLink } from "lucide-react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { useState, useEffect } from "react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useState, useEffect, useId, useMemo } from "react";
 import {
   getRateByType,
   RateType,
@@ -30,32 +33,39 @@ import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
 import { parseEther, formatEther } from "viem";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
 import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
+import { computeSafeSendMax, parseRampQueryParams } from "@/utils/moneyMovementHelpers";
 
 // USDC mint on Solana
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 const SendBankAfrica = () => {
-  const navigate = useNavigate();
   const location = useLocation();
+  const amountInputId = useId();
   const { user } = usePrivy();
   const { wallets: solanaWallets } = useSolanaWallets();
   const { wallets: evmWallets } = useEvmWallets();
   const invalidateTxHistory = useInvalidateTransactionHistory();
   const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
-  
+
   // PAJ Session Management
-  const { 
-    sessionToken, 
-    userEmail, 
-    isModalOpen, 
-    requestSession, 
-    handleSessionSuccess, 
-    handleModalClose 
+  const {
+    sessionToken,
+    userEmail,
+    isModalOpen,
+    requestSession,
+    handleSessionSuccess,
+    handleModalClose
   } = usePajSession();
 
-  const [network, setNetwork] = useState<"solana" | "arc">("solana");
-  
-  const [amountUSDC, setAmountUSDC] = useState("");
+  const initialQuery = useMemo(
+    () => parseRampQueryParams(location.search || window.location.search || ""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const [network, setNetwork] = useState<"solana" | "arc">(initialQuery.network ?? "solana");
+  const [amountUSDC, setAmountUSDC] = useState(initialQuery.amount ?? "");
+  const [formError, setFormError] = useState<string | null>(null);
   const [baseRate, setBaseRate] = useState<number | null>(null);
   const [rateLoading, setRateLoading] = useState(true);
   const [estimatedNaira, setEstimatedNaira] = useState<string>("");
@@ -63,14 +73,22 @@ const SendBankAfrica = () => {
   const [walletUsdcBalance, setWalletUsdcBalance] = useState<number | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
 
-  const PAJ_OFFRAMP_FEE = 0.5;
+  const selectedEvmWallet = getEmbeddedConnectedWallet(evmWallets) || evmWallets[0];
+  const selectedSolanaWallet =
+    solanaWallets.find(
+      (w) => (w as any).walletClientType === "solana" || (w as any).chainType === "solana"
+    ) || solanaWallets[0];
+  const evmAddress = selectedEvmWallet?.address ?? null;
+  const solanaAddress = selectedSolanaWallet?.address ?? null;
 
-  // Support URL query preselection (e.g. ?network=arc)
+  // Support URL query preselection (e.g. ?network=arc&amount=50)
   useEffect(() => {
-    const params = new URLSearchParams(location.search || window.location.search || "");
-    const net = params.get("network")?.toLowerCase();
-    if (net === "arc" || net === "solana") {
-      setNetwork(net);
+    const parsed = parseRampQueryParams(location.search || window.location.search || "");
+    if (parsed.network) {
+      setNetwork(parsed.network);
+    }
+    if (parsed.amount) {
+      setAmountUSDC(parsed.amount);
     }
   }, [location.search]);
 
@@ -121,17 +139,16 @@ const SendBankAfrica = () => {
       setBalanceLoading(true);
 
       if (network === "arc") {
-        const selectedEvmWallet = getEmbeddedConnectedWallet(evmWallets) || evmWallets[0];
-        if (!selectedEvmWallet?.address) {
+        if (!evmAddress) {
           if (isMounted) setWalletUsdcBalance(null);
-          setBalanceLoading(false);
+          if (isMounted) setBalanceLoading(false);
           return;
         }
 
         try {
           const client = getArcPublicClient();
           const raw = await client.getBalance({
-            address: selectedEvmWallet.address as `0x${string}`,
+            address: evmAddress as `0x${string}`,
           });
           if (isMounted) {
             setWalletUsdcBalance(Number(formatEther(raw)));
@@ -145,20 +162,15 @@ const SendBankAfrica = () => {
         return;
       }
 
-      // Solana USDC balance
-      const selectedWallet = solanaWallets.find(
-        (w) => (w as any).walletClientType === "solana" || (w as any).chainType === "solana"
-      ) || solanaWallets[0];
-
-      if (!selectedWallet?.address) {
+      if (!solanaAddress) {
         if (isMounted) setWalletUsdcBalance(null);
-        setBalanceLoading(false);
+        if (isMounted) setBalanceLoading(false);
         return;
       }
 
       try {
         const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
-        const totalBalance = await fetchSolanaUsdcBalance(selectedWallet.address);
+        const totalBalance = await fetchSolanaUsdcBalance(solanaAddress);
         if (isMounted) {
           setWalletUsdcBalance(totalBalance);
         }
@@ -174,7 +186,7 @@ const SendBankAfrica = () => {
     return () => {
       isMounted = false;
     };
-  }, [network, solanaWallets, evmWallets]);
+  }, [network, solanaAddress, evmAddress]);
 
   useEffect(() => {
     const fetchBaseRate = async () => {
@@ -194,7 +206,7 @@ const SendBankAfrica = () => {
 
   useEffect(() => {
     const numAmount = Number(amountUSDC);
-    if (!numAmount || numAmount <= 0) {
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
       setEstimatedNaira("");
       return;
     }
@@ -207,30 +219,39 @@ const SendBankAfrica = () => {
     setEstimating(false);
   }, [amountUSDC, baseRate]);
 
-  const numUSDC = Number(amountUSDC);
+  const rawNumUSDC = Number(amountUSDC);
+  const numUSDC = Number.isFinite(rawNumUSDC) ? rawNumUSDC : 0;
   const currentFee = calculatePlatformFee(numUSDC);
   const isExceedingBalance = walletUsdcBalance !== null && numUSDC > walletUsdcBalance;
   const isBelowMinimum = numUSDC > 0 && numUSDC <= currentFee;
+  const maxUsdcAmount = computeSafeSendMax(
+    walletUsdcBalance,
+    network === "arc"
+      ? { gasReserve: 0.001, maxDecimals: 4 }
+      : { gasReserve: 0, maxDecimals: 6 },
+  );
 
   const handleOpenDialog = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (!amountUSDC || !Number.isFinite(rawNumUSDC) || rawNumUSDC <= 0) {
+      setFormError("Please enter a valid USDC amount.");
+      return;
+    }
 
     if (isExceedingBalance || isBelowMinimum) {
       return;
     }
 
     if (network === "arc") {
-      const selectedEvmWallet = getEmbeddedConnectedWallet(evmWallets) || evmWallets[0];
-      if (!selectedEvmWallet?.address) {
-        alert("No Arc EVM wallet found. Please make sure you are logged in.");
+      if (!evmAddress) {
+        setFormError("No Arc EVM wallet found. Please make sure you are logged in.");
         return;
       }
     } else {
-      const selectedWallet = solanaWallets.find(
-        (w) => (w as any).walletClientType === "solana" || (w as any).chainType === "solana"
-      ) || solanaWallets[0];
-      if (!selectedWallet?.address) {
-        alert("No Solana wallet found. Please make sure your wallet is connected.");
+      if (!solanaAddress) {
+        setFormError("No Solana wallet found. Please make sure your wallet is connected.");
         return;
       }
     }
@@ -745,7 +766,7 @@ const SendBankAfrica = () => {
   };
 
   return (
-    <AppShell subtitle="Cash out to Naira" maxWidth="narrow">
+    <AppShell subtitle="Cash out to Naira" maxWidth="default">
       {/* PAJ Session Modal */}
       {userEmail && (
         <PajSessionModal
@@ -757,178 +778,268 @@ const SendBankAfrica = () => {
       )}
 
       <div className="space-y-6">
-        <button
-          type="button"
-          onClick={() => navigate("/send/bank")}
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        <Link
+          to="/send/bank"
+          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Send to bank</span>
-        </button>
+        </Link>
 
-        <div className="space-y-4">
-          <h1 className="text-3xl font-bold tracking-tight mb-2">Sell USDC</h1>
-          <p className="text-muted-foreground">
-            Sell your USDC directly to your local Naira bank account.
-          </p>
-        </div>
+        {/* Warm Editorial Header */}
+        <header className="rounded-2xl border border-border bg-brand-bg p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-2">
+            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+              NAIRA OFF-RAMP
+            </p>
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
+              Cash out to Nigerian bank
+            </h1>
+            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+              Convert USDC directly to Naira and settle straight into your Nigerian bank account.
+            </p>
+          </div>
 
-        <div className="glass-card p-6 md:p-8 rounded-2xl max-w-md">
-          <form onSubmit={handleOpenDialog} className="space-y-6">
-            {/* Source Network Toggle */}
-            <div className="space-y-2">
-              <label className="block text-sm font-medium">Source Network</label>
-              <div className="grid grid-cols-2 gap-2 p-1 bg-secondary/40 rounded-xl border border-border/50">
-                <button
-                  type="button"
-                  onClick={() => setNetwork("solana")}
-                  className={`py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 ${
-                    network === "solana"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Solana (SPL USDC)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNetwork("arc")}
-                  className={`py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 ${
-                    network === "arc"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Arc (Native USDC)
-                </button>
+          <div className="shrink-0">
+            {rateLoading ? (
+              <Skeleton className="h-9 w-36 rounded-full" />
+            ) : baseRate ? (
+              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs">
+                <span className="text-muted-foreground">Live rate</span>
+                <span className="font-mono tabular-nums font-semibold text-foreground">
+                  $1 = ₦{baseRate.toLocaleString()}
+                </span>
               </div>
-            </div>
+            ) : (
+              <div className="inline-flex items-center rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-muted-foreground">
+                Rate unavailable
+              </div>
+            )}
+          </div>
+        </header>
 
-            <div className="space-y-2">
-              <div className="flex justify-between items-center">
-                <label htmlFor="amount" className="block text-sm font-medium">
-                  Amount (USDC)
-                </label>
-                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <span>Balance:</span>
-                  <span className="font-semibold text-foreground">
-                    {balanceLoading ? (
-                      <Loader2 className="w-3 h-3 animate-spin inline" />
-                    ) : walletUsdcBalance !== null ? (
-                      `${walletUsdcBalance.toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC`
-                    ) : (
-                      "0.00 USDC"
-                    )}
-                  </span>
-                  {walletUsdcBalance !== null && walletUsdcBalance > 0 && (
+        {/* 8/4 Editorial Workspace */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Form Column */}
+          <div className="lg:col-span-8">
+            <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
+              <form onSubmit={handleOpenDialog} noValidate className="space-y-5">
+                {/* Source Network Toggle */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium text-foreground">Source network</span>
+                  <div
+                    role="group"
+                    aria-label="Source network"
+                    className="grid grid-cols-2 gap-1.5 rounded-full border border-border bg-muted p-1"
+                  >
                     <button
                       type="button"
+                      aria-pressed={network === "solana"}
                       onClick={() => {
-                        if (network === "arc") {
-                          // Reserve 0.001 USDC for network gas fees on Arc
-                          const usable = Math.max(0, walletUsdcBalance - 0.001);
-                          setAmountUSDC(usable > 0 ? usable.toFixed(4) : walletUsdcBalance.toString());
-                        } else {
-                          setAmountUSDC(walletUsdcBalance.toString());
-                        }
+                        setNetwork("solana");
+                        setFormError(null);
                       }}
-                      className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary hover:bg-primary/20 transition-colors uppercase ml-1"
+                      className={cn(
+                        "rounded-full py-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        network === "solana"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
                     >
-                      MAX
+                      Solana (SPL USDC)
                     </button>
+                    <button
+                      type="button"
+                      aria-pressed={network === "arc"}
+                      onClick={() => {
+                        setNetwork("arc");
+                        setFormError(null);
+                      }}
+                      className={cn(
+                        "rounded-full py-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        network === "arc"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Arc (Native USDC)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Amount Input */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor={amountInputId} className="text-xs font-medium text-foreground">
+                      Amount (USDC)
+                    </Label>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span>
+                        Available:{" "}
+                        <span className="font-mono tabular-nums font-medium text-foreground">
+                          {balanceLoading ? (
+                            <Loader2 className="w-3 h-3 animate-spin inline" />
+                          ) : walletUsdcBalance !== null ? (
+                            `${walletUsdcBalance.toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC`
+                          ) : (
+                            "0.00 USDC"
+                          )}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!maxUsdcAmount || balanceLoading}
+                        onClick={() => {
+                          if (!maxUsdcAmount) return;
+                          setAmountUSDC(maxUsdcAmount);
+                          setFormError(null);
+                        }}
+                        className="rounded-full border border-border bg-muted/60 px-2.5 py-0.5 font-mono text-[11px] font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Max
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-base text-muted-foreground"
+                    >
+                      $
+                    </span>
+                    <Input
+                      id={amountInputId}
+                      type="number"
+                      inputMode="decimal"
+                      min="0.51"
+                      step="any"
+                      placeholder="0.00"
+                      className={cn(
+                        "h-12 pl-8 pr-16 rounded-xl bg-background font-mono tabular-nums text-xl md:text-xl text-foreground",
+                        isExceedingBalance || isBelowMinimum
+                          ? "border-destructive focus-visible:ring-destructive"
+                          : "border-border",
+                      )}
+                      value={amountUSDC}
+                      onChange={(e) => {
+                        setAmountUSDC(e.target.value);
+                        setFormError(null);
+                      }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-xs font-medium text-muted-foreground"
+                    >
+                      USDC
+                    </span>
+                  </div>
+
+                  {isExceedingBalance && (
+                    <p role="alert" className="text-xs text-destructive dark:text-red-400 font-medium">
+                      Amount exceeds your available balance of{" "}
+                      <span className="font-mono tabular-nums">
+                        {walletUsdcBalance?.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                      </span>{" "}
+                      USDC.
+                    </p>
+                  )}
+
+                  {isBelowMinimum && (
+                    <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
+                      Amount must be greater than the{" "}
+                      <span className="font-mono tabular-nums">{currentFee.toFixed(2)} USDC</span> platform fee.
+                    </p>
+                  )}
+
+                  {formError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive dark:text-red-400"
+                    >
+                      {formError}
+                    </div>
                   )}
                 </div>
-              </div>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-                <input
-                  id="amount"
-                  type="number"
-                  min="0.51"
-                  step="0.01"
-                  required
-                  placeholder="e.g. 10.50"
-                  className={`w-full bg-secondary/50 border rounded-xl py-3 pl-8 pr-4 text-foreground focus:outline-none focus:ring-2 shadow-sm ${
-                    isExceedingBalance || isBelowMinimum
-                      ? "border-red-500/80 focus:ring-red-500"
-                      : "border-border/80 focus:ring-primary"
-                  }`}
-                  value={amountUSDC}
-                  onChange={(e) => setAmountUSDC(e.target.value)}
-                />
-              </div>
 
-              {isExceedingBalance && (
-                <p className="text-xs text-destructive font-medium mt-1">
-                  Amount exceeds your available balance of {walletUsdcBalance?.toLocaleString()} USDC.
-                </p>
-              )}
-
-              {isBelowMinimum && (
-                <p className="text-xs text-amber-700 dark:text-amber-400 font-medium mt-1">
-                  Amount must be greater than the {currentFee.toFixed(2)} USDC platform fee.
-                </p>
-              )}
-
-              <div className="space-y-1.5 mt-3 pt-2 border-t border-border/40 text-xs">
-                <div className="flex justify-between items-center text-muted-foreground">
-                  <span>Exchange Rate:</span>
-                  <span className="font-medium text-foreground">
-                    {rateLoading ? (
-                      <Loader2 className="w-3 h-3 animate-spin inline" />
-                    ) : baseRate ? (
-                      `$1 = ₦${baseRate.toLocaleString()}`
-                    ) : (
-                      "Rate unavailable"
-                    )}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-muted-foreground">
-                  <span>Platform Fee:</span>
-                  <span className="font-semibold text-foreground">
-                    {currentFee.toFixed(2)} USDC
-                    <span className="text-[10px] text-muted-foreground ml-1">
-                      ({(MARKUP_PERCENT * 100).toFixed(0)}%, min {MIN_PLATFORM_FEE_USDC.toFixed(2)})
-                    </span>
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-muted-foreground pt-1 border-t border-border/20">
-                  <span>Estimated Payout:</span>
-                  <span className="font-bold text-primary text-sm">
-                    {estimating ? (
-                      <Loader2 className="w-3 h-3 animate-spin inline" />
-                    ) : estimatedNaira ? (
-                      `~₦${Number(estimatedNaira).toLocaleString()}`
-                    ) : (
-                      "~₦0.00"
-                    )}
-                  </span>
-                </div>
-              </div>
+                <Button
+                  type="submit"
+                  className="w-full h-11 rounded-full font-semibold inline-flex items-center justify-center gap-2"
+                  disabled={!amountUSDC || numUSDC <= 0 || isExceedingBalance || isBelowMinimum}
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Choose bank account</span>
+                </Button>
+              </form>
             </div>
+          </div>
 
-            <Button
-              type="submit"
-              className="w-full py-6 text-lg rounded-xl flex items-center gap-2"
-              disabled={!amountUSDC || numUSDC <= 0 || isExceedingBalance || isBelowMinimum}
-            >
-              <Send className="w-5 h-5" />
-              Send to Bank Account
-            </Button>
+          {/* Right Sticky Payout Summary Rail */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-20">
+            <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                PAYOUT SUMMARY
+              </p>
 
-            <p className="text-xs text-center text-muted-foreground mt-4">
-              Powered by PAJ Ramp
-            </p>
-          </form>
+              <dl className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Amount to send</dt>
+                  <dd className="font-mono tabular-nums font-medium text-foreground">
+                    {numUSDC > 0 ? `${numUSDC.toLocaleString(undefined, { maximumFractionDigits: 6 })} USDC` : "—"}
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">
+                    Platform fee ({(MARKUP_PERCENT * 100).toFixed(0)}%, min {MIN_PLATFORM_FEE_USDC.toFixed(2)})
+                  </dt>
+                  <dd className="font-mono tabular-nums font-medium text-foreground">
+                    {numUSDC > 0 ? `${currentFee.toFixed(2)} USDC` : "—"}
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Net USDC exchanged</dt>
+                  <dd className="font-mono tabular-nums font-medium text-foreground">
+                    {numUSDC > 0 ? `${Math.max(0, numUSDC - currentFee).toFixed(2)} USDC` : "—"}
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Exchange rate</dt>
+                  <dd className="font-mono tabular-nums font-medium text-foreground">
+                    {rateLoading ? "Loading..." : baseRate ? `$1 = ₦${baseRate.toLocaleString()}` : "Unavailable"}
+                  </dd>
+                </div>
+
+                <div className="h-px bg-border my-2" />
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-sm font-medium text-foreground">Estimated payout</dt>
+                  <dd className="font-mono tabular-nums text-lg font-semibold text-emerald-700 dark:text-emerald-400">
+                    {estimating
+                      ? "Calculating..."
+                      : estimatedNaira
+                        ? `~₦${Number(estimatedNaira).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : "—"}
+                  </dd>
+                </div>
+              </dl>
+
+              <p className="text-[11px] text-muted-foreground leading-relaxed pt-2 border-t border-border">
+                Powered by PAJ Ramp · Naira payouts typically settle within minutes after transfer confirmation.
+              </p>
+            </div>
+          </aside>
         </div>
 
         {/* ── Bank Selection Dialog ── */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="sm:max-w-md border-border/80 bg-background/95 backdrop-blur-xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="sm:max-w-md border-border bg-card max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Landmark className="w-5 h-5 text-primary" />
-                Bank Details
+              <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground flex items-center gap-2">
+                <Landmark className="w-5 h-5 text-foreground" />
+                Bank details
               </DialogTitle>
               <DialogDescription>
                 {isAddingNew
@@ -942,53 +1053,58 @@ const SendBankAfrica = () => {
                 <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
               </div>
             ) : !isAddingNew && savedBankAccounts.length > 0 ? (
-              <div className="space-y-4 py-4">
-                <p className="text-sm font-medium">Your Saved Accounts</p>
-                <div className="space-y-3">
+              <div className="space-y-4 py-2">
+                <p className="text-xs font-medium uppercase tracking-[0.1em] text-muted-foreground">
+                  Saved accounts
+                </p>
+                <div className="space-y-2.5">
                   {savedBankAccounts.map((account) => (
-                    <div
+                    <button
+                      type="button"
                       key={account.id}
-                      className="flex flex-col p-4 rounded-xl border border-border/60 bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-colors cursor-pointer"
+                      className="w-full text-left flex flex-col p-4 rounded-xl border border-border bg-muted/40 hover:bg-muted/70 hover:border-foreground/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => handleSelectAccount(account)}
                     >
-                      <span className="font-semibold text-sm">{account.accountName}</span>
+                      <span className="font-medium text-sm text-foreground">{account.accountName}</span>
                       <div className="flex items-center justify-between mt-1 text-muted-foreground text-xs">
                         <span>{account.bank}</span>
-                        <span className="font-mono">{account.accountNumber}</span>
+                        <span className="font-mono tabular-nums">{account.accountNumber}</span>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
                 <Button
+                  type="button"
                   variant="outline"
-                  className="w-full mt-4"
+                  className="w-full rounded-full"
                   onClick={() => setIsAddingNew(true)}
                 >
-                  + Add New Bank Account
+                  + Add new bank account
                 </Button>
               </div>
             ) : (
-              <div className="space-y-4 py-4">
+              <div className="space-y-4 py-2">
                 {savedBankAccounts.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setIsAddingNew(false)}
-                    className="text-xs text-primary mb-2 flex items-center hover:underline"
+                    className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
                   >
-                    <ArrowLeft className="w-3 h-3 mr-1" /> Back to saved accounts
+                    <ArrowLeft className="w-3 h-3" /> Back to saved accounts
                   </button>
                 )}
 
                 <div className="space-y-2 flex flex-col">
-                  <label className="text-sm font-medium">Select Bank</label>
+                  <label className="text-xs font-medium text-foreground">Select bank</label>
                   <Popover open={openBankSelect} onOpenChange={setOpenBankSelect}>
                     <PopoverTrigger asChild>
                       <Button
+                        type="button"
                         variant="outline"
                         role="combobox"
                         aria-expanded={openBankSelect}
                         disabled={banksLoading}
-                        className="w-full justify-between bg-secondary/50 border-border/80 text-foreground font-normal hover:bg-secondary/70 h-10 px-3 py-2"
+                        className="w-full justify-between bg-background border-border text-foreground font-normal hover:bg-muted h-10 px-3 py-2 rounded-xl"
                       >
                         <span className="truncate max-w-[90%] text-left">
                           {banksLoading
@@ -1020,7 +1136,7 @@ const SendBankAfrica = () => {
                                   <Check
                                     className={cn(
                                       "mr-2 h-4 w-4",
-                                      selectedBankId === bankId ? "opacity-100 text-primary" : "opacity-0"
+                                      selectedBankId === bankId ? "opacity-100 text-foreground" : "opacity-0"
                                     )}
                                   />
                                   {bank.name}
@@ -1035,13 +1151,14 @@ const SendBankAfrica = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Account Number</label>
+                  <label className="text-xs font-medium text-foreground">Account number</label>
                   <div className="relative">
-                    <input
+                    <Input
                       type="text"
+                      inputMode="numeric"
                       maxLength={10}
                       placeholder="10-digit account number"
-                      className="w-full bg-secondary/50 border border-border/80 rounded-xl py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary shadow-sm"
+                      className="h-10 bg-background border-border rounded-xl font-mono tabular-nums text-sm text-foreground"
                       value={accountNumber}
                       onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ''))}
                       disabled={resolvingAccount || addingAccount}
@@ -1055,20 +1172,20 @@ const SendBankAfrica = () => {
                 </div>
 
                 {resolvedAccountName && (
-                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-3 flex items-start gap-3 mt-2">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3 flex items-start gap-3">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Account verified</span>
-                      <span className="text-xs text-muted-foreground">{resolvedAccountName}</span>
+                      <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">Account verified</span>
+                      <span className="text-xs text-foreground">{resolvedAccountName}</span>
                     </div>
                   </div>
                 )}
 
                 {resolveError && (
-                  <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-3 mt-2">
-                    <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                  <div role="alert" className="rounded-xl bg-destructive/10 border border-destructive/25 p-3 flex items-start gap-3">
+                    <AlertCircle className="w-4 h-4 text-destructive dark:text-red-400 shrink-0 mt-0.5" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-destructive">Verification failed</span>
+                      <span className="text-xs font-medium text-destructive dark:text-red-400">Verification failed</span>
                       <span className="text-xs text-muted-foreground">{resolveError}</span>
                     </div>
                   </div>
@@ -1076,14 +1193,14 @@ const SendBankAfrica = () => {
 
                 <Button
                   type="button"
-                  className="w-full mt-2"
+                  className="w-full h-10 rounded-full font-semibold"
                   disabled={!resolvedAccountName || addingAccount}
                   onClick={handleAddAccount}
                 >
                   {addingAccount ? (
                     <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Saving...</>
                   ) : (
-                    "Save Account & Continue"
+                    "Save account & continue"
                   )}
                 </Button>
               </div>
@@ -1102,35 +1219,35 @@ const SendBankAfrica = () => {
             }
           }
         }}>
-          <DialogContent className="sm:max-w-md border-border/80 bg-background/95 backdrop-blur-xl">
+          <DialogContent className="sm:max-w-md border-border bg-card">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
+              <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground flex items-center gap-2">
                 {orderSuccess ? (
                   <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                 ) : (
-                  <ShieldAlert className="w-5 h-5 text-primary" />
+                  <ShieldAlert className="w-5 h-5 text-foreground" />
                 )}
-                {orderSuccess ? "Order Created!" : "Confirm Transfer"}
+                {orderSuccess ? "Order created" : "Confirm transfer"}
               </DialogTitle>
               <DialogDescription>
                 {orderSuccess
                   ? "Your off-ramp order has been placed successfully."
-                  : "Please review the details before confirming."}
+                  : "Review the details below before confirming."}
               </DialogDescription>
             </DialogHeader>
 
             {!orderSuccess ? (
               <>
                 {/* Summary card */}
-                <div className="rounded-xl border border-border/60 bg-secondary/30 p-4 space-y-2.5 my-2 text-xs">
+                <div className="rounded-xl border border-border bg-muted/40 p-4 space-y-2.5 my-1 text-xs">
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Amount to send</span>
-                    <span className="font-bold text-base text-foreground">{numUSDC} USDC</span>
+                    <span className="font-mono tabular-nums font-semibold text-base text-foreground">{numUSDC} USDC</span>
                   </div>
 
                   <div className="flex justify-between items-center text-muted-foreground">
-                    <span>Platform Fee</span>
-                    <span className="font-semibold text-foreground">
+                    <span>Platform fee</span>
+                    <span className="font-mono tabular-nums font-medium text-foreground">
                       {currentFee.toFixed(2)} USDC
                       <span className="text-[10px] text-muted-foreground ml-1">
                         ({(MARKUP_PERCENT * 100).toFixed(0)}%, min {MIN_PLATFORM_FEE_USDC.toFixed(2)})
@@ -1139,48 +1256,50 @@ const SendBankAfrica = () => {
                   </div>
 
                   <div className="flex justify-between items-center text-muted-foreground">
-                    <span>Net USDC Exchanged</span>
-                    <span className="font-semibold text-foreground">
+                    <span>Net USDC exchanged</span>
+                    <span className="font-mono tabular-nums font-medium text-foreground">
                       {Math.max(0, numUSDC - currentFee).toFixed(2)} USDC
                     </span>
                   </div>
 
                   {baseRate && (
                     <div className="flex justify-between items-center text-muted-foreground">
-                      <span>Exchange Rate</span>
-                      <span className="font-medium text-foreground">$1 = ₦{baseRate.toLocaleString()}</span>
+                      <span>Exchange rate</span>
+                      <span className="font-mono tabular-nums font-medium text-foreground">$1 = ₦{baseRate.toLocaleString()}</span>
                     </div>
                   )}
 
-                  <div className="flex justify-between items-center border-t border-border/40 pt-2 font-semibold">
+                  <div className="flex justify-between items-center border-t border-border pt-2 font-semibold">
                     <span className="text-muted-foreground">Estimated payout</span>
-                    <span className="text-sm text-primary font-bold">
+                    <span className="font-mono tabular-nums text-sm text-emerald-700 dark:text-emerald-400 font-semibold">
                       ~₦{estimatedNaira ? Number(estimatedNaira).toLocaleString() : "—"}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center text-muted-foreground">
-                    <span>Source Network</span>
-                    <span className="font-semibold text-foreground">
+                    <span>Source network</span>
+                    <span className="font-medium text-foreground">
                       {network === "arc" ? "Arc (Native USDC)" : "Solana (SPL USDC)"}
                     </span>
                   </div>
 
-                  <div className="border-t border-border/40 pt-2.5 space-y-1">
-                    <p className="text-[11px] text-muted-foreground uppercase font-semibold tracking-wider">Recipient Account</p>
+                  <div className="border-t border-border pt-2.5 space-y-1">
+                    <p className="text-[10px] text-muted-foreground uppercase font-medium tracking-[0.12em]">
+                      Recipient account
+                    </p>
                     <div className="space-y-0.5">
-                      <p className="text-sm font-semibold">{confirmAccount?.accountName}</p>
+                      <p className="text-sm font-medium text-foreground">{confirmAccount?.accountName}</p>
                       <p className="text-xs text-muted-foreground">{confirmAccount?.bank}</p>
-                      <p className="text-xs font-mono text-muted-foreground">{confirmAccount?.accountNumber}</p>
+                      <p className="text-xs font-mono tabular-nums text-muted-foreground">{confirmAccount?.accountNumber}</p>
                     </div>
                   </div>
                 </div>
 
                 {orderError && (
-                  <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                  <div role="alert" className="rounded-xl bg-destructive/10 border border-destructive/25 p-3 flex items-start gap-3">
+                    <AlertCircle className="w-4 h-4 text-destructive dark:text-red-400 shrink-0 mt-0.5" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-destructive">Order failed</span>
+                      <span className="text-xs font-medium text-destructive dark:text-red-400">Order failed</span>
                       <span className="text-xs text-muted-foreground">{orderError}</span>
                     </div>
                   </div>
@@ -1188,62 +1307,62 @@ const SendBankAfrica = () => {
 
                 <DialogFooter className="flex gap-2 pt-2">
                   <Button
+                    type="button"
                     variant="outline"
-                    className="flex-1"
+                    className="flex-1 rounded-full"
                     disabled={creatingOrder}
                     onClick={() => {
                       setIsConfirmOpen(false);
                       setOrderError("");
                       setConfirmAccount(null);
-                      // Re-open bank selection
                       setIsDialogOpen(true);
                     }}
                   >
                     Change account
                   </Button>
                   <Button
-                    className="flex-1"
+                    type="button"
+                    className="flex-1 rounded-full font-semibold"
                     disabled={creatingOrder}
                     onClick={handleConfirmOrder}
                   >
                     {creatingOrder ? (
                       <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Placing order...</>
                     ) : (
-                      "Confirm & Send"
+                      "Confirm & send"
                     )}
                   </Button>
                 </DialogFooter>
               </>
             ) : (
               <div className="space-y-4 py-2">
-                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 space-y-3">
-                  <p className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">
-                    ✅ Order successful — USDC sent now
-                  </p>
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300 font-medium">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                    <span>Order successful — USDC sent</span>
+                  </div>
                   <div className="flex justify-between items-center text-xs text-muted-foreground">
-                    <span>Source Network</span>
-                    <span className="font-semibold text-foreground">
+                    <span>Source network</span>
+                    <span className="font-medium text-foreground">
                       {createdOrder?.network === "arc" ? "Arc (Native USDC)" : "Solana (SPL USDC)"}
                     </span>
                   </div>
                   {createdOrder?.accountNumber && (
-                    <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground font-medium">Recipient account number</p>
-                      <p className="text-sm font-mono font-semibold text-foreground">
+                    <div className="space-y-0.5">
+                      <p className="text-xs text-muted-foreground">Recipient account number</p>
+                      <p className="text-sm font-mono tabular-nums font-semibold text-foreground">
                         {createdOrder.accountNumber}
                       </p>
                     </div>
                   )}
-                  <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                  <div className="grid grid-cols-2 gap-2.5 text-xs text-muted-foreground">
                     {createdOrder?.amount !== undefined && (
                       <div>
-                        <p className="font-medium text-foreground">{createdOrder.amount} USDC</p>
+                        <p className="font-mono tabular-nums font-medium text-foreground">{createdOrder.amount} USDC</p>
                         <p>Amount sent</p>
                       </div>
                     )}
                     {(() => {
-                      // Calculate the final received fiat amount:
-                      // Prefer the API-returned fiatAmount; fall back to local calculation.
                       const fee = createdOrder?.platformFee ?? createdOrder?.fee ?? currentFee;
                       const rate = createdOrder?.rate ?? baseRate ?? 0;
                       const netUSDC = Math.max(0, (createdOrder?.amount ?? 0) - fee);
@@ -1253,7 +1372,7 @@ const SendBankAfrica = () => {
                           : netUSDC * rate;
                       return (
                         <div>
-                          <p className="font-medium text-foreground">
+                          <p className="font-mono tabular-nums font-medium text-foreground">
                             ₦{finalFiat.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </p>
                           <p>You receive</p>
@@ -1262,7 +1381,7 @@ const SendBankAfrica = () => {
                     })()}
                     {createdOrder?.rate !== undefined && (
                       <div>
-                        <p className="font-medium text-foreground">₦{createdOrder.rate.toLocaleString()}</p>
+                        <p className="font-mono tabular-nums font-medium text-foreground">₦{createdOrder.rate.toLocaleString()}</p>
                         <p>Rate per USDC</p>
                       </div>
                     )}
@@ -1270,7 +1389,7 @@ const SendBankAfrica = () => {
                       const displayFee = createdOrder?.platformFee ?? createdOrder?.fee ?? currentFee;
                       return (
                         <div>
-                          <p className="font-medium text-foreground">{displayFee.toFixed(2)} USDC</p>
+                          <p className="font-mono tabular-nums font-medium text-foreground">{displayFee.toFixed(2)} USDC</p>
                           <p>Fee</p>
                         </div>
                       );
@@ -1289,7 +1408,7 @@ const SendBankAfrica = () => {
                         }
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs text-primary underline hover:text-primary/80 transition-colors"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground underline underline-offset-4 hover:opacity-80 transition-opacity"
                       >
                         <span>View transaction on {createdOrder.network === "arc" ? "ArcScan" : "Solscan"}</span>
                         <ExternalLink className="w-3.5 h-3.5" />
@@ -1297,12 +1416,13 @@ const SendBankAfrica = () => {
                     </div>
                   )}
                   <p className="text-xs text-muted-foreground">
-                    Payout to <span className="font-medium">{confirmAccount?.accountName}</span> at{" "}
-                    <span className="font-medium">{confirmAccount?.bank}</span> sent.
+                    Payout to <span className="font-medium text-foreground">{confirmAccount?.accountName}</span> at{" "}
+                    <span className="font-medium text-foreground">{confirmAccount?.bank}</span> sent.
                   </p>
                 </div>
                 <Button
-                  className="w-full"
+                  type="button"
+                  className="w-full h-10 rounded-full font-semibold"
                   onClick={() => {
                     setIsConfirmOpen(false);
                     setOrderSuccess(false);
