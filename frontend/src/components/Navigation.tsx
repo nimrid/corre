@@ -1,23 +1,18 @@
-import { Button } from "@/components/ui/button";
-import { Menu, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { usePrivy, useSigners } from "@privy-io/react-auth";
-import { Link } from "react-router-dom";
-import { Copy, Users } from "lucide-react";
-import { useEffect } from "react";
+import { useTheme } from "next-themes";
+import { Menu, Moon, Sun, X } from "lucide-react";
 import { toast } from "sonner";
-
-import { apiFetch } from "@/services/apiClient";
-
-
-const TELEGRAM_COMMUNITY_URL = "https://t.me/+_ExsYWddoeNmZTA0";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const Navigation = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const { pathname } = useLocation();
   const { ready, authenticated, login, logout, user } = usePrivy();
   const { addSigners } = useSigners();
-  const [referralData, setReferralData] = useState<{ referralCode: string; referralsCount: number } | null>(null);
-  const [referralLoading, setReferralLoading] = useState(false);
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const [authorizing, setAuthorizing] = useState(false);
 
   useEffect(() => {
@@ -36,36 +31,6 @@ const Navigation = () => {
       a.walletClientType === "privy"
   );
   const needsDelegation = solWallet && !(solWallet as any).delegated;
-
-  useEffect(() => {
-    const fetchReferralData = async () => {
-      if (!ready || !authenticated || !user?.id) return;
-
-      try {
-        setReferralLoading(true);
-        const res = await apiFetch(`/users/${user.id}/referral`);
-        if (!res.ok) return;
-
-        const contentType = res.headers.get("content-type") ?? "";
-        if (!contentType.includes("application/json")) {
-          const text = await res.text().catch(() => "");
-          throw new Error(
-            `Expected JSON but received '${contentType || "unknown"}'. ` +
-              `First 120 chars: ${text.slice(0, 120)}`,
-          );
-        }
-
-        const data = await res.json();
-        setReferralData(data);
-      } catch (err) {
-        console.error("Failed to fetch referral data:", err);
-      } finally {
-        setReferralLoading(false);
-      }
-    };
-
-    fetchReferralData();
-  }, [ready, authenticated, user?.id]);
 
   const handleAuthorize = async () => {
     if (authorizing) return;
@@ -98,137 +63,277 @@ const Navigation = () => {
     }
   };
 
+  const handleSectionAnchor = (
+    e: MouseEvent<HTMLAnchorElement>,
+    sectionId: string,
+  ) => {
+    setIsOpen(false);
+    if (pathname === "/") {
+      const target = document.getElementById(sectionId);
+      if (target) {
+        e.preventDefault();
+        target.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  };
+
+  const isDark = (resolvedTheme ?? theme) === "dark";
+  const toggleTheme = () => {
+    setTheme(isDark ? "light" : "dark");
+  };
+  const themeToggleLabel = isDark
+    ? "Switch to light mode"
+    : "Switch to dark mode";
+
+  const themeToggleButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={themeToggleLabel}
+      title={themeToggleLabel}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {isDark ? (
+        <Sun className="h-3.5 w-3.5" />
+      ) : (
+        <Moon className="h-3.5 w-3.5" />
+      )}
+    </button>
+  );
+
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 glass-card border-b border-border/50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          <a href="/" className="flex items-center space-x-2">
-            <img src="/corre_logo.png" alt="Corre" className="w-8 h-8" />
-            <div className="flex items-center gap-2">
-              <span className="text-xl font-bold">Corre</span>
-              <span className="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                Beta
-              </span>
-            </div>
+    <header className="fixed top-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-md border-b border-border">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <Link
+          to="/"
+          onClick={() => setIsOpen(false)}
+          className="flex items-center gap-2.5 shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <img
+            src="/corre_logo.png"
+            alt="Corre"
+            className="w-7 h-7 rounded-md object-contain"
+          />
+          <span className="font-serif text-xl font-normal tracking-tight text-foreground leading-none">
+            Corre
+          </span>
+          <span className="text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/25 leading-none">
+            Beta
+          </span>
+        </Link>
+
+        {/* Desktop Links */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden md:flex items-center gap-6"
+        >
+          <a
+            href="/#yield-estimator"
+            onClick={(e) => handleSectionAnchor(e, "yield-estimator")}
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Yields
           </a>
+          <a
+            href="/#stocks"
+            onClick={(e) => handleSectionAnchor(e, "stocks")}
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            US Stocks
+          </a>
+          <Link
+            to="/ai-guide"
+            className={cn(
+              "text-sm transition-colors rounded-md px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              pathname === "/ai-guide"
+                ? "text-foreground font-medium"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            AI Agents
+          </Link>
+          <Link
+            to="/about"
+            className={cn(
+              "text-sm transition-colors rounded-md px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              pathname === "/about"
+                ? "text-foreground font-medium"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            About
+          </Link>
+        </nav>
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center space-x-4">
-            {ready && authenticated ? (
-              <>
-                {needsDelegation && (
-                  <Button
-                    onClick={handleAuthorize}
-                    disabled={authorizing}
-                    variant="destructive"
-                    className={authorizing ? "" : "animate-pulse"}
-                  >
-                    {authorizing ? "Authorizing..." : "Authorize Agent"}
-                  </Button>
-                )}
-                <Link to="/home">
-                  <Button variant="ghost">Dashboard</Button>
-                </Link>
+        {/* Desktop Actions */}
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          {themeToggleButton}
 
+          {ready && authenticated ? (
+            <>
+              {needsDelegation && (
                 <Button
                   type="button"
-                  variant="ghost"
-                  onClick={() => window.open(TELEGRAM_COMMUNITY_URL, "_blank", "noopener,noreferrer")}
+                  onClick={handleAuthorize}
+                  disabled={authorizing}
+                  variant="destructive"
+                  size="sm"
+                  className="rounded-full h-8 px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Join our community
+                  {authorizing ? "Authorizing..." : "Authorize Agent"}
                 </Button>
-
-                <Link to="/referrals">
-                  <Button variant="ghost" className="text-primary hover:text-primary hover:bg-primary/10">
-                    Invite Frens
-                  </Button>
-                </Link>
-
-                <Button onClick={logout} variant="secondary">Logout</Button>
-              </>
-            ) : (
-              <Button
-                onClick={() => login()}
-                variant="default"
-                className="bg-gradient-to-r from-primary to-accent hover:opacity-90"
+              )}
+              <Link
+                to="/home"
+                className="inline-flex items-center justify-center h-8 px-3 rounded-full text-xs font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Login
-              </Button>
-            )}
-          </div>
-
-          {/* Mobile menu button */}
-          <div className="flex items-center gap-2 md:hidden">
+                Dashboard
+              </Link>
+              <Link
+                to="/referrals"
+                className="inline-flex items-center justify-center h-8 px-3 rounded-full text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Invite friends
+              </Link>
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="inline-flex items-center justify-center h-8 px-3.5 rounded-full border border-border bg-card text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Log out
+              </button>
+            </>
+          ) : (
             <button
-              onClick={() => setIsOpen(!isOpen)}
-              className="p-2 rounded-lg hover:bg-secondary transition-colors"
+              type="button"
+              onClick={() => login()}
+              className="inline-flex items-center justify-center h-8 px-4 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {isOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              Log in
             </button>
-          </div>
+          )}
+        </div>
 
+        {/* Mobile Controls */}
+        <div className="flex items-center gap-2 md:hidden shrink-0">
+          {themeToggleButton}
+          <button
+            type="button"
+            onClick={() => setIsOpen(!isOpen)}
+            aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={isOpen}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {isOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
         </div>
       </div>
 
-      {/* Mobile Navigation */}
+      {/* Mobile Navigation Drawer */}
       {isOpen && (
-        <div className="md:hidden border-t border-border/50 bg-background/95 backdrop-blur-xl">
-          <div className="px-4 py-6 space-y-4">
-            {ready && authenticated ? (
-              <div className="flex flex-col space-y-2">
-                {needsDelegation && (
-                  <Button
-                    onClick={handleAuthorize}
-                    disabled={authorizing}
-                    variant="destructive"
-                    className={authorizing ? "w-full" : "animate-pulse w-full"}
-                  >
-                    {authorizing ? "Authorizing..." : "Authorize Agent"}
-                  </Button>
+        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md">
+          <div className="max-w-6xl mx-auto px-4 py-5 space-y-4">
+            <nav aria-label="Mobile navigation" className="flex flex-col space-y-1">
+              <a
+                href="/#yield-estimator"
+                onClick={(e) => handleSectionAnchor(e, "yield-estimator")}
+                className="rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Yields
+              </a>
+              <a
+                href="/#stocks"
+                onClick={(e) => handleSectionAnchor(e, "stocks")}
+                className="rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                US Stocks
+              </a>
+              <Link
+                to="/ai-guide"
+                onClick={() => setIsOpen(false)}
+                className={cn(
+                  "rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  pathname === "/ai-guide"
+                    ? "bg-card border border-border text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
                 )}
-                <Link to="/home" onClick={() => setIsOpen(false)}>
-                  <Button variant="ghost" className="w-full">Dashboard</Button>
-                </Link>
+              >
+                AI Agents
+              </Link>
+              <Link
+                to="/about"
+                onClick={() => setIsOpen(false)}
+                className={cn(
+                  "rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  pathname === "/about"
+                    ? "bg-card border border-border text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                )}
+              >
+                About
+              </Link>
+            </nav>
 
-                <Button
+            <div className="border-t border-border pt-4 flex flex-col gap-2">
+              {ready && authenticated ? (
+                <>
+                  {needsDelegation && (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setIsOpen(false);
+                        void handleAuthorize();
+                      }}
+                      disabled={authorizing}
+                      variant="destructive"
+                      className="w-full rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {authorizing ? "Authorizing..." : "Authorize Agent"}
+                    </Button>
+                  )}
+                  <Link
+                    to="/home"
+                    onClick={() => setIsOpen(false)}
+                    className="inline-flex items-center justify-center h-10 px-4 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Dashboard
+                  </Link>
+                  <Link
+                    to="/referrals"
+                    onClick={() => setIsOpen(false)}
+                    className="inline-flex items-center justify-center h-10 px-4 rounded-full border border-border bg-card text-sm font-medium text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Invite friends
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false);
+                      void logout();
+                    }}
+                    className="inline-flex items-center justify-center h-10 px-4 rounded-full border border-border bg-background text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Log out
+                  </button>
+                </>
+              ) : (
+                <button
                   type="button"
-                  variant="ghost"
-                  className="w-full"
                   onClick={() => {
                     setIsOpen(false);
-                    window.open(TELEGRAM_COMMUNITY_URL, "_blank", "noopener,noreferrer");
+                    login();
                   }}
+                  className="inline-flex items-center justify-center h-10 px-4 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Join our community
-                </Button>
-
-                <Link to="/referrals" onClick={() => setIsOpen(false)}>
-                  <Button variant="ghost" className="w-full text-primary hover:text-primary hover:bg-primary/10">
-                    Invite Frens
-                  </Button>
-                </Link>
-
-                <Button onClick={() => { logout(); setIsOpen(false); }} variant="secondary" className="w-full">Logout</Button>
-              </div>
-            ) : (
-              <Button
-                onClick={() => {
-                  setIsOpen(false);
-                  login();
-                }}
-                className="w-full bg-gradient-to-r from-primary to-accent hover:opacity-90"
-              >
-                Login
-              </Button>
-            )}
+                  Log in
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
-
-
-    </nav>
+    </header>
   );
 };
 
 export default Navigation;
-
