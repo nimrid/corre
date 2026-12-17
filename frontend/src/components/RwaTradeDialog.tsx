@@ -606,12 +606,12 @@ export default function RwaTradeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
+      <DialogContent className="sm:max-w-md rounded-2xl bg-card border-border">
         <DialogHeader>
-          <DialogTitle className="text-xl font-bold flex items-center gap-2.5">
-            <Avatar className="w-7 h-7 rounded-lg border border-primary/20 bg-primary/10">
+          <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground flex items-center gap-2.5">
+            <Avatar className="w-7 h-7 rounded-lg border border-border bg-muted/50">
               <AvatarImage src={tokenConfig.icon} alt={tokenConfig.name} className="object-cover" />
-              <AvatarFallback className="rounded-lg bg-primary/10 text-primary text-xs font-bold">
+              <AvatarFallback className="rounded-lg bg-muted text-foreground font-mono text-xs font-semibold">
                 {tokenConfig.symbol.slice(0, 2)}
               </AvatarFallback>
             </Avatar>
@@ -625,7 +625,7 @@ export default function RwaTradeDialog({
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h3 className="font-semibold text-lg">Transaction Confirmed</h3>
+              <h3 className="font-serif text-2xl font-normal text-foreground">Transaction Confirmed</h3>
               <p className="text-sm text-muted-foreground">
                 Your order has settled on the Solana blockchain.
               </p>
@@ -655,14 +655,14 @@ export default function RwaTradeDialog({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 pb-0.5">
                   <span className="text-xs text-muted-foreground font-medium">Pay with</span>
-                  <div className="inline-flex rounded-lg bg-secondary/80 p-0.5 text-xs">
+                  <div className="inline-flex rounded-lg bg-muted/60 border border-border p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => {
                         setPaymentToken("USDC");
                         setInputValue("");
                       }}
-                      className={`px-3 py-1 rounded-md font-medium transition-all ${
+                      className={`px-3 py-1 rounded-md font-medium transition-colors ${
                         paymentToken === "USDC"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground"
@@ -676,7 +676,7 @@ export default function RwaTradeDialog({
                         setPaymentToken("cNGN");
                         setInputValue("");
                       }}
-                      className={`px-3 py-1 rounded-md font-medium transition-all ${
+                      className={`px-3 py-1 rounded-md font-medium transition-colors ${
                         paymentToken === "cNGN"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground"
@@ -688,7 +688,7 @@ export default function RwaTradeDialog({
                 </div>
 
                 {paymentToken === "USDC" && (
-                  <div className="rounded-xl bg-primary/5 border border-primary/20 p-2.5 text-[11px] flex items-center justify-between">
+                  <div className="rounded-xl bg-primary/5 border border-primary/20 p-2.5 text-[11px] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-muted-foreground">
                       <span className="font-semibold text-foreground">Route:</span>
                       <span>USDC</span>
@@ -697,7 +697,7 @@ export default function RwaTradeDialog({
                       <ArrowRight className="w-3 h-3 text-primary" />
                       <span>{tokenConfig.symbol}</span>
                     </div>
-                    <div className="font-semibold text-primary">
+                    <div className="font-mono tabular-nums font-semibold text-primary">
                       {jupRateLoading ? (
                         <Loader2 className="w-3 h-3 animate-spin inline" />
                       ) : (
@@ -713,14 +713,14 @@ export default function RwaTradeDialog({
             {isBuy && (
               <div className="flex items-center justify-between gap-2 pb-1">
                 <span className="text-xs text-muted-foreground font-medium">Input Type</span>
-                <div className="inline-flex rounded-lg bg-secondary/80 p-0.5 text-xs">
+                <div className="inline-flex rounded-lg bg-muted/60 border border-border p-0.5 text-xs">
                   <button
                     type="button"
                     onClick={() => {
                       setBuyMode("usdc");
                       setInputValue("");
                     }}
-                    className={`px-3 py-1 rounded-md font-medium transition-all ${
+                    className={`px-3 py-1 rounded-md font-medium transition-colors ${
                       buyMode === "usdc"
                         ? "bg-background text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
@@ -734,7 +734,7 @@ export default function RwaTradeDialog({
                       setBuyMode("shares");
                       setInputValue("");
                     }}
-                    className={`px-3 py-1 rounded-md font-medium transition-all ${
+                    className={`px-3 py-1 rounded-md font-medium transition-colors ${
                       buyMode === "shares"
                         ? "bg-background text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
@@ -756,7 +756,7 @@ export default function RwaTradeDialog({
               </span>
               <span className="text-xs">
                 Available:{" "}
-                <span className="font-semibold text-foreground">
+                <span className="font-mono tabular-nums font-semibold text-foreground">
                   {isBuy
                     ? `${activeSpendBalance !== null && activeSpendBalance !== undefined ? activeSpendBalance.toFixed(2) : "0.00"} ${paymentToken === "USDC" ? "USDC" : tokenConfig.payoutSymbol}`
                     : `${userShares !== null ? userShares.toFixed(4) : "0.00"} ${tokenConfig.symbol}`}
@@ -787,14 +787,14 @@ export default function RwaTradeDialog({
                   }
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  className="pr-28 text-lg font-medium"
+                  className="pr-28 h-12 font-mono tabular-nums text-lg font-medium bg-background border-border"
                 />
                 <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                   {isBuy && Boolean(tokenConfig.minBuyCostPayout || tokenConfig.minBuyShares) && (
                     <button
                       type="button"
                       onClick={handleMin}
-                      className="text-xs font-semibold px-2 py-1 rounded bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-colors"
+                      className="text-xs font-semibold px-2 py-1 rounded bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
                       title="Set minimum purchase"
                     >
                       MIN
@@ -803,11 +803,11 @@ export default function RwaTradeDialog({
                   <button
                     type="button"
                     onClick={handleMax}
-                    className="text-xs font-semibold px-2 py-1 rounded bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-xs font-semibold px-2 py-1 rounded bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
                   >
                     MAX
                   </button>
-                  <span className="text-xs font-bold text-muted-foreground pr-1">
+                  <span className="font-mono text-xs font-bold text-muted-foreground pr-1">
                     {isBuy
                       ? buyMode === "usdc"
                         ? paymentToken === "USDC" ? "USDC" : tokenConfig.payoutSymbol
@@ -821,7 +821,7 @@ export default function RwaTradeDialog({
               {isBuy && Boolean(tokenConfig.minBuyCostPayout || tokenConfig.minBuyShares) && (
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground px-0.5">
                   <span>Min. Order Required:</span>
-                  <span className="font-semibold text-foreground">
+                  <span className="font-mono tabular-nums font-semibold text-foreground">
                     {paymentToken === "USDC"
                       ? `~$${(((tokenConfig.minBuyCostPayout ?? 0)) / jupRate).toFixed(2)} USDC (₦${(tokenConfig.minBuyCostPayout ?? 0).toLocaleString()} cNGN${tokenConfig.minBuyShares ? ` · ${tokenConfig.minBuyShares} ${tokenConfig.symbol}` : ""})`
                       : `₦${(tokenConfig.minBuyCostPayout ?? 0).toLocaleString()} cNGN${tokenConfig.minBuyShares ? ` (${tokenConfig.minBuyShares} ${tokenConfig.symbol})` : ""}`}
@@ -839,7 +839,7 @@ export default function RwaTradeDialog({
                         : "≈ Estimated Total Cost:"
                       : "≈ Estimated Net Proceeds:"}
                   </span>
-                  <span className="font-semibold text-foreground flex items-center gap-1">
+                  <span className="font-mono tabular-nums font-semibold text-foreground flex items-center gap-1">
                     {jupQuoteLoading && <Loader2 className="w-3 h-3 animate-spin inline" />}
                     {isBuy ? (
                       paymentToken === "USDC" ? (
@@ -863,10 +863,10 @@ export default function RwaTradeDialog({
 
             {/* Quote details breakdown */}
             {((isBuy && paymentToken === "USDC" && parsedValue > 0) || standardQuote) && (
-              <div className="rounded-xl bg-secondary/40 border border-border/60 p-3.5 text-xs space-y-2">
+              <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 text-xs space-y-2">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>{isBuy ? "Estimated Shares" : "Shares Sold"}</span>
-                  <span className="font-semibold text-foreground flex items-center gap-1.5">
+                  <span className="font-mono tabular-nums font-semibold text-foreground flex items-center gap-1.5">
                     {tokenConfig.icon && (
                       <img
                         src={tokenConfig.icon}
@@ -883,7 +883,7 @@ export default function RwaTradeDialog({
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>{tokenConfig.symbol} Unit Price</span>
-                  <span className="font-medium text-foreground">
+                  <span className="font-mono tabular-nums font-medium text-foreground">
                     ₦{((marketOverview?.asset ? Number(marketOverview.asset.priceCents) / 100 : (tokenConfig.minBuyCostPayout && tokenConfig.minBuyShares ? tokenConfig.minBuyCostPayout / tokenConfig.minBuyShares : 525))).toLocaleString(undefined, { minimumFractionDigits: 2 })} cNGN
                   </span>
                 </div>
@@ -891,24 +891,24 @@ export default function RwaTradeDialog({
                 {isBuy && paymentToken === "USDC" && (
                   <div className="flex items-center justify-between text-muted-foreground">
                     <span>cNGN Swapped via Jupiter</span>
-                    <span className="font-medium text-foreground">
+                    <span className="font-mono tabular-nums font-medium text-foreground">
                       ₦{estimatedCngnProceeds.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cNGN
                     </span>
                   </div>
                 )}
 
                 <div className="flex items-center justify-between text-muted-foreground">
-                  <span>Protocol Fee ({marketOverview?.asset?.feePercent ?? 1.0}%)</span>
-                  <span className="font-medium text-foreground">
+                  <span>Protocol Fee (<span className="font-mono tabular-nums">{marketOverview?.asset?.feePercent ?? 1.0}%</span>)</span>
+                  <span className="font-mono tabular-nums font-medium text-foreground">
                     {isBuy && paymentToken === "USDC"
                       ? `~₦${((estimatedCngnProceeds * (marketOverview?.asset?.feePercent || 1)) / 100).toFixed(2)} cNGN`
                       : `${currSymbol}${standardQuote?.feeUSD.toFixed(2) || "0.00"} ${tokenConfig.payoutSymbol}`}
                   </span>
                 </div>
 
-                <div className="border-t border-border/50 pt-2 flex items-center justify-between font-semibold text-sm">
+                <div className="border-t border-border/60 pt-2 flex items-center justify-between font-semibold text-sm">
                   <span>{isBuy ? "Total Cost" : "Net Proceeds"}</span>
-                  <span className={isBuy ? "text-primary" : "text-emerald-700 dark:text-emerald-400"}>
+                  <span className={`font-mono tabular-nums ${isBuy ? "text-foreground" : "text-emerald-700 dark:text-emerald-400"}`}>
                     {isBuy && paymentToken === "USDC"
                       ? `$${estimatedUsdcCost.toFixed(2)} USDC`
                       : `${currSymbol}${(isBuy ? (standardQuote as BuyQuote)?.totalCostUSD : (standardQuote as SellQuote)?.netProceedsUSD)?.toFixed(2) || "0.00"} ${tokenConfig.payoutSymbol}`}
@@ -918,21 +918,21 @@ export default function RwaTradeDialog({
             )}
 
             {marketOverview?.asset && !marketOverview.asset.isActive && (
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-semibold block">Trading Pending Activation on Solana</span>
+                  <span className="font-semibold block text-foreground">Trading Pending Activation on Solana</span>
                   <span>This asset is currently inactive on-chain on GetEquity. Orders will be enabled as soon as the issuer opens the trading window.</span>
                 </div>
               </div>
             )}
 
             {validationError && (
-              <p className="text-xs text-destructive">{validationError}</p>
+              <p className="text-xs text-destructive dark:text-red-400">{validationError}</p>
             )}
 
             {errorMessage && (
-              <p className="text-xs text-destructive break-words">{errorMessage}</p>
+              <p className="text-xs text-destructive dark:text-red-400 break-words">{errorMessage}</p>
             )}
 
             <Button

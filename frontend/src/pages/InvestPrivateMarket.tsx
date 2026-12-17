@@ -1,6 +1,6 @@
 import { AppShell } from "@/components/layout/AppShell";
-import { ArrowLeft, Sparkles, Building2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowRight, Building2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { RWA_TOKENS, type RwaTokenConfig } from "@/config/rwaTokens";
 import { fetchRwaAsset, getGetEquityConnection } from "@/services/getEquityService";
@@ -19,7 +19,6 @@ const LEGACY_PRIVATE_ITEMS = [
 ];
 
 const InvestPrivateMarket = () => {
-  const navigate = useNavigate();
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});
 
   // Fetch live on-chain prices for RWA assets
@@ -49,125 +48,167 @@ const InvestPrivateMarket = () => {
   }, []);
 
   return (
-    <AppShell subtitle="Private markets" maxWidth="narrow">
-      <div className="space-y-8">
+    <AppShell subtitle="African Markets" maxWidth="default">
+      <div className="space-y-6">
+        {/* Top bar */}
         <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => navigate("/invest")}
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          <Link
+            to="/invest"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Invest</span>
-          </button>
+          </Link>
         </div>
 
-        <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-8">
+        {/* Warm Editorial Header Band */}
+        <header className="rounded-2xl border border-border bg-brand-bg p-6 sm:p-8 space-y-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            AFRICAN MARKETS
+          </p>
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                African stocks &amp; RWAs
-              </h1>
-              <Badge variant="secondary" className="gap-1 text-xs">
-                <Sparkles className="w-3 h-3 text-primary" />
-                <span>On-Chain</span>
-              </Badge>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Invest in tokenized African stocks, real-world assets, private credit, and institutional dealrooms settled on Solana.
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
+              African Markets &amp; Private Ventures
+            </h1>
+            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+              Invest in tokenized African stocks, sovereign treasury bills, private credit, and institutional venture syndicates.
             </p>
           </div>
+        </header>
 
-          {/* Section 1: On-Chain RWA Assets (GetEquity) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">
-                African Stocks &amp; Tokenized Assets
-              </h2>
-              <span className="text-xs text-muted-foreground">Instant Settlement on Solana</span>
-            </div>
+        {/* Section 1: African Stocks & Tokenized Assets */}
+        <section aria-label="African Stocks & Tokenized Assets" className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+              African Stocks &amp; Tokenized Assets
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-muted-foreground">
+              {RWA_TOKENS.length} offerings
+            </span>
+          </div>
 
-            <ul className="space-y-3">
-              {RWA_TOKENS.map((token: RwaTokenConfig) => {
-                const livePrice = livePrices[token.id];
-                const currPrefix = token.payoutSymbol === "cNGN" ? "₦" : "$";
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {RWA_TOKENS.map((token: RwaTokenConfig) => {
+              const livePrice = livePrices[token.id];
+              const currPrefix = token.payoutSymbol === "cNGN" ? "₦" : "$";
 
-                return (
-                  <li
-                    key={token.id}
-                    className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-xl bg-secondary/40 border border-border/60 p-4 cursor-pointer hover:bg-secondary/60 hover:border-primary/40 transition-colors"
-                    onClick={() => navigate(`/invest/private-market/${token.id}`)}
-                  >
-                    <Avatar className="flex-shrink-0 w-12 h-12 rounded-xl border border-primary/20 bg-primary/10">
+              return (
+                <Link
+                  key={token.id}
+                  to={`/invest/private-market/${token.id}`}
+                  className="group flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 hover:border-foreground/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="flex items-start gap-4">
+                    <Avatar className="shrink-0 w-12 h-12 rounded-xl border border-border bg-muted/50">
                       <AvatarImage src={token.icon} alt={token.name} className="object-cover" />
-                      <AvatarFallback className="rounded-xl bg-primary/10 text-primary text-lg font-bold">
+                      <AvatarFallback className="rounded-xl bg-muted text-foreground font-mono text-sm font-semibold">
                         {token.symbol.slice(0, 2)}
                       </AvatarFallback>
                     </Avatar>
-                    <div className="flex-1 min-w-0 w-full space-y-1">
+
+                    <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-base font-semibold truncate text-foreground">{token.name}</p>
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">
+                        <Badge variant="outline" className="font-mono text-[10px] px-2 py-0 h-5">
                           {token.symbol}
                         </Badge>
+                        <Badge variant="secondary" className="text-[10px] px-2 py-0 h-5">
+                          {token.category}
+                        </Badge>
                       </div>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Building2 className="w-3 h-3" />
+                      <h3 className="text-base font-semibold text-foreground leading-snug">
+                        {token.name}
+                      </h3>
+                      <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                        <Building2 className="w-3.5 h-3.5 shrink-0" />
                         <span>{token.issuer}</span>
                         {token.location && <span>&bull; {token.location}</span>}
                       </p>
                     </div>
-                    <div className="text-left sm:text-right w-full sm:w-auto mt-2 sm:mt-0 flex sm:flex-col justify-between items-end">
-                      <p className="font-mono tabular-nums text-base font-bold text-foreground">
+                  </div>
+
+                  <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                        Unit Price
+                      </p>
+                      <p className="font-mono tabular-nums text-base font-semibold text-foreground">
                         {livePrice !== undefined
-                          ? `${currPrefix}${livePrice.toFixed(2)} ${token.payoutSymbol}`
+                          ? `${currPrefix}${livePrice.toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })} ${token.payoutSymbol}`
                           : "Loading..."}
                       </p>
-                      <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                        {token.category}
-                      </p>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
+
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
+                      <span>Explore</span>
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 2: Private Venture Syndicates */}
+        <section aria-label="Private Venture Syndicates" className="space-y-4 pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
+              Private Venture Syndicates
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-muted-foreground">
+              {LEGACY_PRIVATE_ITEMS.length} syndicate
+            </span>
           </div>
 
-          {/* Section 2: Private Ventures / Off-Chain Projects */}
-          <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">
-                Private Venture Syndicates
-              </h2>
-            </div>
-
-            <ul className="space-y-3">
-              {LEGACY_PRIVATE_ITEMS.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-xl bg-secondary/30 border border-border/40 p-4 cursor-pointer hover:bg-secondary/50 transition-colors"
-                  onClick={() => navigate(`/invest/private-market/${item.id}`)}
-                >
-                  <div className="flex-shrink-0 w-12 h-12 rounded-xl overflow-hidden bg-muted flex items-center justify-center text-muted-foreground text-lg font-semibold">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {LEGACY_PRIVATE_ITEMS.map((item) => (
+              <Link
+                key={item.id}
+                to={`/invest/private-market/${item.id}`}
+                className="group flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 hover:border-foreground/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="shrink-0 w-12 h-12 rounded-xl border border-border bg-muted/50 flex items-center justify-center text-foreground font-serif text-lg">
                     {item.provider.slice(0, 1)}
                   </div>
-                  <div className="flex-1 min-w-0 w-full space-y-1">
-                    <p className="text-base font-semibold truncate">{item.name}</p>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge variant="secondary" className="text-[10px] px-2 py-0 h-5">
+                        {item.type}
+                      </Badge>
+                    </div>
+                    <h3 className="text-base font-semibold text-foreground leading-snug">
+                      {item.name}
+                    </h3>
                     <p className="text-xs text-muted-foreground">
                       {item.provider} &bull; {item.location}
                     </p>
                   </div>
-                  <div className="text-left sm:text-right w-full sm:w-auto mt-2 sm:mt-0">
-                    <p className="font-mono tabular-nums text-sm font-semibold text-emerald-700 dark:text-emerald-400">{item.roi} ROI</p>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                      {item.type}
+                </div>
+
+                <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Target Return
+                    </p>
+                    <p className="font-mono tabular-nums text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                      {item.roi} ROI
                     </p>
                   </div>
-                </li>
-              ))}
-            </ul>
+
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
+                    <span>Explore</span>
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+              </Link>
+            ))}
           </div>
-        </div>
+        </section>
       </div>
     </AppShell>
   );

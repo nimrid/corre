@@ -27,7 +27,7 @@ const InvestPrivateMarketDetails: React.FC = () => {
 
   if (rwaConfig) {
     return (
-      <AppShell subtitle={rwaConfig.name} maxWidth="narrow">
+      <AppShell subtitle={rwaConfig.name} maxWidth="default">
         <RwaTokenDetailsView
           rwaConfig={rwaConfig}
           initialAmount={initialAmount}
@@ -37,7 +37,7 @@ const InvestPrivateMarketDetails: React.FC = () => {
   }
 
   return (
-    <AppShell subtitle="Private markets" maxWidth="narrow">
+    <AppShell subtitle="Private markets" maxWidth="default">
       <LegacyVentureDetailsView
         ventureId={id}
         initialAmount={initialAmount}

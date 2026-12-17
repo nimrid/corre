@@ -24,22 +24,22 @@ interface RwaContentRendererProps {
 const renderIcon = (name: RwaFeatureCard["iconName"]) => {
   switch (name) {
     case "Shield":
-      return <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />;
+      return <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />;
     case "Lock":
-      return <Lock className="w-4 h-4 text-primary" />;
+      return <Lock className="w-4 h-4 text-primary shrink-0" />;
     case "TrendingUp":
-      return <TrendingUp className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />;
+      return <TrendingUp className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />;
     case "Coins":
-      return <Coins className="w-4 h-4 text-blue-700 dark:text-blue-400" />;
+      return <Coins className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />;
     case "Globe":
-      return <Globe className="w-4 h-4 text-amber-700 dark:text-amber-400" />;
+      return <Globe className="w-4 h-4 text-amber-800 dark:text-amber-300 shrink-0" />;
     case "Flame":
-      return <Flame className="w-4 h-4 text-orange-700 dark:text-orange-400" />;
+      return <Flame className="w-4 h-4 text-orange-700 dark:text-orange-400 shrink-0" />;
     case "Sparkles":
-      return <Sparkles className="w-4 h-4 text-primary" />;
+      return <Sparkles className="w-4 h-4 text-primary shrink-0" />;
     case "Layers":
     default:
-      return <Layers className="w-4 h-4 text-primary" />;
+      return <Layers className="w-4 h-4 text-primary shrink-0" />;
   }
 };
 
@@ -50,43 +50,45 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
   return (
     <>
       {/* Overview Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-emerald-500/15 via-primary/5 to-secondary/30 border border-emerald-500/20 p-5 sm:p-6 space-y-3">
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-3">
         <div className="flex items-center gap-2 flex-wrap">
           <Badge
             variant="secondary"
-            className="gap-1 bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs"
+            className="gap-1 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{content.headlineBadge}</span>
           </Badge>
           {content.yieldBadge && (
-            <Badge variant="outline" className="text-xs">
+            <Badge variant="outline" className="font-mono tabular-nums text-xs">
               {content.yieldBadge}
             </Badge>
           )}
           {content.tenorBadge && (
-            <Badge variant="outline" className="text-xs">
+            <Badge variant="outline" className="font-mono tabular-nums text-xs">
               {content.tenorBadge}
             </Badge>
           )}
         </div>
-        <h2 className="text-lg sm:text-xl font-bold text-foreground">
+        <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
           {content.title}
         </h2>
-        {content.summary.map((paragraph, idx) => (
-          <p key={idx} className="text-sm text-muted-foreground leading-relaxed">
-            {paragraph}
-          </p>
-        ))}
-      </div>
+        <div className="space-y-2.5">
+          {content.summary.map((paragraph, idx) => (
+            <p key={idx} className="text-sm text-muted-foreground leading-relaxed">
+              {paragraph}
+            </p>
+          ))}
+        </div>
+      </section>
 
       {/* Section: What is this Asset? */}
-      <div className="rounded-2xl bg-secondary/20 border border-border/60 p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Layers className="w-5 h-5 text-primary" />
-          <h3 className="text-base font-semibold text-foreground">
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <Layers className="w-5 h-5 text-primary shrink-0" />
+          <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
             {content.whatIsTitle}
-          </h3>
+          </h2>
         </div>
 
         <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
@@ -99,7 +101,7 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
               {content.whatIsCards.map((card, idx) => (
                 <div
                   key={idx}
-                  className="rounded-xl bg-secondary/40 border border-border/50 p-4 space-y-2"
+                  className="rounded-xl bg-muted/35 border border-border/60 p-4 space-y-2"
                 >
                   <div className="flex items-center gap-2 text-foreground font-semibold text-xs uppercase tracking-wide">
                     {renderIcon(card.iconName)}
@@ -114,25 +116,25 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
           )}
 
           {content.summaryNote && (
-            <div className="rounded-xl bg-primary/10 border border-primary/20 p-3.5 flex items-start gap-2.5 text-xs text-foreground/90">
-              <Info className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
-              <p>
+            <div className="rounded-xl bg-primary/5 border border-primary/20 p-4 flex items-start gap-2.5 text-xs text-foreground">
+              <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
                 <span className="font-semibold text-foreground">Summary: </span>
                 {content.summaryNote}
               </p>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {/* Section: Key Terms of the Offer */}
-      <div className="rounded-2xl bg-secondary/20 border border-border/60 p-5 sm:p-6 space-y-4">
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary" />
-            <h3 className="text-base font-semibold text-foreground">
+          <div className="flex items-center gap-2.5">
+            <FileText className="w-5 h-5 text-primary shrink-0" />
+            <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
               Key Terms of the Offer
-            </h3>
+            </h2>
           </div>
           {content.termSheetBadge && (
             <Badge variant="outline" className="text-xs">
@@ -145,13 +147,13 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
           {content.terms.map((term, idx) => (
             <div
               key={idx}
-              className="rounded-xl bg-secondary/30 border border-border/50 p-3 space-y-1"
+              className="rounded-xl bg-muted/35 border border-border/60 p-3.5 space-y-1"
             >
-              <span className="text-muted-foreground">{term.label}</span>
+              <span className="text-muted-foreground block">{term.label}</span>
               <p
                 className={`font-semibold ${
                   term.isHighlight
-                    ? "text-emerald-700 dark:text-emerald-400"
+                    ? "font-mono tabular-nums text-emerald-700 dark:text-emerald-400"
                     : "text-foreground"
                 }`}
               >
@@ -161,20 +163,22 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
           ))}
 
           {/* Dynamic Trading Fee */}
-          <div className="rounded-xl bg-secondary/30 border border-border/50 p-3 space-y-1">
-            <span className="text-muted-foreground">Trading Fee</span>
-            <p className="font-semibold text-foreground">{feePct}% Protocol Fee</p>
+          <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 space-y-1">
+            <span className="text-muted-foreground block">Trading Fee</span>
+            <p className="font-mono tabular-nums font-semibold text-foreground">
+              {feePct}% Protocol Fee
+            </p>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Section: About Issuer */}
-      <div className="rounded-2xl bg-secondary/20 border border-border/60 p-5 sm:p-6 space-y-3">
-        <div className="flex items-center gap-2">
-          <Building2 className="w-5 h-5 text-primary" />
-          <h3 className="text-base font-semibold text-foreground">
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <Building2 className="w-5 h-5 text-primary shrink-0" />
+          <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
             {content.aboutIssuerTitle}
-          </h3>
+          </h2>
         </div>
 
         <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
@@ -182,28 +186,28 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
             <p key={idx}>{p}</p>
           ))}
         </div>
-      </div>
+      </section>
 
       {/* Section: Why Consider This Offer */}
-      <div className="rounded-2xl bg-secondary/20 border border-border/60 p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 text-primary" />
-          <h3 className="text-base font-semibold text-foreground">
+      <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <CheckCircle2 className="w-5 h-5 text-primary shrink-0" />
+          <h2 className="font-serif text-2xl font-normal tracking-tight text-foreground">
             {content.whyConsiderTitle}
-          </h3>
+          </h2>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {content.whyConsiderCards.map((card, idx) => (
             <div
               key={idx}
-              className="rounded-xl bg-secondary/40 border border-border/50 p-4 space-y-1.5"
+              className="rounded-xl bg-muted/35 border border-border/60 p-4 space-y-1.5"
             >
               <div className="flex items-center gap-2">
                 {renderIcon(card.iconName)}
-                <h4 className="font-semibold text-xs text-foreground uppercase tracking-wide">
+                <h3 className="font-semibold text-xs text-foreground uppercase tracking-wide">
                   {card.title}
-                </h4>
+                </h3>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
                 {card.description}
@@ -211,7 +215,7 @@ export const RwaContentRenderer: React.FC<RwaContentRendererProps> = ({
             </div>
           ))}
         </div>
-      </div>
+      </section>
     </>
   );
 };

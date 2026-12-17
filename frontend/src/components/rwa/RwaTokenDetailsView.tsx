@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Shield } from "lucide-react";
+import { ChevronDown, Shield } from "lucide-react";
 import { usePrivy } from "@privy-io/react-auth";
 import {
   useWallets as useSolanaWallets,
@@ -19,7 +19,7 @@ import {
   type RwaMarketOverview,
 } from "@/services/getEquityService";
 import RwaTradeDialog, { type SolanaWalletLike } from "@/components/RwaTradeDialog";
-import { RwaHeaderMetrics } from "./RwaHeaderMetrics";
+import { RwaHeaderMetrics, RwaPositionCard } from "./RwaHeaderMetrics";
 import { RwaContentRenderer } from "./RwaContentRenderer";
 
 interface ParsedTokenAccount {
@@ -225,10 +225,16 @@ export const RwaTokenDetailsView: React.FC<RwaTokenDetailsViewProps> = ({
     };
   }, [rwaConfig]);
 
+  const handleOpenTrade = (dir: "buy" | "sell") => {
+    setTradeDirection(dir);
+    setTradeModalOpen(true);
+  };
+
   return (
     <>
-      <div className="space-y-8">
-        <div className="glass-card p-6 sm:p-8 rounded-2xl space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column (8 cols) */}
+        <div className="lg:col-span-8 space-y-6">
           {/* Header & Metrics */}
           <RwaHeaderMetrics
             rwaConfig={rwaConfig}
@@ -236,57 +242,79 @@ export const RwaTokenDetailsView: React.FC<RwaTokenDetailsViewProps> = ({
             feePct={feePct}
             vaultBal={vaultBal}
             isActive={isActive}
-            userRwaShares={userRwaShares}
-            userUsdcBalance={userUsdcBalance}
-            userCngnBalance={userCngnBalance}
-            userSolBalance={userSolBalance}
             loading={rwaLoading}
             onRefresh={loadRwaData}
-            onOpenTrade={(dir) => {
-              setTradeDirection(dir);
-              setTradeModalOpen(true);
-            }}
           />
+
+          {/* In-flow Position & Trade Card on < lg (avoids stacked mobile bottom bars) */}
+          <div className="lg:hidden">
+            <RwaPositionCard
+              rwaConfig={rwaConfig}
+              unitPrice={unitPrice}
+              userRwaShares={userRwaShares}
+              userUsdcBalance={userUsdcBalance}
+              userCngnBalance={userCngnBalance}
+              userSolBalance={userSolBalance}
+              onOpenTrade={handleOpenTrade}
+            />
+          </div>
 
           {/* Structured Detail Content (Banners, What Is, Terms, Issuer, Why Consider) */}
           <RwaContentRenderer content={content} feePct={feePct} />
 
-          {/* Technical Specifications */}
-          <div className="rounded-xl bg-secondary/30 border border-border/40 p-4 space-y-2 text-xs">
-            <h4 className="font-semibold text-foreground flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-primary" />
-              <span>On-Chain Verification Details</span>
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-muted-foreground">
+          {/* Collapsed-by-default On-Chain Verification Details */}
+          <details className="group rounded-2xl border border-border bg-card p-5 text-xs">
+            <summary className="flex items-center justify-between gap-2 cursor-pointer list-none font-medium text-foreground select-none [&::-webkit-details-marker]:hidden">
+              <span className="inline-flex items-center gap-2">
+                <Shield className="w-4 h-4 text-primary shrink-0" />
+                <span>On-Chain Verification Details</span>
+              </span>
+              <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform group-open:rotate-180 shrink-0" />
+            </summary>
+
+            <div className="mt-4 pt-4 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-3 text-muted-foreground">
               <div>
-                <span className="block text-[11px]">RWA Mint:</span>
-                <span className="font-mono text-foreground break-all">
+                <span className="block text-[11px]">RWA Mint</span>
+                <span className="font-mono tabular-nums text-foreground break-all">
                   {rwaConfig.mint}
                 </span>
               </div>
               <div>
                 <span className="block text-[11px]">
-                  Payout Mint ({rwaConfig.payoutSymbol}):
+                  Payout Mint ({rwaConfig.payoutSymbol})
                 </span>
-                <span className="font-mono text-foreground break-all">
+                <span className="font-mono tabular-nums text-foreground break-all">
                   {rwaConfig.payoutMint}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px]">Protocol Architecture:</span>
+                <span className="block text-[11px]">Protocol Architecture</span>
                 <span className="text-foreground">
                   GetEquity Fixed-Price Vault (Token-2022)
                 </span>
               </div>
               <div>
-                <span className="block text-[11px]">Network Cluster:</span>
-                <span className="text-foreground uppercase">
+                <span className="block text-[11px]">Network Cluster</span>
+                <span className="font-mono text-foreground uppercase">
                   {rwaConfig.cluster}
                 </span>
               </div>
             </div>
-          </div>
+          </details>
         </div>
+
+        {/* Right Sticky Rail (4 cols on lg+) */}
+        <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-20">
+          <RwaPositionCard
+            rwaConfig={rwaConfig}
+            unitPrice={unitPrice}
+            userRwaShares={userRwaShares}
+            userUsdcBalance={userUsdcBalance}
+            userCngnBalance={userCngnBalance}
+            userSolBalance={userSolBalance}
+            onOpenTrade={handleOpenTrade}
+          />
+        </aside>
       </div>
 
       {/* Trade Dialog Modal */}
