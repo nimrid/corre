@@ -74,18 +74,58 @@ export function getSolanaConnection(
   return mainnetConnection;
 }
 
-// ── Client-side USDC balance cache & in-flight deduplication ─────────────────
+// ── Client-side balance cache & in-flight deduplication ──────────────────────
 
 const BALANCE_TTL_MS = 15_000;
+const LAMPORTS_PER_SOL = 1_000_000_000;
 const usdcBalanceCache = new Map<string, { value: number; expiresAt: number }>();
 const usdcInFlight = new Map<string, Promise<number>>();
+const solBalanceCache = new Map<string, { value: number; expiresAt: number }>();
+const solInFlight = new Map<string, Promise<number>>();
 
 export function invalidateSolanaBalanceCache(ownerAddress?: string): void {
   if (ownerAddress) {
     usdcBalanceCache.delete(ownerAddress);
+    solBalanceCache.delete(ownerAddress);
   } else {
     usdcBalanceCache.clear();
+    solBalanceCache.clear();
   }
+}
+
+async function fetchWithBalanceCache(
+  ownerAddress: string,
+  cache: Map<string, { value: number; expiresAt: number }>,
+  inFlight: Map<string, Promise<number>>,
+  forceRefresh: boolean,
+  fetcher: () => Promise<number>
+): Promise<number> {
+  if (!forceRefresh) {
+    const cached = cache.get(ownerAddress);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
+    const pending = inFlight.get(ownerAddress);
+    if (pending) {
+      return pending;
+    }
+  }
+
+  const request = fetcher()
+    .then((balance) => {
+      cache.set(ownerAddress, {
+        value: balance,
+        expiresAt: Date.now() + BALANCE_TTL_MS,
+      });
+      return balance;
+    })
+    .finally(() => {
+      inFlight.delete(ownerAddress);
+    });
+
+  inFlight.set(ownerAddress, request);
+  return request;
 }
 
 /**
@@ -97,40 +137,45 @@ export async function fetchSolanaUsdcBalance(
   ownerAddress: string,
   forceRefresh = false
 ): Promise<number> {
-  if (!forceRefresh) {
-    const cached = usdcBalanceCache.get(ownerAddress);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.value;
+  return fetchWithBalanceCache(
+    ownerAddress,
+    usdcBalanceCache,
+    usdcInFlight,
+    forceRefresh,
+    async () => {
+      const connection = getSolanaConnection("mainnet-beta");
+      const owner = new PublicKey(ownerAddress);
+      const usdcMint = new PublicKey(SOLANA_USDC_MINT);
+      const resp = await connection.getParsedTokenAccountsByOwner(owner, {
+        mint: usdcMint,
+      });
+      return resp.value.reduce((sum, acc: any) => {
+        const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
+        return sum + Number(amt || 0);
+      }, 0);
     }
+  );
+}
 
-    const pending = usdcInFlight.get(ownerAddress);
-    if (pending) {
-      return pending;
+/**
+ * Fetches a Solana wallet's native SOL balance with 15s TTL caching and
+ * in-flight request deduplication.
+ */
+export async function fetchSolanaSolBalance(
+  ownerAddress: string,
+  forceRefresh = false
+): Promise<number> {
+  return fetchWithBalanceCache(
+    ownerAddress,
+    solBalanceCache,
+    solInFlight,
+    forceRefresh,
+    async () => {
+      const connection = getSolanaConnection("mainnet-beta");
+      const owner = new PublicKey(ownerAddress);
+      const lamports = await connection.getBalance(owner);
+      return lamports / LAMPORTS_PER_SOL;
     }
-  }
-
-  const request = (async () => {
-    const connection = getSolanaConnection("mainnet-beta");
-    const owner = new PublicKey(ownerAddress);
-    const usdcMint = new PublicKey(SOLANA_USDC_MINT);
-    const resp = await connection.getParsedTokenAccountsByOwner(owner, {
-      mint: usdcMint,
-    });
-    const uiBalance = resp.value.reduce((sum, acc: any) => {
-      const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
-      return sum + Number(amt || 0);
-    }, 0);
-
-    usdcBalanceCache.set(ownerAddress, {
-      value: uiBalance,
-      expiresAt: Date.now() + BALANCE_TTL_MS,
-    });
-    return uiBalance;
-  })().finally(() => {
-    usdcInFlight.delete(ownerAddress);
-  });
-
-  usdcInFlight.set(ownerAddress, request);
-  return request;
+  );
 }
 

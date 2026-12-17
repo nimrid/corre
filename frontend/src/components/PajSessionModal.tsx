@@ -159,14 +159,14 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
 
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="sm:max-w-md bg-card border-border">
                 <DialogHeader>
-                    <DialogTitle>
+                    <DialogTitle className="font-serif text-2xl font-normal tracking-tight">
                         {step === "initiate" && "Setup PAJ Ramp Session"}
                         {step === "verify" && "Enter Verification Code"}
                         {step === "success" && "Session Verified!"}
                     </DialogTitle>
-                    <DialogDescription>
+                    <DialogDescription className="text-sm text-muted-foreground">
                         {step === "initiate" && `We'll send a verification code to ${userEmail}`}
                         {step === "verify" && "Check your email for the verification code"}
                         {step === "success" && "You can now use PAJ Ramp features"}
@@ -176,18 +176,18 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                 <div className="space-y-4 py-4">
                     {step === "initiate" && (
                         <div className="space-y-4">
-                            <div className="flex items-center gap-3 p-4 bg-secondary/50 rounded-lg">
-                                <Mail className="w-5 h-5 text-primary" />
-                                <div className="flex-1">
-                                    <p className="text-sm font-medium">Email Address</p>
-                                    <p className="text-xs text-muted-foreground">{userEmail}</p>
+                            <div className="flex items-center gap-3 p-4 bg-secondary/50 border border-border rounded-xl">
+                                <Mail className="w-5 h-5 text-primary shrink-0" />
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-medium text-foreground">Email Address</p>
+                                    <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
                                 </div>
                             </div>
 
                             <Button 
                                 onClick={handleInitiate} 
                                 disabled={loading}
-                                className="w-full"
+                                className="w-full rounded-full"
                                 size="lg"
                             >
                                 {loading ? (
@@ -208,17 +208,19 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                     {step === "verify" && (
                         <div className="space-y-4">
                             <div className="space-y-2">
-                                <label htmlFor="otp" className="text-sm font-medium flex items-center gap-2">
-                                    <KeyRound className="w-4 h-4" />
+                                <label htmlFor="otp" className="text-sm font-medium text-foreground flex items-center gap-2">
+                                    <KeyRound className="w-4 h-4 text-muted-foreground" />
                                     Verification Code
                                 </label>
                                 <input
                                     id="otp"
                                     type="text"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
                                     value={otp}
                                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                                     placeholder="Enter 4-6 digit code"
-                                    className="w-full px-4 py-3 border border-border rounded-lg text-center text-lg tracking-widest font-mono text-black focus:outline-none focus:ring-2 focus:ring-primary"
+                                    className="w-full px-4 py-3 bg-background text-foreground border border-border rounded-xl text-center font-mono tabular-nums text-xl tracking-[0.25em] placeholder:font-sans placeholder:text-sm placeholder:tracking-normal placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                                     maxLength={6}
                                     autoFocus
                                     onKeyDown={(e) => {
@@ -232,7 +234,7 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                             <Button 
                                 onClick={handleVerify} 
                                 disabled={loading || otp.length < 4}
-                                className="w-full"
+                                className="w-full rounded-full"
                                 size="lg"
                             >
                                 {loading ? (
@@ -249,7 +251,7 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                                 onClick={handleResend}
                                 disabled={countdown > 0 || loading}
                                 variant="outline"
-                                className="w-full"
+                                className="w-full rounded-full"
                             >
                                 {countdown > 0 ? `Resend in ${countdown}s` : "Resend Code"}
                             </Button>
@@ -258,11 +260,11 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
 
                     {step === "success" && (
                         <div className="text-center py-6 space-y-4">
-                            <div className="w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mx-auto">
-                                <CheckCircle2 className="w-8 h-8 text-green-500" />
+                            <div className="w-16 h-16 bg-emerald-500/10 border border-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
+                                <CheckCircle2 className="w-8 h-8 text-emerald-700 dark:text-emerald-400" />
                             </div>
                             <div>
-                                <p className="text-lg font-semibold">Verification Successful!</p>
+                                <p className="font-serif text-xl font-normal text-foreground">Verification Successful!</p>
                                 <p className="text-sm text-muted-foreground mt-1">
                                     Your session is now active
                                 </p>
@@ -271,8 +273,8 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                     )}
 
                     {error && (
-                        <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-                            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+                        <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-xl">
+                            <p className="text-sm text-destructive dark:text-red-400">{error}</p>
                         </div>
                     )}
                 </div>
