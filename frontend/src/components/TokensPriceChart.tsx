@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useTheme } from "next-themes";
 import {
   AreaChart,
   Area,
@@ -12,6 +13,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import type { PriceChartCandle } from "@/services/tokensService";
+import { getChartThemePalette } from "@/utils/investingHelpers";
 
 interface TokensPriceChartProps {
   candles: PriceChartCandle[];
@@ -53,27 +55,33 @@ function formatVol(v: number) {
   return `$${v.toFixed(2)}`;
 }
 
-const CustomTooltip = ({ active, payload, label }: any) => {
+interface CustomTooltipProps {
+  active?: boolean;
+  payload?: Array<{ payload?: PriceChartCandle }>;
+  label?: string;
+}
+
+const CustomTooltip = ({ active, payload, label }: CustomTooltipProps) => {
   if (!active || !payload || payload.length === 0) return null;
   const d = payload[0]?.payload as PriceChartCandle;
   if (!d) return null;
   const isUp = d.close >= d.open;
   return (
-    <div className="rounded-xl border border-border/60 bg-background/90 backdrop-blur-md p-3 text-xs space-y-1 shadow-xl min-w-[160px]">
+    <div className="rounded-xl border border-border bg-card/95 backdrop-blur-md p-3 text-xs space-y-1 shadow-sm min-w-[160px]">
       <p className="text-muted-foreground font-medium">{label}</p>
       <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
         <span className="text-muted-foreground">Open</span>
-        <span className="font-semibold text-right">{formatPrice(d.open)}</span>
+        <span className="font-mono tabular-nums font-semibold text-right text-foreground">{formatPrice(d.open)}</span>
         <span className="text-muted-foreground">High</span>
-        <span className="font-semibold text-right text-emerald-400">{formatPrice(d.high)}</span>
+        <span className="font-mono tabular-nums font-semibold text-right text-emerald-700 dark:text-emerald-400">{formatPrice(d.high)}</span>
         <span className="text-muted-foreground">Low</span>
-        <span className="font-semibold text-right text-red-400">{formatPrice(d.low)}</span>
+        <span className="font-mono tabular-nums font-semibold text-right text-destructive">{formatPrice(d.low)}</span>
         <span className="text-muted-foreground">Close</span>
-        <span className={`font-bold text-right ${isUp ? "text-emerald-400" : "text-red-400"}`}>
+        <span className={`font-mono tabular-nums font-bold text-right ${isUp ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>
           {formatPrice(d.close)}
         </span>
         <span className="text-muted-foreground">Volume</span>
-        <span className="font-semibold text-right">{formatVol(d.volume)}</span>
+        <span className="font-mono tabular-nums font-semibold text-right text-foreground">{formatVol(d.volume)}</span>
       </div>
     </div>
   );
@@ -82,6 +90,8 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 export default function TokensPriceChart({ candles, interval, symbol, lastUpdated, refreshing }: TokensPriceChartProps) {
   const [range, setRange] = useState<RangeKey>("7D");
   const [relativeTime, setRelativeTime] = useState<string>("");
+  const { resolvedTheme } = useTheme();
+  const palette = getChartThemePalette(resolvedTheme);
 
   // Update "updated X ago" label every second
   useEffect(() => {
@@ -123,7 +133,7 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
   const lastPrice = prices[prices.length - 1];
   const isUp = lastPrice >= firstPrice;
   const pctChange = firstPrice > 0 ? ((lastPrice - firstPrice) / firstPrice) * 100 : 0;
-  const color = isUp ? "#10b981" : "#ef4444";
+  const color = isUp ? palette.positiveStroke : palette.negativeStroke;
   const minPrice = Math.min(...prices);
   const maxPrice = Math.max(...prices);
   const pricePad = (maxPrice - minPrice) * 0.1 || 0.01;
@@ -142,29 +152,29 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
             </p>
             {/* Live indicator */}
             {refreshing ? (
-              <span className="inline-flex items-center gap-1 text-[10px] text-amber-400 font-semibold">
+              <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
                 <svg className="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M21 12a9 9 0 1 1-6.219-8.56" strokeLinecap="round"/>
                 </svg>
                 Refreshing
               </span>
             ) : lastUpdated ? (
-              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-semibold">
+              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold">
                 <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-600 dark:bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-700 dark:bg-emerald-500" />
                 </span>
                 LIVE
               </span>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2 mt-0.5">
-            <span className="text-lg font-bold">{formatPrice(lastPrice)}</span>
-            <span className={`text-xs font-semibold px-1.5 py-0.5 rounded-md ${isUp ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
+            <span className="text-lg font-bold font-mono tabular-nums text-foreground">{formatPrice(lastPrice)}</span>
+            <span className={`text-xs font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-md ${isUp ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-destructive/15 text-destructive"}`}>
               {isUp ? "▲" : "▼"} {Math.abs(pctChange).toFixed(2)}%
             </span>
             {relativeTime && (
-              <span className="text-[10px] text-muted-foreground/60 whitespace-nowrap">· Updated {relativeTime}</span>
+              <span className="text-[10px] text-muted-foreground whitespace-nowrap">· Updated {relativeTime}</span>
             )}
           </div>
         </div>
@@ -197,10 +207,10 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
                 <stop offset="95%" stopColor={color} stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke={palette.gridLineColor} vertical={false} />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
+              tick={{ fontSize: 11, fill: palette.fontColor }}
               tickLine={false}
               axisLine={false}
               interval="preserveStartEnd"
@@ -208,14 +218,14 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
             />
             <YAxis
               domain={[minPrice - pricePad, maxPrice + pricePad]}
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
+              tick={{ fontSize: 11, fill: palette.fontColor }}
               tickLine={false}
               axisLine={false}
               width={60}
               tickFormatter={(v) => formatPrice(v)}
             />
             <Tooltip content={<CustomTooltip />} />
-            <ReferenceLine y={firstPrice} stroke="rgba(255,255,255,0.1)" strokeDasharray="4 4" />
+            <ReferenceLine y={firstPrice} stroke={palette.gridLineColor} strokeDasharray="4 4" />
             <Area
               type="monotone"
               dataKey="close"
@@ -223,7 +233,7 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
               strokeWidth={2}
               fill={`url(#${gradId})`}
               dot={false}
-              activeDot={{ r: 4, fill: color, stroke: "var(--background)", strokeWidth: 2 }}
+              activeDot={{ r: 4, fill: color, stroke: palette.backgroundColor, strokeWidth: 2 }}
             />
           </AreaChart>
         </ResponsiveContainer>
@@ -240,9 +250,9 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
                 if (!active || !payload?.length) return null;
                 const d = payload[0]?.payload as PriceChartCandle;
                 return (
-                  <div className="rounded-lg border border-border/60 bg-background/90 p-2 text-xs shadow-lg">
+                  <div className="rounded-lg border border-border bg-card/95 p-2 text-xs shadow-sm">
                     <span className="text-muted-foreground">Vol </span>
-                    <span className="font-semibold">{formatVol(d.volume)}</span>
+                    <span className="font-mono tabular-nums font-semibold text-foreground">{formatVol(d.volume)}</span>
                   </div>
                 );
               }}

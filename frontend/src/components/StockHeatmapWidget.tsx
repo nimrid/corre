@@ -1,46 +1,48 @@
 import { memo, useEffect, useRef } from "react";
+import { useTheme } from "next-themes";
+import { getChartThemePalette } from "@/utils/investingHelpers";
 
 const StockHeatmapWidget = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const { resolvedTheme } = useTheme();
+  const palette = getChartThemePalette(resolvedTheme);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
 
     // Reset previous instance to avoid duplicate embeds on remount
-    containerRef.current.innerHTML = "";
+    container.innerHTML = "";
 
     const script = document.createElement("script");
     script.src =
       "https://s3.tradingview.com/external-embedding/embed-widget-stock-heatmap.js";
     script.type = "text/javascript";
     script.async = true;
-    script.innerHTML = `
-      {
-        "dataSource": "SPX500",
-        "blockSize": "market_cap_basic",
-        "blockColor": "change",
-        "grouping": "sector",
-        "locale": "en",
-        "symbolUrl": "",
-        "colorTheme": "light",
-        "exchanges": [],
-        "hasTopBar": false,
-        "isDataSetEnabled": false,
-        "isZoomEnabled": true,
-        "hasSymbolTooltip": true,
-        "isMonoSize": false,
-        "width": "100%",
-        "height": "100%"
-      }`;
+    script.innerHTML = JSON.stringify({
+      dataSource: "SPX500",
+      blockSize: "market_cap_basic",
+      blockColor: "change",
+      grouping: "sector",
+      locale: "en",
+      symbolUrl: "",
+      colorTheme: palette.colorTheme,
+      exchanges: [],
+      hasTopBar: false,
+      isDataSetEnabled: false,
+      isZoomEnabled: true,
+      hasSymbolTooltip: true,
+      isMonoSize: false,
+      width: "100%",
+      height: "100%",
+    });
 
-    containerRef.current.appendChild(script);
+    container.appendChild(script);
 
     return () => {
-      if (containerRef.current) {
-        containerRef.current.innerHTML = "";
-      }
+      container.innerHTML = "";
     };
-  }, []);
+  }, [palette.colorTheme]);
 
   return (
     <div

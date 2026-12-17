@@ -1,4 +1,6 @@
 import { memo, useEffect, useRef } from "react";
+import { useTheme } from "next-themes";
+import { getChartThemePalette } from "@/utils/investingHelpers";
 
 interface TradingViewWidgetProps {
   /**
@@ -9,72 +11,81 @@ interface TradingViewWidgetProps {
 
 const TradingViewWidget = ({ symbol }: TradingViewWidgetProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const { resolvedTheme } = useTheme();
+  const { colorTheme } = getChartThemePalette(resolvedTheme);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    const palette = getChartThemePalette(colorTheme);
 
     // Clear any previous widget instance before injecting a new one
-    containerRef.current.innerHTML = "";
+    container.innerHTML = "";
 
     const script = document.createElement("script");
     script.src =
       "https://s3.tradingview.com/external-embedding/embed-widget-symbol-overview.js";
     script.type = "text/javascript";
     script.async = true;
-    script.innerHTML = `
-      {
-        "lineWidth": 2,
-        "lineType": 0,
-        "chartType": "area",
-        "fontColor": "rgb(106, 109, 120)",
-        "gridLineColor": "rgba(46, 46, 46, 0.06)",
-        "volumeUpColor": "rgba(34, 171, 148, 0.5)",
-        "volumeDownColor": "rgba(247, 82, 95, 0.5)",
-        "backgroundColor": "#ffffff",
-        "widgetFontColor": "#0F0F0F",
-        "upColor": "#22ab94",
-        "downColor": "#f7525f",
-        "borderUpColor": "#22ab94",
-        "borderDownColor": "#f7525f",
-        "wickUpColor": "#22ab94",
-        "wickDownColor": "#f7525f",
-        "colorTheme": "light",
-        "isTransparent": false,
-        "locale": "en",
-        "chartOnly": false,
-        "scalePosition": "right",
-        "scaleMode": "Normal",
-        "fontFamily": "-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif",
-        "valuesTracking": "1",
-        "changeMode": "price-and-percent",
-        "symbols": [["${symbol}"]],
-        "dateRanges": [
-          "1d|1",
-          "1m|30",
-          "3m|60",
-          "12m|1D",
-          "60m|1W",
-          "all|1M"
-        ],
-        "fontSize": "10",
-        "headerFontSize": "medium",
-        "autosize": true,
-        "width": "100%",
-        "height": "100%",
-        "noTimeScale": false,
-        "hideDateRanges": false,
-        "hideMarketStatus": false,
-        "hideSymbolLogo": false
-      }`;
+    script.innerHTML = JSON.stringify({
+      lineWidth: 2,
+      lineType: 0,
+      chartType: "area",
+      fontColor: palette.fontColor,
+      gridLineColor: palette.gridLineColor,
+      volumeUpColor:
+        palette.colorTheme === "dark"
+          ? "rgba(74, 222, 128, 0.35)"
+          : "rgba(21, 115, 71, 0.35)",
+      volumeDownColor:
+        palette.colorTheme === "dark"
+          ? "rgba(248, 113, 113, 0.35)"
+          : "rgba(200, 30, 50, 0.35)",
+      backgroundColor: palette.backgroundColor,
+      widgetFontColor: palette.widgetFontColor,
+      upColor: palette.positiveStroke,
+      downColor: palette.negativeStroke,
+      borderUpColor: palette.positiveStroke,
+      borderDownColor: palette.negativeStroke,
+      wickUpColor: palette.positiveStroke,
+      wickDownColor: palette.negativeStroke,
+      colorTheme: palette.colorTheme,
+      isTransparent: false,
+      locale: "en",
+      chartOnly: false,
+      scalePosition: "right",
+      scaleMode: "Normal",
+      fontFamily:
+        "-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif",
+      valuesTracking: "1",
+      changeMode: "price-and-percent",
+      symbols: [[symbol]],
+      dateRanges: [
+        "1d|1",
+        "1m|30",
+        "3m|60",
+        "12m|1D",
+        "60m|1W",
+        "all|1M",
+      ],
+      fontSize: "10",
+      headerFontSize: "medium",
+      autosize: true,
+      width: "100%",
+      height: "100%",
+      noTimeScale: false,
+      hideDateRanges: false,
+      hideMarketStatus: false,
+      hideSymbolLogo: false,
+    });
 
-    containerRef.current.appendChild(script);
+    container.appendChild(script);
 
     return () => {
-      if (containerRef.current) {
-        containerRef.current.innerHTML = "";
-      }
+      container.innerHTML = "";
     };
-  }, [symbol]);
+  }, [symbol, colorTheme]);
 
   return (
     <div className="tradingview-widget-container" ref={containerRef}>
