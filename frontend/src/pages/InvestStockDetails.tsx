@@ -3,7 +3,7 @@ import SunriseOrdersDialog from "@/components/SunriseOrdersDialog";
 import TradingViewWidget from "@/components/TradingViewWidget";
 import TokensPriceChart from "@/components/TokensPriceChart";
 import { ArrowLeft, ClipboardList } from "lucide-react";
-import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { Link, useParams, useLocation } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -184,7 +184,6 @@ function StockPositionCard({
 const InvestStockDetails = () => {
   const { t } = useTranslation();
   const { mint } = useParams<{ mint: string }>();
-  const navigate = useNavigate();
   const { user } = usePrivy();
   const { wallets } = useSolanaWallets();
   const { signTransaction } = useSignTransaction();
@@ -343,14 +342,13 @@ const InvestStockDetails = () => {
       <div className="space-y-6">
         {/* Top Navigation Row */}
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => navigate("/invest/us-stocks")}
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          <Link
+            to="/invest/us-stocks"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{t("invest_stock_details.back_to_us_stocks")}</span>
-          </button>
+          </Link>
 
           {isSunriseToken && (
             <Button

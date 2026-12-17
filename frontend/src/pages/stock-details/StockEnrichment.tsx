@@ -94,22 +94,28 @@ export default function StockEnrichment({
                 </div>
               )}
 
-              {tokensAsset.allTimeHigh != null && (
-                <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
-                  <span className="text-xs text-muted-foreground">All-Time High</span>
-                  <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
-                    {formatUsd(
-                      tokensPriceChart &&
-                        tokensPriceChart.candles.length > 0 &&
-                        tokensAsset.price
-                        ? tokensAsset.allTimeHigh *
-                            (tokensAsset.price /
-                              tokensPriceChart.candles[tokensPriceChart.candles.length - 1].close)
-                        : tokensAsset.allTimeHigh,
-                    )}
-                  </span>
-                </div>
-              )}
+              {tokensAsset.allTimeHigh != null &&
+                (() => {
+                  const lastClose =
+                    tokensPriceChart && tokensPriceChart.candles.length > 0
+                      ? tokensPriceChart.candles[tokensPriceChart.candles.length - 1].close
+                      : null;
+                  const scaledAth =
+                    typeof lastClose === "number" &&
+                    Number.isFinite(lastClose) &&
+                    lastClose > 0 &&
+                    tokensAsset.price
+                      ? tokensAsset.allTimeHigh * (tokensAsset.price / lastClose)
+                      : tokensAsset.allTimeHigh;
+                  return (
+                    <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">
+                      <span className="text-xs text-muted-foreground">All-Time High</span>
+                      <span className="mt-1.5 font-mono tabular-nums font-semibold text-foreground">
+                        {formatUsd(scaledAth)}
+                      </span>
+                    </div>
+                  );
+                })()}
 
               {(token.circSupply != null || tokensAsset.circulatingSupply != null) && (
                 <div className="rounded-xl bg-muted/35 border border-border/60 p-3.5 flex flex-col">

@@ -181,8 +181,8 @@ const InvestUSStocks = () => {
               onClick={() => setHeatmapOpen(true)}
             >
               <Grid3X3 className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Market heatmap</span>
-              <span className="xs:hidden">Heatmap</span>
+              <span className="hidden sm:inline">Market heatmap</span>
+              <span className="sm:hidden">Heatmap</span>
             </Button>
           </div>
         </div>
@@ -297,7 +297,7 @@ const InvestUSStocks = () => {
                   <p className="text-sm font-medium text-foreground">
                     Could not load US stocks
                   </p>
-                  <p className="text-xs text-destructive break-words">{error}</p>
+                  <p className="text-xs text-destructive dark:text-red-400 break-words">{error}</p>
                 </div>
                 <Button
                   type="button"

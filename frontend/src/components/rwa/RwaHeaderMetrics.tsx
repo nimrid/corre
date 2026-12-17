@@ -1,6 +1,6 @@
 import React from "react";
 import { ArrowLeft, RefreshCw, Building2, Info, Wallet } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
@@ -25,21 +25,19 @@ export const RwaHeaderMetrics: React.FC<RwaHeaderMetricsProps> = ({
   loading,
   onRefresh,
 }) => {
-  const navigate = useNavigate();
   const currPrefix = rwaConfig.payoutSymbol === "cNGN" ? "₦" : "$";
 
   return (
     <>
       {/* Top Navigation & Refresh */}
       <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => navigate("/invest/private-market")}
+        <Link
+          to="/invest/private-market"
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to African Markets</span>
-        </button>
+        </Link>
         <Button
           variant="outline"
           size="sm"
@@ -248,11 +246,11 @@ export const RwaPositionCard: React.FC<RwaPositionCardProps> = ({
       </div>
 
       {/* Primary Buy / Secondary Sell pills */}
-      <div className="flex flex-col sm:flex-row gap-2.5">
+      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-2.5">
         <Button
           type="button"
           variant="default"
-          className="flex-1 h-10 rounded-full font-semibold"
+          className="w-full sm:flex-1 lg:w-full lg:flex-none xl:flex-1 h-10 rounded-full font-semibold"
           onClick={() => onOpenTrade("buy")}
         >
           Buy {rwaConfig.symbol}
@@ -260,7 +258,7 @@ export const RwaPositionCard: React.FC<RwaPositionCardProps> = ({
         <Button
           type="button"
           variant="outline"
-          className="flex-1 h-10 rounded-full font-semibold"
+          className="w-full sm:flex-1 lg:w-full lg:flex-none xl:flex-1 h-10 rounded-full font-semibold"
           disabled={!hasShares}
           onClick={() => onOpenTrade("sell")}
         >

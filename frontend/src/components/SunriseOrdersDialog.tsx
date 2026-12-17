@@ -254,7 +254,7 @@ export default function SunriseOrdersDialog({
           )}
 
           {error && !loading && (
-            <p className="text-sm text-destructive py-4 text-center break-words">{error}</p>
+            <p className="text-sm text-destructive dark:text-red-400 py-4 text-center break-words">{error}</p>
           )}
 
           {!loading && !error && orders.length === 0 && (

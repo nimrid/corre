@@ -60,20 +60,12 @@ export default function TradeDialog({
     trade.quoteExpiresInSec != null && trade.quoteExpiresInSec <= 10;
 
   const hasAvailable = typeof availableRaw === "number" && Number.isFinite(availableRaw) && availableRaw > 0;
+  const buyMaxValue = hasAvailable ? computePercentageAmount(availableRaw, 1, 2) : "";
+  const isBuyMaxSelected = Boolean(buyMaxValue && trade.input === buyMaxValue);
 
   const handleBuyMax = () => {
-    if (!hasAvailable) return;
-    const computed = computePercentageAmount(availableRaw, 1, 2);
-    if (computed) {
-      trade.setInput(computed);
-    }
-  };
-
-  const handleSellFraction = (fraction: number) => {
-    if (!hasAvailable) return;
-    const computed = computePercentageAmount(availableRaw, fraction, 6);
-    if (computed) {
-      trade.setInput(computed);
+    if (buyMaxValue) {
+      trade.setInput(buyMaxValue);
     }
   };
 
@@ -145,9 +137,13 @@ export default function TradeDialog({
                 ))}
                 <button
                   type="button"
-                  disabled={trade.executeLoading || !hasAvailable}
+                  disabled={trade.executeLoading || !buyMaxValue}
                   onClick={handleBuyMax}
-                  className="rounded-full border border-border bg-muted/40 hover:bg-muted px-3 py-1.5 text-xs font-mono tabular-nums font-medium text-foreground transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                  className={`rounded-full border px-3 py-1.5 text-xs font-mono tabular-nums font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none ${
+                    isBuyMaxSelected
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-muted/40 text-foreground border-border hover:bg-muted"
+                  }`}
                 >
                   Max
                 </button>
@@ -163,8 +159,12 @@ export default function TradeDialog({
                     <button
                       key={label}
                       type="button"
-                      disabled={trade.executeLoading || !hasAvailable}
-                      onClick={() => handleSellFraction(fraction)}
+                      disabled={trade.executeLoading || !previewVal}
+                      onClick={() => {
+                        if (previewVal) {
+                          trade.setInput(previewVal);
+                        }
+                      }}
                       className={`rounded-full border px-3 py-1.5 text-xs font-mono tabular-nums font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none ${
                         isSelected
                           ? "bg-primary text-primary-foreground border-primary"

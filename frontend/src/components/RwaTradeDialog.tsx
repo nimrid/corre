@@ -787,7 +787,11 @@ export default function RwaTradeDialog({
                   }
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  className="pr-28 h-12 font-mono tabular-nums text-lg font-medium bg-background border-border"
+                  className={`${
+                    isBuy && Boolean(tokenConfig.minBuyCostPayout || tokenConfig.minBuyShares)
+                      ? "pr-40"
+                      : "pr-28"
+                  } h-12 font-mono tabular-nums text-lg font-medium bg-background border-border`}
                 />
                 <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                   {isBuy && Boolean(tokenConfig.minBuyCostPayout || tokenConfig.minBuyShares) && (

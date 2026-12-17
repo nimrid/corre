@@ -75,9 +75,9 @@ const CustomTooltip = ({ active, payload, label }: CustomTooltipProps) => {
         <span className="text-muted-foreground">High</span>
         <span className="font-mono tabular-nums font-semibold text-right text-emerald-700 dark:text-emerald-400">{formatPrice(d.high)}</span>
         <span className="text-muted-foreground">Low</span>
-        <span className="font-mono tabular-nums font-semibold text-right text-destructive">{formatPrice(d.low)}</span>
+        <span className="font-mono tabular-nums font-semibold text-right text-destructive dark:text-red-400">{formatPrice(d.low)}</span>
         <span className="text-muted-foreground">Close</span>
-        <span className={`font-mono tabular-nums font-bold text-right ${isUp ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>
+        <span className={`font-mono tabular-nums font-bold text-right ${isUp ? "text-emerald-700 dark:text-emerald-400" : "text-destructive dark:text-red-400"}`}>
           {formatPrice(d.close)}
         </span>
         <span className="text-muted-foreground">Volume</span>
@@ -170,7 +170,7 @@ export default function TokensPriceChart({ candles, interval, symbol, lastUpdate
           </div>
           <div className="flex flex-wrap items-center gap-2 mt-0.5">
             <span className="text-lg font-bold font-mono tabular-nums text-foreground">{formatPrice(lastPrice)}</span>
-            <span className={`text-xs font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-md ${isUp ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-destructive/15 text-destructive"}`}>
+            <span className={`text-xs font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-md ${isUp ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-destructive/15 text-destructive dark:text-red-400"}`}>
               {isUp ? "▲" : "▼"} {Math.abs(pctChange).toFixed(2)}%
             </span>
             {relativeTime && (
