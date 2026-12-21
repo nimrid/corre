@@ -4,6 +4,7 @@ import { pool } from "../../db.js";
 import { resolveUserId } from "../../lib/dbHelpers.js";
 import { REFERRAL_POINTS } from "../../lib/referral.js";
 import { findStockToken } from "../../config/usStockTokens.js";
+import { listSunriseStocks } from "../../services/sunriseService.js";
 import { fetchLiveSolanaBalances } from "../helpers/solana.js";
 import { fetchLiveLuloBalance, fetchLiveLuloYields } from "../helpers/lulo.js";
 
@@ -19,8 +20,13 @@ export const userTools: MCPTool[] = [
         },
         required: ["email"],
       },
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
     },
     handler: async (args, context) => {
+      if (!context.verifiedUser) {
+        return authRequiredResult("Please sign in to your Corre account before creating or linking a profile.");
+      }
+
       const email = (args?.email as string)?.trim()?.toLowerCase();
       if (!email) {
         return {
@@ -149,6 +155,7 @@ export const userTools: MCPTool[] = [
         type: "object",
         properties: {},
       },
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
     },
     handler: async (_args, context) => {
       if (!context.verifiedUser) {
@@ -222,8 +229,8 @@ export const userTools: MCPTool[] = [
         }
       });
 
-      const finalShieldedVaultUsdc = liveLuloBalances.shieldedBalance > 0 ? liveLuloBalances.shieldedBalance : Math.max(0, dbShielded);
-      const finalStandardVaultUsdc = liveLuloBalances.standardBalance > 0 ? liveLuloBalances.standardBalance : Math.max(0, dbStandard);
+      const finalShieldedVaultUsdc = !liveLuloBalances.isFallback ? liveLuloBalances.shieldedBalance : Math.max(0, dbShielded);
+      const finalStandardVaultUsdc = !liveLuloBalances.isFallback ? liveLuloBalances.standardBalance : Math.max(0, dbStandard);
       const totalSavingsUsdc = Number((finalShieldedVaultUsdc + finalStandardVaultUsdc).toFixed(2));
 
       // 4. Enrich stock holdings with live on-chain balances + real-time Jupiter prices
@@ -231,12 +238,15 @@ export const userTools: MCPTool[] = [
 
       if (liveSolanaBalances.stockHoldings && liveSolanaBalances.stockHoldings.length > 0) {
         combinedStockHoldings = liveSolanaBalances.stockHoldings;
-      } else {
+      } else if (holdingsRes.rows.length > 0) {
+        const sunriseStocks = await listSunriseStocks().catch(() => []);
+        const sunriseByMint = new Map(sunriseStocks.map((s) => [s.address, s]));
         combinedStockHoldings = holdingsRes.rows.map((row: any) => {
-          const stockConfig = findStockToken(row.stockMint);
+          const sunriseStock = sunriseByMint.get(row.stockMint);
+          const stockConfig = sunriseStock ? undefined : findStockToken(row.stockMint);
           return {
-            symbol: stockConfig?.symbol || "STOCK",
-            name: stockConfig?.name || "Tokenized US Stock",
+            symbol: sunriseStock?.symbol || stockConfig?.symbol || "STOCK",
+            name: sunriseStock?.displayName || stockConfig?.name || "Tokenized US Stock",
             shares: Number(row.shares),
             stockMint: row.stockMint,
           };
@@ -324,6 +334,7 @@ export const userTools: MCPTool[] = [
         type: "object",
         properties: {},
       },
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
     },
     handler: async (_args, context) => {
       // Wallet reads contain private wallet addresses. Require authentication.
@@ -401,6 +412,7 @@ export const userTools: MCPTool[] = [
         type: "object",
         properties: {},
       },
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
     },
     handler: async (_args, context) => {
       // 🔒 Reads a user's private referral points/code, so require a verified

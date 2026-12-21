@@ -174,11 +174,10 @@ const getAuthServerMetadata = (req: express.Request) => {
   if (process.env.NODE_ENV === "production") {
     backendUrl = "https://mcp.corre.bond";
   }
-  const frontendUrl = (process.env.FRONTEND_URL || process.env.APP_URL || (process.env.NODE_ENV === "production" ? "https://corre.bond" : `http://${host}`)).replace(/\/+$/, "");
 
   return {
     issuer: backendUrl,
-    authorization_endpoint: `${frontendUrl}/login`,
+    authorization_endpoint: `${backendUrl}/oauth/authorize`,
     token_endpoint: `${backendUrl}/oauth/token`,
     registration_endpoint: `${backendUrl}/oauth/register`,
     scopes_supported: ["openid", "profile", "email"],
@@ -196,11 +195,10 @@ const getOpenIdMetadata = (req: express.Request) => {
   if (process.env.NODE_ENV === "production") {
     backendUrl = "https://mcp.corre.bond";
   }
-  const frontendUrl = (process.env.FRONTEND_URL || process.env.APP_URL || (process.env.NODE_ENV === "production" ? "https://corre.bond" : `http://${host}`)).replace(/\/+$/, "");
 
   return {
     issuer: backendUrl,
-    authorization_endpoint: `${frontendUrl}/login`,
+    authorization_endpoint: `${backendUrl}/oauth/authorize`,
     token_endpoint: `${backendUrl}/oauth/token`,
     registration_endpoint: `${backendUrl}/oauth/register`,
     ...(process.env.PRIVY_APP_ID

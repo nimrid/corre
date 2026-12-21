@@ -924,6 +924,12 @@ export async function executePendingTransaction(
           return {
             success: false,
             error: sunriseResult.error || "Failed to execute Sunrise stock order.",
+            ...(sunriseResult.signature
+              ? {
+                  txSignature: sunriseResult.signature,
+                  solscanUrl: `https://solscan.io/tx/${sunriseResult.signature}`,
+                }
+              : {}),
           };
         }
         txSignature = sunriseResult.signature;
@@ -1342,24 +1348,46 @@ export async function executeSunriseStockOrder(
     throw err;
   }
 
-  // Prefer the selected quote (with transactionToSign if sponsor-signed), or first quote carrying unsignedTransaction
-  let selectedQuote: {
-    quoteId: string;
-    routeName: string;
-    toAmount: string;
-    providerRequestId?: string;
-  } | null = null;
-  let txToSign = "";
-
-  if (quoteResp.quote && (quoteResp.quote.transactionToSign || quoteResp.quote.unsignedTransaction)) {
-    selectedQuote = quoteResp.quote;
-    txToSign = quoteResp.quote.transactionToSign || quoteResp.quote.unsignedTransaction || "";
-  } else {
-    const fallbackQuote = quoteResp.quotes.find((q) => Boolean(q.unsignedTransaction));
-    if (fallbackQuote?.unsignedTransaction) {
-      selectedQuote = fallbackQuote;
-      txToSign = fallbackQuote.unsignedTransaction;
+  const pickSunriseQuote = (resp: Awaited<ReturnType<typeof getSunriseQuote>>) => {
+    if (resp.quote && (resp.quote.transactionToSign || resp.quote.unsignedTransaction)) {
+      return {
+        quote: resp.quote,
+        txToSign: resp.quote.transactionToSign || resp.quote.unsignedTransaction || "",
+      };
     }
+    const fallbackQuote = resp.quotes.find((q) => Boolean(q.unsignedTransaction));
+    if (fallbackQuote?.unsignedTransaction) {
+      return {
+        quote: fallbackQuote,
+        txToSign: fallbackQuote.unsignedTransaction,
+      };
+    }
+    return { quote: null, txToSign: "" };
+  };
+
+  // Prefer the selected quote (with transactionToSign if sponsor-signed), or first quote carrying unsignedTransaction
+  let { quote: selectedQuote, txToSign } = pickSunriseQuote(quoteResp);
+
+  // Sunrise only partially signs rfq-fill quotes with the sponsor key. If a non-rfq-fill
+  // route was selected while sponsorGas was true, its unsignedTransaction still names the
+  // sponsor as feePayer without a sponsor signature — requote unsponsored before signing.
+  if (sponsorGas && selectedQuote && selectedQuote.routeName !== "rfq-fill") {
+    try {
+      quoteResp = await getSunriseQuote({
+        fromToken,
+        toToken,
+        fromAmount,
+        fromAddress: userWalletAddress,
+        toAddress: userWalletAddress,
+        sponsorGas: false,
+      });
+    } catch (err: any) {
+      if (err instanceof SunriseApiError) {
+        return { success: false, error: err.message };
+      }
+      throw err;
+    }
+    ({ quote: selectedQuote, txToSign } = pickSunriseQuote(quoteResp));
   }
 
   if (!selectedQuote || !txToSign) {
@@ -1490,11 +1518,9 @@ export async function executeSunriseStockOrder(
 
   if (capturedOpenTx) {
     return {
-      success: true,
+      success: false,
+      error: "Order submitted on-chain but still pending settlement. Check your activity tab shortly.",
       signature: capturedOpenTx,
-      amountOut: Number(selectedQuote.toAmount) / 10 ** outDecimals,
-      outAmountRaw: String(selectedQuote.toAmount),
-      quoteId: selectedQuote.quoteId,
     };
   }
 

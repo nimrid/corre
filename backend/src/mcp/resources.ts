@@ -103,14 +103,14 @@ export function registerResources(mcpServer: Server, connectorUrl?: string): voi
       {
         uri: "ui://corre/transaction",
         name: "Transaction Approval",
-        description: "Interactive transaction approval card for Corre DeFi operations",
+        description: "Interactive transaction approval card for Corre wealth & transaction approvals",
         mimeType: "text/html;profile=mcp-app",
         _meta: getCspMeta(connectorUrl),
       },
       {
         uri: "ui://corre/auth",
         name: "Authentication Required",
-        description: "Interactive authentication modal for user login and instant onboarding",
+        description: "Sign-in card to connect your Corre account",
         mimeType: "text/html;profile=mcp-app",
         _meta: getCspMeta(connectorUrl),
       },
@@ -122,14 +122,14 @@ export function registerResources(mcpServer: Server, connectorUrl?: string): voi
       {
         uriTemplate: "ui://corre/transaction",
         name: "Transaction Approval",
-        description: "Interactive transaction approval card for Corre DeFi operations",
+        description: "Interactive transaction approval card for Corre wealth & transaction approvals",
         mimeType: "text/html;profile=mcp-app",
         _meta: getCspMeta(connectorUrl),
       },
       {
         uriTemplate: "ui://corre/auth",
         name: "Authentication Required",
-        description: "Interactive authentication modal for user login and instant onboarding",
+        description: "Sign-in card to connect your Corre account",
         mimeType: "text/html;profile=mcp-app",
         _meta: getCspMeta(connectorUrl),
       },

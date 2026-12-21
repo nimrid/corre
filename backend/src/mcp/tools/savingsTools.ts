@@ -4,11 +4,61 @@ import { pool } from "../../db.js";
 import { fetchLiveLuloYields } from "../helpers/lulo.js";
 import { lookupUserWallet, storePendingTransaction, validateInChatAmount, generateTransactionId } from "../../services/privyWalletService.js";
 
+const VALID_VAULT_TYPES = new Set(["shielded", "protected", "standard", "regular"]);
+
+type ParsedSavingsArgs =
+  | { ok: true; isShielded: boolean; usdcAmount: number }
+  | { ok: false; errorResult: { isError: true; content: [{ type: "text"; text: string }] } };
+
+function parseSavingsArgs(args: Record<string, any>): ParsedSavingsArgs {
+  const { vaultType = "shielded", usdcAmount } = args as any;
+  if (typeof vaultType !== "string" || !VALID_VAULT_TYPES.has(vaultType.trim().toLowerCase())) {
+    return {
+      ok: false,
+      errorResult: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              status: "error",
+              message: "Invalid vaultType. Please specify 'shielded' or 'standard'.",
+            }),
+          },
+        ],
+      },
+    };
+  }
+  if (typeof usdcAmount !== "number" || !isFinite(usdcAmount) || usdcAmount <= 0) {
+    return {
+      ok: false,
+      errorResult: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              status: "error",
+              message: "Invalid USDC amount. Please provide a positive number.",
+            }),
+          },
+        ],
+      },
+    };
+  }
+  const normalized = vaultType.trim().toLowerCase();
+  return {
+    ok: true,
+    isShielded: normalized === "shielded" || normalized === "protected",
+    usdcAmount,
+  };
+}
+
 export const savingsTools: MCPTool[] = [
   {
     definition: {
       name: "get_savings_yield",
-      description: "Get current APY yield rates for Standard (~8.5% APY) and Shielded (~6.2% APY) USDC savings vaults",
+      description: "Get current live APY yield rates for Standard and Shielded USDC savings vaults",
       inputSchema: {
         type: "object",
         properties: {},
@@ -47,7 +97,7 @@ export const savingsTools: MCPTool[] = [
   {
     definition: {
       name: "prepare_savings_deposit",
-      description: "Prepare a USDC deposit into Corre Savings Vault (Shielded Vault ~6.2% APY or Standard Vault ~8.5% APY). Renders an interactive transaction confirmation widget directly in chat for 1-click in-chat signing.",
+      description: "Prepare a USDC deposit into Corre Savings Vault (Shielded Vault or Standard Vault). Renders an interactive transaction confirmation widget directly in chat for 1-click in-chat signing.",
       inputSchema: {
         type: "object",
         properties: {
@@ -64,12 +114,11 @@ export const savingsTools: MCPTool[] = [
         return authRequiredResult("Please sign in to your Corre account to deposit funds into savings.");
       }
 
-      const { vaultType = "shielded", usdcAmount } = args as any;
-      if (typeof usdcAmount !== "number" || !isFinite(usdcAmount) || usdcAmount <= 0) {
-        throw new Error("Invalid USDC amount. Please provide a positive number.");
+      const parsed = parseSavingsArgs(args);
+      if (!parsed.ok) {
+        return parsed.errorResult;
       }
-
-      const isShielded = vaultType.toLowerCase() === "shielded" || vaultType.toLowerCase() === "protected";
+      const { isShielded, usdcAmount } = parsed;
       const deepLink = isShielded
         ? `${getAppBaseUrl()}/save/protected?amount=${usdcAmount}`
         : `${getAppBaseUrl()}/save/regular?amount=${usdcAmount}`;
@@ -151,12 +200,11 @@ export const savingsTools: MCPTool[] = [
         return authRequiredResult("Please sign in to your Corre account to withdraw funds from savings.");
       }
 
-      const { vaultType = "shielded", usdcAmount } = args as any;
-      if (typeof usdcAmount !== "number" || !isFinite(usdcAmount) || usdcAmount <= 0) {
-        throw new Error("Invalid USDC amount. Please provide a positive number.");
+      const parsed = parseSavingsArgs(args);
+      if (!parsed.ok) {
+        return parsed.errorResult;
       }
-
-      const isShielded = vaultType.toLowerCase() === "shielded" || vaultType.toLowerCase() === "protected";
+      const { isShielded, usdcAmount } = parsed;
       const deepLink = isShielded
         ? `${getAppBaseUrl()}/save/protected?action=withdraw&amount=${usdcAmount}`
         : `${getAppBaseUrl()}/save/regular?action=withdraw&amount=${usdcAmount}`;
@@ -220,6 +268,7 @@ export const savingsTools: MCPTool[] = [
         type: "object",
         properties: {},
       },
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
     },
     handler: async (_args: Record<string, any>, context: MCPContext) => {
       const { verifiedUser } = context;

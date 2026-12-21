@@ -12,6 +12,7 @@ const ALLOWED_HTTPS_ORIGINS = new Set<string>([
   "https://chat.openai.com",
   "https://claude.ai",
   "https://corre.bond",
+  "https://www.corre.bond",
   "https://app.corre.bond",
 ]);
 

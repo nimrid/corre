@@ -1,5 +1,5 @@
 /**
- * Generates self-contained HTML for in-chat authentication modal (ui://corre/auth)
+ * Generates self-contained HTML for in-chat authentication card (ui://corre/auth)
  */
 function escapeHtmlAttr(str: string): string {
   return str
@@ -31,38 +31,81 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Corre Authentication Required</title>
+<meta name="color-scheme" content="light dark">
+<title>Sign in to Corre</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
+  :root {
+    color-scheme: light dark;
+    --bg: #FAF8F5;
+    --card: #FFFFFF;
+    --surface: #F3EFE9;
+    --fg: #15100E;
+    --muted: #6E655E;
+    --primary: #402E25;
+    --primary-fg: #FAF8F5;
+    --border: #E5DFD7;
+    --emerald: #047857;
+    --emerald-bg: rgba(4, 120, 87, 0.08);
+    --amber: #B45309;
+    --amber-bg: rgba(180, 83, 9, 0.08);
+    --red: #B91C1C;
+    --red-bg: rgba(185, 28, 28, 0.08);
+    --shadow: 0 1px 2px rgba(21, 16, 14, 0.04), 0 10px 28px rgba(21, 16, 14, 0.06);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #090705;
+      --card: #14110E;
+      --surface: #1E1915;
+      --fg: #F4F1ED;
+      --muted: #9E958C;
+      --primary: #E1D6C6;
+      --primary-fg: #15100E;
+      --border: #2B241E;
+      --emerald: #34D399;
+      --emerald-bg: rgba(52, 211, 153, 0.12);
+      --amber: #FBBF24;
+      --amber-bg: rgba(251, 191, 36, 0.12);
+      --red: #F87171;
+      --red-bg: rgba(248, 113, 113, 0.12);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+  }
+
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
-    background: #090d12;
-    color: #f1f5f9;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
     min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 12px;
+    -webkit-font-smoothing: antialiased;
   }
 
   .auth-card {
     width: 100%;
-    max-width: 380px;
-    background: linear-gradient(180deg, #111827 0%, #0d131f 100%);
-    border: 1px solid rgba(56, 211, 193, 0.3);
+    max-width: 392px;
+    background: var(--card);
+    border: 1px solid var(--border);
     border-radius: 20px;
     overflow: hidden;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 0 40px rgba(56, 211, 193, 0.12);
+    box-shadow: var(--shadow);
   }
 
   .auth-header {
-    background: rgba(17, 24, 39, 0.8);
+    background: var(--card);
     padding: 16px 20px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
   }
 
   .auth-brand {
@@ -72,147 +115,114 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
   }
 
   .auth-logo-svg {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    color: var(--primary);
   }
 
   .auth-brand-text h2 {
-    font-size: 15px;
-    font-weight: 700;
-    color: #f8fafc;
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-size: 20px;
+    font-weight: 400;
+    color: var(--fg);
+    letter-spacing: -0.01em;
+    line-height: 1.1;
   }
 
   .auth-brand-text .auth-subtitle {
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--muted);
+    margin-top: 2px;
+    letter-spacing: 0.01em;
   }
 
   .auth-badge {
     padding: 4px 10px;
-    border-radius: 20px;
+    border-radius: 9999px;
     font-size: 11px;
-    font-weight: 600;
-    background: rgba(245, 158, 11, 0.12);
-    color: #f59e0b;
-    border: 1px solid rgba(245, 158, 11, 0.25);
+    font-weight: 500;
+    background: var(--amber-bg);
+    color: var(--amber);
+    flex-shrink: 0;
   }
 
   .auth-body {
-    padding: 22px 20px;
+    padding: 26px 22px 22px;
     text-align: center;
   }
 
-  .auth-icon {
-    font-size: 42px;
-    margin-bottom: 12px;
+  .auth-icon-badge {
+    width: 48px;
+    height: 48px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+    background: var(--surface);
+    color: var(--primary);
+    border: 1px solid var(--border);
   }
 
   .auth-title {
-    font-size: 18px;
-    font-weight: 700;
-    color: #f8fafc;
-    margin-bottom: 6px;
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-size: 26px;
+    font-weight: 400;
+    color: var(--fg);
+    line-height: 1.15;
+    margin-bottom: 8px;
   }
 
   .auth-msg {
     font-size: 13px;
-    color: #94a3b8;
-    line-height: 1.5;
-    margin-bottom: 20px;
+    color: var(--muted);
+    line-height: 1.55;
+    margin-bottom: 22px;
   }
 
   .auth-btn {
     width: 100%;
-    padding: 14px 20px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #38d3c1 0%, #22b8a7 100%);
-    color: #090d12;
+    padding: 13px 20px;
+    border-radius: 9999px;
+    background: var(--primary);
+    color: var(--primary-fg);
+    font-family: inherit;
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
     text-align: center;
     text-decoration: none;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    transition: all 0.2s ease;
-    box-shadow: 0 4px 14px rgba(56, 211, 193, 0.25);
+    transition: opacity 0.18s ease, transform 0.18s ease;
     border: none;
     cursor: pointer;
   }
 
   .auth-btn:hover {
+    opacity: 0.9;
     transform: translateY(-1px);
-    box-shadow: 0 6px 20px rgba(56, 211, 193, 0.4);
   }
 
-  .divider {
+  .auth-btn:active {
+    transform: translateY(0);
+  }
+
+  .auth-btn:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .auth-sec {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 18px 0;
+    justify-content: center;
+    gap: 6px;
     font-size: 11px;
-    color: #64748b;
-  }
-
-  .divider::before, .divider::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  .email-box {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .email-input {
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: rgba(15, 23, 42, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #f8fafc;
-    font-size: 13px;
-    outline: none;
-    transition: border-color 0.2s;
-  }
-
-  .email-input:focus {
-    border-color: #38d3c1;
-  }
-
-  .email-btn {
-    width: 100%;
-    padding: 12px;
-    border-radius: 10px;
-    background: rgba(56, 211, 193, 0.12);
-    color: #38d3c1;
-    font-size: 13px;
-    font-weight: 600;
-    border: 1px solid rgba(56, 211, 193, 0.25);
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-
-  .email-btn:hover {
-    background: rgba(56, 211, 193, 0.22);
-  }
-
-  .status-res {
-    margin-top: 12px;
-    font-size: 12px;
-    color: #38d3c1;
-    display: none;
-  }
-
-  .email-error {
-    margin-top: 8px;
-    font-size: 12px;
-    color: #ef4444;
-    display: none;
+    color: var(--muted);
+    margin-top: 14px;
   }
 </style>
 </head>
@@ -221,89 +231,39 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
 <div class="auth-card">
   <div class="auth-header">
     <div class="auth-brand">
-      <svg class="auth-logo-svg" viewBox="0 0 100 100" fill="none"><polygon points="32,24 64,24 80,44 64,64 32,64 16,44" fill="#38D3C1"/><polygon points="42,43 78,43 60,76" fill="#ffffff" stroke="#38D3C1" stroke-width="4.5" stroke-linejoin="round"/></svg>
+      <svg class="auth-logo-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="32,24 64,24 80,44 64,64 32,64 16,44" fill="currentColor"/><polygon points="42,43 78,43 60,76" fill="var(--card)" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/></svg>
       <div class="auth-brand-text">
-        <h2>Corre Authorization</h2>
-        <div class="auth-subtitle">Authentication Required</div>
+        <h2>Corre</h2>
+        <div class="auth-subtitle">Global Wealth · AI Co-Pilot</div>
       </div>
     </div>
     <span class="auth-badge">Sign In</span>
   </div>
 
   <div class="auth-body">
-    <div class="auth-icon">🔐</div>
-    <div class="auth-title">Authentication Required</div>
-    <div class="auth-msg">Please log in to your Corre account or enter your email to authorize in-chat actions.</div>
+    <div class="auth-icon-badge">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    </div>
+    <h1 class="auth-title">Sign in to Corre</h1>
+    <p class="auth-msg">Connect your Corre account to view balances, earn dollar yields, and invest in US stocks.</p>
 
     <a class="auth-btn" href="${loginHref}" target="_blank" rel="noopener noreferrer">
-      <span>Log in to Corre Account ↗</span>
+      <span>Sign in to Corre</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
     </a>
 
-    <div class="divider">OR INSTANT EMAIL ONBOARDING</div>
-
-    <div class="email-box">
-      <input type="email" class="email-input" id="emailInput" placeholder="Enter your registered email..." />
-      <button type="button" class="email-btn" id="btnOnboard">Create Account & Continue</button>
+    <div class="auth-sec">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span>Non-custodial · Secured by Privy</span>
     </div>
-
-    <div class="email-error" id="emailError" role="alert"></div>
-    <div class="status-res" id="statusRes">Creating wallet & account...</div>
   </div>
 </div>
 
 <script>
 (function() {
-  var btnOnboard = document.getElementById('btnOnboard');
-  var emailInput = document.getElementById('emailInput');
-  var emailError = document.getElementById('emailError');
-  var statusRes = document.getElementById('statusRes');
-
-  if (emailInput && emailError) {
-    emailInput.addEventListener('input', function() {
-      emailError.textContent = '';
-      emailError.style.display = 'none';
-    });
-  }
-
-  if (btnOnboard) {
-    btnOnboard.addEventListener('click', function() {
-      var email = (emailInput ? emailInput.value : '').trim();
-      if (!email || !email.includes('@')) {
-        if (emailError) {
-          emailError.textContent = 'Please enter a valid email address.';
-          emailError.style.display = 'block';
-        }
-        return;
-      }
-
-      if (emailError) {
-        emailError.textContent = '';
-        emailError.style.display = 'none';
-      }
-      statusRes.style.display = 'block';
-      statusRes.textContent = 'Creating account for ' + email + '...';
-      btnOnboard.disabled = true;
-
-      try {
-        window.parent.postMessage({
-          jsonrpc: '2.0',
-          id: 'create_' + Date.now(),
-          method: 'tools/call',
-          params: {
-            name: 'create_corre_user',
-            arguments: { email: email }
-          }
-        }, '*');
-      } catch(e) {
-        console.error('Failed to postMessage:', e);
-      }
-    });
-  }
+  'use strict';
 
   // ── MCP Apps handshake (required by Claude; ChatGPT injects window.openai) ──
-  // The auth card is static, but Claude keeps the iframe hidden (spinner) until the
-  // iframe completes ui/initialize -> ui/notifications/initialized. Without this the
-  // sign-in card never appears. This mirrors the transaction widget handshake.
   var MCP_PROTOCOL_VERSION = '2026-01-26';
   var initRequestId = 'corre_auth_init_' + Date.now();
   var initialized = false;
@@ -319,7 +279,6 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
   window.addEventListener('message', function(event) {
     if (!event || event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
     var msg = event.data;
-    // Response to our ui/initialize request -> announce readiness so Claude reveals the iframe.
     if (msg.id === initRequestId && (msg.result || msg.error)) {
       sendInitialized();
     }

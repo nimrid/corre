@@ -606,7 +606,7 @@ export const payshTools: MCPTool[] = [
                 status: "wallet_not_delegated",
                 message:
                   "Your wallet is not set up for in-chat signing. Please authorize agent signing in the Corre app.",
-                authorizeUrl: `${context.getAppBaseUrl()}/settings`,
+                authorizeUrl: `${context.getAppBaseUrl()}/login`,
               }),
             },
           ],
