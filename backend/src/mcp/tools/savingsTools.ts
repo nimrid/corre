@@ -1,7 +1,6 @@
 import type { MCPTool, MCPContext } from "../types.js";
 import { authRequiredResult } from "../auth.js";
 import { pool } from "../../db.js";
-import { resolveUserId } from "../../lib/dbHelpers.js";
 import { fetchLiveLuloYields } from "../helpers/lulo.js";
 import { lookupUserWallet, storePendingTransaction, validateInChatAmount, generateTransactionId } from "../../services/privyWalletService.js";
 
@@ -26,6 +25,7 @@ export const savingsTools: MCPTool[] = [
                 status: "success",
                 standardVaultAPY: yields.standardVaultAPY,
                 shieldedVaultAPY: yields.shieldedVaultAPY,
+                isFallbackEstimate: yields.isFallback,
                 shieldedVaultFeatures: [
                   "Enhanced security parameters",
                   "Protected yield balance (pUSD balance tracking)",
@@ -51,7 +51,6 @@ export const savingsTools: MCPTool[] = [
       inputSchema: {
         type: "object",
         properties: {
-          identifier: { type: "string", description: "User email address or Privy User ID" },
           vaultType: { type: "string", enum: ["shielded", "standard"], description: "Vault type: 'shielded' for Protected Savings or 'standard' for Standard Savings (default: shielded)" },
           usdcAmount: { type: "number", description: "Amount of USDC to deposit" },
         },
@@ -66,7 +65,7 @@ export const savingsTools: MCPTool[] = [
       }
 
       const { vaultType = "shielded", usdcAmount } = args as any;
-      if (!usdcAmount || !isFinite(usdcAmount) || usdcAmount <= 0) {
+      if (typeof usdcAmount !== "number" || !isFinite(usdcAmount) || usdcAmount <= 0) {
         throw new Error("Invalid USDC amount. Please provide a positive number.");
       }
 
@@ -104,19 +103,25 @@ export const savingsTools: MCPTool[] = [
 
       const yields = await fetchLiveLuloYields();
       const estimatedAPY = isShielded ? `${yields.shieldedVaultAPY} APY` : `${yields.standardVaultAPY} APY`;
+      const inChatDisabledReason = canExecuteInChat
+        ? undefined
+        : !savingsAmountCheck.valid && savingsAmountCheck.reason
+          ? savingsAmountCheck.reason
+          : "In-chat signing is unavailable for this wallet because agent delegation has not been authorized yet.";
 
       const resObj = {
         status: "savings_deposit_prepared",
-        user: verifiedUser ? (verifiedUser.email || "Authenticated User") : "Authenticated User",
+        user: verifiedUser.email || "Authenticated User",
         vaultType: isShielded ? "Shielded Savings Vault (Protected Yield)" : "Standard Savings Vault",
         estimatedAPY,
         usdcAmount,
         checkoutUrl: deepLink,
         canExecuteInChat,
         transactionId,
+        ...(inChatDisabledReason ? { inChatDisabledReason } : {}),
         instructions: canExecuteInChat
           ? `ACTION REQUIRED BY ASSISTANT: An interactive transaction confirmation widget has been rendered directly in the chat window. DO NOT redirect the user to an external link or say that in-chat deposit is unsupported. Instruct the user to click the "Confirm Transaction" button inside the chat widget to authorize the deposit.`
-          : `To deposit $${usdcAmount} USDC into the ${isShielded ? "Shielded" : "Standard"} Vault, click here: ${deepLink}`,
+          : `${inChatDisabledReason} Please complete your $${usdcAmount} USDC deposit into the ${isShielded ? "Shielded" : "Standard"} Vault using the Corre web checkout link: ${deepLink}`,
       };
 
       return {
@@ -133,7 +138,6 @@ export const savingsTools: MCPTool[] = [
       inputSchema: {
         type: "object",
         properties: {
-          identifier: { type: "string", description: "User email address or Privy User ID" },
           vaultType: { type: "string", enum: ["shielded", "standard"], description: "Vault type: 'shielded' or 'standard'" },
           usdcAmount: { type: "number", description: "Amount of USDC to withdraw" },
         },
@@ -143,8 +147,12 @@ export const savingsTools: MCPTool[] = [
     },
     handler: async (args: Record<string, any>, context: MCPContext) => {
       const { verifiedUser, getAppBaseUrl } = context;
+      if (!verifiedUser) {
+        return authRequiredResult("Please sign in to your Corre account to withdraw funds from savings.");
+      }
+
       const { vaultType = "shielded", usdcAmount } = args as any;
-      if (!usdcAmount || !isFinite(usdcAmount) || usdcAmount <= 0) {
+      if (typeof usdcAmount !== "number" || !isFinite(usdcAmount) || usdcAmount <= 0) {
         throw new Error("Invalid USDC amount. Please provide a positive number.");
       }
 
@@ -176,18 +184,25 @@ export const savingsTools: MCPTool[] = [
         }
       }
 
+      const inChatDisabledReason = canExecuteInChat
+        ? undefined
+        : !amountCheck.valid && amountCheck.reason
+          ? amountCheck.reason
+          : "In-chat signing is unavailable for this wallet because agent delegation has not been authorized yet.";
+
       const resObj = {
         status: "savings_withdrawal_prepared",
-        user: verifiedUser ? (verifiedUser.email || "Authenticated User") : "Authenticated User",
+        user: verifiedUser.email || "Authenticated User",
         vaultType: isShielded ? "Shielded Savings Vault (Protected Yield)" : "Standard Savings Vault",
         usdcAmount,
         cooldownPeriod: isShielded ? "Instant (0 hours)" : "24 Hours (Cooldown Period)",
         checkoutUrl: deepLink,
         canExecuteInChat,
         transactionId,
+        ...(inChatDisabledReason ? { inChatDisabledReason } : {}),
         instructions: canExecuteInChat
           ? `ACTION REQUIRED BY ASSISTANT: An interactive transaction confirmation widget has been rendered directly in the chat window. ${isShielded ? "Shielded Vault withdrawals are instant." : "IMPORTANT: Standard Vault withdrawals enter a 24-hour cooldown period before final completion and wallet claim."}`
-          : `To withdraw $${usdcAmount} USDC from your ${isShielded ? "Shielded" : "Standard"} Vault, click here: ${deepLink}`,
+          : `${inChatDisabledReason} Please complete your $${usdcAmount} USDC withdrawal from the ${isShielded ? "Shielded" : "Standard"} Vault using the Corre web checkout link: ${deepLink}`,
       };
 
       return {
@@ -203,25 +218,18 @@ export const savingsTools: MCPTool[] = [
       description: "Get active Standard Vault pending withdrawals, 24-hour cooldown countdown timers, and background auto-claim status on Corre.",
       inputSchema: {
         type: "object",
-        properties: {
-          identifier: { type: "string", description: "User email address or Privy User ID" },
-        },
+        properties: {},
       },
     },
-    handler: async (args: Record<string, any>, context: MCPContext) => {
+    handler: async (_args: Record<string, any>, context: MCPContext) => {
       const { verifiedUser } = context;
       // 🔒 Reads a user's private withdrawal data, so require a verified
-      // session and derive identity from it — never from args.identifier.
+      // session and query strictly by verifiedUser.privyUserId.
       if (!verifiedUser) {
         return authRequiredResult("Please sign in to your Corre account to view your pending withdrawals.");
       }
-      const identifier = verifiedUser.email || verifiedUser.privyUserId;
 
-      let privyUserId = verifiedUser.privyUserId;
-      if (identifier && identifier.includes("@")) {
-        const uRes = await pool.query(`SELECT privy_user_id FROM users WHERE email = $1`, [identifier.toLowerCase()]);
-        privyUserId = uRes.rows[0]?.privy_user_id || verifiedUser.privyUserId;
-      }
+      const privyUserId = verifiedUser.privyUserId;
 
       const res = await pool.query(
         `SELECT withdrawal_id, mint_address, native_amount, created_timestamp, cooldown_seconds, completed
@@ -258,7 +266,7 @@ export const savingsTools: MCPTool[] = [
             text: JSON.stringify(
               {
                 status: "success",
-                user: identifier || "Authenticated User",
+                user: verifiedUser.email || privyUserId,
                 totalPendingCount: pendingList.length,
                 pendingWithdrawals: pendingList,
                 autoClaimNote: "Corre's background auto-claim worker automatically executes withdrawals when the 24-hour cooldown expires. No manual action is required.",

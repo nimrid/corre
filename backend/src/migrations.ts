@@ -361,6 +361,9 @@ export async function runMigrations(): Promise<void> {
     // PAJ onramp fee column
     `ALTER TABLE paj_onramp_orders ADD COLUMN IF NOT EXISTS fee NUMERIC`,
 
+    // PAJ offramp owner column (ownership check for MCP get_offramp_order_status)
+    `ALTER TABLE paj_offramp_orders ADD COLUMN IF NOT EXISTS privy_user_id TEXT`,
+
     // ── Ledger Idempotency & Performance Indexes ─────────────────────────────
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_tx_sig_unique
        ON transactions (tx_signature) WHERE tx_signature IS NOT NULL`,

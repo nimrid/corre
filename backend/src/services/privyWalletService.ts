@@ -32,7 +32,10 @@ const PRIVY_API_BASE = "https://api.privy.io/v1";
 // ── Environment ────────────────────────────────────────────────────────────────
 const privyAppId = process.env.PRIVY_APP_ID || "";
 const privyAppSecret = process.env.PRIVY_APP_SECRET || "";
-const luloApiKey = process.env.LULO_API_KEY || "";
+
+function getLuloApiKey(): string {
+  return (process.env.LULO_API_KEY || process.env.VITE_LULO_API_KEY || "").trim();
+}
 
 function getPrivyAuthPrivateKey(): string | undefined {
   return process.env.PRIVY_DELEGATE_SIGNER || process.env.PRIVY_AUTH_PRIVATE_KEY;
@@ -388,108 +391,120 @@ export async function buildUsdcTransferTx(
   return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64");
 }
 
-// ── Build Lulo Savings Deposit Transaction ─────────────────────────────────────
-/**
- * Fetches a deposit transaction from Lulo API for savings yield deposits.
- */
-export async function buildSavingsDepositTx(
-  userAddress: string,
-  usdcAmount: number,
-  vaultType: "shielded" | "standard" = "shielded",
-  feePayerAddress?: string
+const LULO_TIMEOUT_MS = 15_000;
+
+async function generateLuloTransaction(
+  action: "deposit" | "withdrawProtected" | "initiateRegularWithdraw" | "completeRegularWithdrawal",
+  body: Record<string, unknown>,
+  errorLabel: string
 ): Promise<string> {
-  const isShielded = vaultType === "shielded";
-  const poolName = isShielded ? "flex-protected" : "flex-regular";
-  const depositUrl = `${LULO_BASE_URL}/v1/pool/deposit?priorityFee=50000`;
+  const apiKey = getLuloApiKey();
+  const url = `${LULO_BASE_URL}/v1/generate.transactions.${action}?priorityFee=50000`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (luloApiKey) headers["x-api-key"] = luloApiKey;
+  if (apiKey) {
+    headers["x-api-key"] = apiKey;
+  }
 
-  const body = {
-    owner: userAddress,
-    mint: USDC_MINT,
-    amount: usdcAmount,
-    poolName,
-    referrer: LULO_REFERRER,
-    feePayer: feePayerAddress || userAddress,
-  };
-
-  const response = await fetch(depositUrl, {
+  const response = await fetch(url, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(LULO_TIMEOUT_MS),
   });
 
   if (!response.ok) {
     const errorText = await response.text();
-    console.error("[PrivyWallet] Lulo deposit API error:", errorText);
-    throw new Error(`Failed to generate Lulo deposit transaction: ${errorText}`);
+    console.error(`[PrivyWallet] Lulo ${action} API error:`, errorText);
+    throw new Error(`Failed to generate Lulo ${errorLabel} transaction: ${errorText}`);
   }
 
-  const data = await response.json();
+  const data = (await response.json()) as any;
   const encodedTx: string | undefined =
-    (data as any)?.transaction ||
-    (data as any)?.tx ||
-    (data as any)?.transactions?.[0]?.transaction;
+    data?.transaction ||
+    data?.tx ||
+    data?.transactions?.[0]?.transaction;
 
   if (!encodedTx || typeof encodedTx !== "string") {
-    throw new Error("Deposit transaction not found in Lulo response.");
+    throw new Error(`Lulo ${errorLabel} transaction not found in response.`);
   }
 
   return encodedTx;
 }
 
+// ── Build Lulo Savings Deposit Transaction ─────────────────────────────────────
 /**
- * Fetches a withdrawal transaction from Lulo API for savings yield withdrawals.
+ * Fetches a deposit transaction from Lulo API for savings yield deposits.
  */
-export async function buildSavingsWithdrawTx(
-  userAddress: string,
+export async function buildSavingsDepositTx(
+  userWalletAddress: string,
   usdcAmount: number,
-  vaultType: "shielded" | "standard" = "shielded",
+  vaultType: "shielded" | "standard" | "protected" | "regular" = "shielded",
   feePayerAddress?: string
 ): Promise<string> {
-  const isShielded = vaultType === "shielded";
-  const poolName = isShielded ? "flex-protected" : "flex-regular";
-  const withdrawUrl = `${LULO_BASE_URL}/v1/pool/withdraw?priorityFee=50000`;
+  const isProtected = vaultType === "shielded" || vaultType === "protected";
+  return generateLuloTransaction(
+    "deposit",
+    {
+      owner: userWalletAddress,
+      feePayer: feePayerAddress || userWalletAddress,
+      mintAddress: USDC_MINT,
+      regularAmount: isProtected ? 0 : usdcAmount,
+      protectedAmount: isProtected ? usdcAmount : 0,
+      referrer: LULO_REFERRER,
+    },
+    "deposit"
+  );
+}
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (luloApiKey) headers["x-api-key"] = luloApiKey;
+/**
+ * Fetches a withdrawal transaction from Lulo API for savings yield withdrawals
+ * (instant protected withdrawal or initiating a 24h cooldown regular withdrawal).
+ */
+export async function buildSavingsWithdrawTx(
+  userWalletAddress: string,
+  usdcAmount: number,
+  vaultType: "shielded" | "standard" | "protected" | "regular" = "shielded",
+  feePayerAddress?: string
+): Promise<string> {
+  const isProtected = vaultType === "shielded" || vaultType === "protected";
+  const action = isProtected ? "withdrawProtected" : "initiateRegularWithdraw";
+  return generateLuloTransaction(
+    action,
+    {
+      owner: userWalletAddress,
+      feePayer: feePayerAddress || userWalletAddress,
+      mintAddress: USDC_MINT,
+      amount: usdcAmount,
+    },
+    "withdrawal"
+  );
+}
 
-  const body = {
-    owner: userAddress,
-    mint: USDC_MINT,
-    amount: usdcAmount,
-    poolName,
-    feePayer: feePayerAddress || userAddress,
-  };
-
-  const response = await fetch(withdrawUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error("[PrivyWallet] Lulo withdraw API error:", errorText);
-    throw new Error(`Failed to generate Lulo withdrawal transaction: ${errorText}`);
+/**
+ * Fetches a transaction to complete/claim a regular Lulo withdrawal once its cooldown has elapsed.
+ */
+export async function buildCompleteRegularWithdrawalTx(
+  userWalletAddress: string,
+  pendingWithdrawalId: number | string,
+  feePayerAddress?: string
+): Promise<string> {
+  const numericWithdrawalId = Number(pendingWithdrawalId);
+  if (!Number.isFinite(numericWithdrawalId)) {
+    throw new Error(`Invalid pendingWithdrawalId: ${pendingWithdrawalId}`);
   }
 
-  const data = await response.json();
-  const encodedTx: string | undefined =
-    (data as any)?.transaction ||
-    (data as any)?.tx ||
-    (data as any)?.transactions?.[0]?.transaction;
-
-  if (!encodedTx || typeof encodedTx !== "string") {
-    throw new Error("Withdrawal transaction not found in Lulo response.");
-  }
-
-  return encodedTx;
+  return generateLuloTransaction(
+    "completeRegularWithdrawal",
+    {
+      owner: userWalletAddress,
+      feePayer: feePayerAddress || userWalletAddress,
+      pendingWithdrawalId: numericWithdrawalId,
+    },
+    "complete regular withdrawal"
+  );
 }
 
 // ── Canonical Signature helper for Privy REST Wallet API ───────────────────────
@@ -1261,11 +1276,27 @@ async function processReadyWithdrawals(): Promise<{ processedCount: number; succ
         continue;
       }
 
-      const amountUsdc = Number(row.native_amount) / 1_000_000 || 0;
-      const base64Tx = await buildSavingsWithdrawTx(row.owner || wallet.walletAddress, amountUsdc, "standard");
+      if (row.withdrawal_id === null || row.withdrawal_id === undefined) {
+        console.warn(`[AutoClaimWorker] Missing withdrawal_id for row ${row.id}`);
+        continue;
+      }
 
-      // Sign & Broadcast via Privy
-      const txSignature = await signAndSendViaPrivy(wallet.walletId, base64Tx);
+      const amountUsdc = Number(row.native_amount) / 1_000_000 || 0;
+      const ownerAddress = row.owner || wallet.walletAddress;
+      const backendUrl = process.env.BACKEND_URL || process.env.APP_URL || "http://localhost:3001";
+      const gasSponsor = await checkGasSponsorship(row.privy_user_id, amountUsdc, backendUrl);
+      const feePayerAddress = gasSponsor.sponsored ? gasSponsor.feePayerAddress : undefined;
+
+      const base64Tx = await buildCompleteRegularWithdrawalTx(
+        ownerAddress,
+        row.withdrawal_id,
+        feePayerAddress
+      );
+
+      // Sign & Broadcast via Privy (co-sign with fee payer when gas-sponsored)
+      const txSignature = feePayerAddress
+        ? await coSignWithFeePayerAndBroadcast(await signViaPrivy(wallet.walletId, base64Tx))
+        : await signAndSendViaPrivy(wallet.walletId, base64Tx);
 
       // Mark as completed
       await pool.query(

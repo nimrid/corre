@@ -1,19 +1,30 @@
 import { initializeSDK, Environment, getRateByType, RateType } from "paj_ramp";
 
-// Initialize PAJ Ramp SDK (Development/Staging or Production based on PAJ_ENV)
-const isPajProd = process.env.PAJ_ENV === "production";
-try {
-  initializeSDK(isPajProd ? Environment.Production : Environment.Staging);
-  console.log(`[PAJ SDK] Initialized in ${isPajProd ? "Production" : "Staging/Sandbox"} mode.`);
-} catch (err) {
-  console.error("[PAJ SDK] Failed to initialize PAJ SDK:", err);
+let pajSdkInitialized = false;
+
+/**
+ * Initializes the PAJ Ramp SDK once (Development/Staging or Production based on PAJ_ENV).
+ */
+export function initPajSdk(): void {
+  if (pajSdkInitialized) return;
+  const isPajProd = process.env.PAJ_ENV === "production";
+  try {
+    initializeSDK(isPajProd ? Environment.Production : Environment.Staging);
+    pajSdkInitialized = true;
+    console.log(`[PAJ SDK] Initialized in ${isPajProd ? "Production" : "Staging/Sandbox"} mode.`);
+  } catch (err) {
+    console.error("[PAJ SDK] Failed to initialize PAJ SDK:", err);
+  }
 }
+
+initPajSdk();
 
 /**
  * Dynamically fetches real-time Naira (NGN) exchange rate directly from PAJ Production API.
  * NO hardcoded rates or static values.
  */
 export async function fetchLiveNairaRate(type: "onRamp" | "offRamp"): Promise<number> {
+  initPajSdk();
   try {
     const rateData = await getRateByType(type === "onRamp" ? RateType.onRamp : RateType.offRamp);
     if (rateData && rateData.rate && !isNaN(Number(rateData.rate))) {
@@ -25,7 +36,9 @@ export async function fetchLiveNairaRate(type: "onRamp" | "offRamp"): Promise<nu
 
   // Fallback to real-time CoinGecko market price oracle
   try {
-    const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=usd-coin&vs_currencies=ngn");
+    const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=usd-coin&vs_currencies=ngn", {
+      signal: AbortSignal.timeout(10_000),
+    });
     if (res.ok) {
       const data = await res.json();
       const liveRate = data?.["usd-coin"]?.ngn;

@@ -1,10 +1,10 @@
-import { getBanks, resolveBankAccount, addBankAccount, getBankAccounts, createOfframpOrder, Currency, Chain } from "paj_ramp";
+import { getBanks, resolveBankAccount, addBankAccount, getBankAccounts, createOfframpOrder } from "paj_ramp";
 import { pool } from "../../db.js";
 import { calculatePlatformFee } from "../../config/feeConfig.js";
 
-export async function getPajSessionToken(privyUserId: string, email?: string): Promise<string> {
+export async function getPajSessionToken(privyUserId: string): Promise<string> {
     const result = await pool.query(
-        "SELECT session_token FROM paj_user_sessions WHERE privy_user_id = $1 AND (is_active = true OR is_active IS NULL)",
+        "SELECT session_token FROM paj_user_sessions WHERE privy_user_id = $1 AND (is_active = true OR is_active IS NULL) AND (expires_at IS NULL OR expires_at > NOW())",
         [privyUserId]
     );
 
@@ -38,8 +38,8 @@ export async function fetchSavedBankAccounts(privyUserId: string): Promise<any[]
 export async function createOfframp(privyUserId: string, params: { bank: string; accountNumber: string; currency: any; amount: number; mint: string; chain: any; webhookURL: string; fee?: number; businessUSDCFee?: number }, sessionToken?: string): Promise<any> {
     const token = sessionToken || await getPajSessionToken(privyUserId);
     try {
-        const feeAmount = params.fee ?? calculatePlatformFee(params.amount);
-        const { businessUSDCFee: _drop, ...cleanParams } = params as any;
+        const feeAmount = calculatePlatformFee(params.amount);
+        const { businessUSDCFee: _drop, fee: _dropFee, ...cleanParams } = params as any;
         const orderParams = {
             ...cleanParams,
             fee: feeAmount,
