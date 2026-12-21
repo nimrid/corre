@@ -54,7 +54,6 @@ function getCspMeta(connectorUrl?: string) {
     mcpHost,
     "fonts.googleapis.com",
     "fonts.gstatic.com",
-    "api.qrserver.com",
     ...devDomains,
   ]));
 
@@ -67,7 +66,7 @@ function getCspMeta(connectorUrl?: string) {
   const cspStandard = {
     connectDomains,
     resourceDomains,
-    frameDomains: ["*"],
+    frameDomains: [],
   };
   const cspOpenAI = {
     connect_domains: connectDomains,

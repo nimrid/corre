@@ -50,8 +50,6 @@ const ALLOWED_ORIGINS = [
   "http://localhost:4000",
   "http://localhost:5173",
   "http://localhost:8080",
-  // ngrok tunnel
-  "https://incongrously-beetlike-anabel.ngrok-free.dev",
   // AI Platforms (ChatGPT & Claude)
   "https://chatgpt.com",
   "https://chat.openai.com",
@@ -162,12 +160,9 @@ app.get("/health", (_req, res) => {
 
 // ── MCP Protocol Routes (Claude / ChatGPT Remote MCP) ────────────────────────
 import { handleMcpRequest, handleMcpMessages } from "./mcp/index.js";
-// Both `/` and `/mcp` serve SSE (GET) + Streamable HTTP (POST). `/mcp` is
-// covered by app.use("/mcp", mcpLimiter) above; the root alias needs the limiter
-// attached directly (app.all("/") matches only the exact path, so this does not
-// throttle the other mounted routes).
+// `/mcp` serves SSE (GET) + Streamable HTTP (POST), covered by mcpLimiter above.
 app.all("/mcp", handleMcpRequest);
-app.all("/", mcpLimiter, handleMcpRequest);
+app.get("/", (_req, res) => res.json({ name: "Corre Backend & MCP", status: "ok", mcpEndpoint: "/mcp" }));
 // Legacy SSE message endpoint (POST /mcp/messages?sessionId=...)
 app.post("/mcp/messages", handleMcpMessages);
 
@@ -208,7 +203,9 @@ const getOpenIdMetadata = (req: express.Request) => {
     authorization_endpoint: `${frontendUrl}/login`,
     token_endpoint: `${backendUrl}/oauth/token`,
     registration_endpoint: `${backendUrl}/oauth/register`,
-    jwks_uri: "https://auth.privy.io/api/v1/apps/cm9jlcquu02arle0mt3abqs5e/jwks.json",
+    ...(process.env.PRIVY_APP_ID
+      ? { jwks_uri: `https://auth.privy.io/api/v1/apps/${process.env.PRIVY_APP_ID}/jwks.json` }
+      : {}),
     response_types_supported: ["code"],
     subject_types_supported: ["public"],
     code_challenge_methods_supported: ["S256", "plain"],

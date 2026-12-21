@@ -10,6 +10,8 @@
  * Protocol reference: https://pay.sh/docs/building-with-pay/getting-started
  */
 
+import { isIP } from "node:net";
+
 // ── Types ──────────────────────────────────────────────────────────────────────
 
 /** A provider entry from the pay.sh skills catalog */
@@ -79,6 +81,8 @@ const PAYSH_CATALOG_URL = "https://catalog.pay.sh/v1/skills.json";
 const PAYSH_PROVIDER_BASE = "https://catalog.pay.sh/v1/providers";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDC_DECIMALS = 6;
+const PAYSH_FETCH_TIMEOUT_MS = 15_000;
+const FQN_REGEX = /^[a-zA-Z0-9._/-]{1,120}$/;
 
 // Maximum amount per single pay.sh API call (in USDC)
 const MAX_PAYSH_CALL_AMOUNT_USDC = 5;
@@ -86,6 +90,116 @@ const MAX_PAYSH_CALL_AMOUNT_USDC = 5;
 // Cache catalog for 10 minutes to avoid hammering the registry
 let catalogCache: { providers: PayshProvider[]; fetchedAt: number } | null = null;
 const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
+
+// ── Security & Validation Helpers ──────────────────────────────────────────────
+
+function isPrivateOrBlockedIp(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower.startsWith("::ffff:")) {
+    const tail = lower.slice("::ffff:".length);
+    if (isIP(tail) === 4) {
+      return isPrivateOrBlockedIp(tail);
+    }
+    const hexParts = tail.split(":");
+    if (hexParts.length === 2) {
+      const hi = parseInt(hexParts[0], 16);
+      const lo = parseInt(hexParts[1], 16);
+      if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateOrBlockedIp(ipv4);
+      }
+    }
+    return true;
+  }
+
+  const version = isIP(lower);
+  if (version === 4) {
+    const [a, b] = lower.split(".").map(Number);
+    if (a === 0) return true; // 0.0.0.0/8
+    if (a === 10) return true; // 10.0.0.0/8
+    if (a === 127) return true; // 127.0.0.0/8
+    if (a === 169 && b === 254) return true; // 169.254.0.0/16
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    return false;
+  }
+
+  if (version === 6) {
+    const addr = lower.split("%")[0];
+    if (addr === "::1" || addr === "::") return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(addr) || addr.startsWith("fc00:") || addr.startsWith("fd")) return true;
+    if (/^fe[89ab][0-9a-f]:/.test(addr) || addr.startsWith("fe80:")) return true;
+    return false;
+  }
+
+  return false;
+}
+
+/**
+ * Validates that a URL uses HTTPS and targets a public host (blocks SSRF against
+ * loopback, private RFC1918/ULA/link-local ranges, and .local/.internal domains).
+ */
+export function assertSafePublicHttpsUrl(rawUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid URL: "${rawUrl}"`);
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error(`Unsafe URL scheme "${parsed.protocol}": only https: is allowed.`);
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new Error("URLs with embedded credentials are not allowed.");
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!hostname) {
+    throw new Error("URL must include a valid hostname.");
+  }
+
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "local" ||
+    hostname.endsWith(".local") ||
+    hostname === "internal" ||
+    hostname.endsWith(".internal")
+  ) {
+    throw new Error(`Blocked internal or local hostname: "${hostname}".`);
+  }
+
+  if (isPrivateOrBlockedIp(hostname)) {
+    throw new Error(`Blocked private or loopback IP address: "${hostname}".`);
+  }
+
+  return parsed;
+}
+
+function assertValidFqn(fqn: string): void {
+  if (!FQN_REGEX.test(fqn) || fqn.includes("..")) {
+    throw new Error(`Invalid provider FQN: "${fqn}".`);
+  }
+}
+
+function buildFetchOptions(
+  method: string,
+  headers: Record<string, string>,
+  body?: unknown
+): RequestInit {
+  const upperMethod = method.toUpperCase();
+  const options: RequestInit = {
+    method: upperMethod,
+    headers,
+    signal: AbortSignal.timeout(PAYSH_FETCH_TIMEOUT_MS),
+  };
+  if (body !== undefined && upperMethod !== "GET" && upperMethod !== "HEAD") {
+    options.body = JSON.stringify(body);
+  }
+  return options;
+}
 
 // ── Catalog Functions ──────────────────────────────────────────────────────────
 
@@ -98,7 +212,9 @@ export async function fetchPayshCatalog(): Promise<PayshProvider[]> {
     return catalogCache.providers;
   }
 
-  const response = await fetch(PAYSH_CATALOG_URL);
+  const response = await fetch(PAYSH_CATALOG_URL, {
+    signal: AbortSignal.timeout(PAYSH_FETCH_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`Failed to fetch pay.sh catalog: ${response.status} ${response.statusText}`);
   }
@@ -246,6 +362,7 @@ export async function searchPayshCatalog(
  * First tries the provider's live /openapi.json endpoint, then falls back to catalog metadata.
  */
 export async function fetchProviderDetails(fqn: string): Promise<any> {
+  assertValidFqn(fqn);
   const providers = await fetchPayshCatalog();
   const provider = providers.find(
     (p) => p.fqn.toLowerCase() === fqn.toLowerCase() || p.service_url.toLowerCase().includes(fqn.toLowerCase())
@@ -255,7 +372,8 @@ export async function fetchProviderDetails(fqn: string): Promise<any> {
   if (provider?.service_url) {
     try {
       const openApiUrl = `${provider.service_url.replace(/\/+$/, "")}/openapi.json`;
-      const res = await fetch(openApiUrl, { signal: AbortSignal.timeout(3500) });
+      assertSafePublicHttpsUrl(openApiUrl);
+      const res = await fetch(openApiUrl, { signal: AbortSignal.timeout(PAYSH_FETCH_TIMEOUT_MS) });
       if (res.ok) {
         const spec = await res.json() as any;
         const paths = spec.paths || {};
@@ -296,7 +414,7 @@ export async function fetchProviderDetails(fqn: string): Promise<any> {
   // 2. Try the pay-skills registry URL
   try {
     const url = `${PAYSH_PROVIDER_BASE}/${fqn}.json`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(PAYSH_FETCH_TIMEOUT_MS) });
     if (response.ok) {
       return await response.json();
     }
@@ -458,16 +576,19 @@ export async function fetchEndpointPricing(
   schemaHint?: any;
   error?: string;
 }> {
+  const parsedGateway = assertSafePublicHttpsUrl(gatewayUrl);
   const fullUrl = path ? `${gatewayUrl.replace(/\/$/, "")}/${path.replace(/^\//, "")}` : gatewayUrl;
+  const parsedFull = assertSafePublicHttpsUrl(fullUrl);
+  if (parsedFull.hostname.toLowerCase() !== parsedGateway.hostname.toLowerCase()) {
+    throw new Error("Path cannot redirect to a different host.");
+  }
 
   try {
-    const fetchOptions: RequestInit = {
-      method: method.toUpperCase(),
-      headers: { "Content-Type": "application/json" },
-    };
-    if (body && method.toUpperCase() !== "GET") {
-      fetchOptions.body = JSON.stringify(body);
-    }
+    const fetchOptions = buildFetchOptions(
+      method,
+      { "Content-Type": "application/json" },
+      body
+    );
 
     const response = await fetch(fullUrl, fetchOptions);
 
@@ -528,11 +649,14 @@ export async function getProviderApiDocs(
   );
 
   const serviceUrl = (provider ? provider.service_url : gatewayUrlOrFqn).replace(/\/+$/, "");
+  assertSafePublicHttpsUrl(serviceUrl);
 
   // Fetch OpenAPI spec
   let spec: any = null;
   try {
-    const res = await fetch(`${serviceUrl}/openapi.json`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${serviceUrl}/openapi.json`, {
+      signal: AbortSignal.timeout(PAYSH_FETCH_TIMEOUT_MS),
+    });
     if (res.ok) {
       spec = await res.json();
     }
@@ -542,7 +666,10 @@ export async function getProviderApiDocs(
 
   if (!spec && provider?.fqn) {
     try {
-      const res = await fetch(`${PAYSH_PROVIDER_BASE}/${provider.fqn}.json`, { signal: AbortSignal.timeout(4000) });
+      assertValidFqn(provider.fqn);
+      const res = await fetch(`${PAYSH_PROVIDER_BASE}/${provider.fqn}.json`, {
+        signal: AbortSignal.timeout(PAYSH_FETCH_TIMEOUT_MS),
+      });
       if (res.ok) {
         const provData = await res.json() as any;
         if (provData.openapi_doc && typeof provData.openapi_doc === "object") {
@@ -656,9 +783,32 @@ export async function executePayshRequest(params: {
     walletId,
   } = params;
 
+  const parsedGateway = assertSafePublicHttpsUrl(gatewayUrl);
   const fullUrl = path
     ? `${gatewayUrl.replace(/\/$/, "")}/${path.replace(/^\//, "")}`
     : gatewayUrl;
+  const parsedFull = assertSafePublicHttpsUrl(fullUrl);
+  if (parsedFull.hostname.toLowerCase() !== parsedGateway.hostname.toLowerCase()) {
+    throw new Error("Path cannot redirect to a different host.");
+  }
+
+  // Verify gatewayUrl's hostname belongs to a registered pay.sh catalog provider
+  const catalog = await fetchPayshCatalog();
+  const allowedHosts = new Set<string>();
+  for (const p of catalog) {
+    if (!p.service_url) continue;
+    try {
+      allowedHosts.add(new URL(p.service_url).hostname.toLowerCase());
+    } catch {
+      // Ignore malformed catalog URLs
+    }
+  }
+  if (!allowedHosts.has(parsedGateway.hostname.toLowerCase())) {
+    return {
+      success: false,
+      error: `Gateway host "${parsedGateway.hostname}" is not a registered pay.sh catalog provider.`,
+    };
+  }
 
   // ── Step 1: Initial request → get 402 challenge ────────────────────────────
   const requestHeaders: Record<string, string> = {
@@ -666,13 +816,7 @@ export async function executePayshRequest(params: {
     ...extraHeaders,
   };
 
-  const fetchOptions: RequestInit = {
-    method: method.toUpperCase(),
-    headers: requestHeaders,
-  };
-  if (body && method.toUpperCase() !== "GET") {
-    fetchOptions.body = JSON.stringify(body);
-  }
+  const fetchOptions = buildFetchOptions(method, requestHeaders, body);
 
   let challengeResponse: Response;
   try {
@@ -703,7 +847,22 @@ export async function executePayshRequest(params: {
   }
 
   // Validate the payment request
-  const amountRaw = BigInt(challenge.request.amount);
+  let amountRaw: bigint;
+  try {
+    amountRaw = BigInt(challenge.request.amount);
+  } catch {
+    return {
+      success: false,
+      error: `Invalid payment amount in 402 challenge: "${challenge.request.amount}".`,
+    };
+  }
+  if (amountRaw <= 0n) {
+    return {
+      success: false,
+      error: "Payment amount in 402 challenge must be greater than zero.",
+    };
+  }
+
   const decimals = challenge.request.methodDetails.decimals || USDC_DECIMALS;
   const amountUsd = Number(amountRaw) / Math.pow(10, decimals);
 
@@ -711,6 +870,15 @@ export async function executePayshRequest(params: {
     return {
       success: false,
       error: `API call costs $${amountUsd.toFixed(6)} USDC, which exceeds the per-call limit of $${MAX_PAYSH_CALL_AMOUNT_USDC} USDC.`,
+    };
+  }
+
+  // Verify network when specified
+  const network = challenge.request.methodDetails?.network;
+  if (network && network !== "mainnet-beta" && network !== "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp") {
+    return {
+      success: false,
+      error: `Unsupported payment network: ${network}. Only mainnet-beta is supported.`,
     };
   }
 
@@ -725,6 +893,9 @@ export async function executePayshRequest(params: {
   // Check expiry
   if (challenge.expiresAt) {
     const expiryTime = new Date(challenge.expiresAt).getTime();
+    if (Number.isNaN(expiryTime)) {
+      return { success: false, error: "Invalid payment challenge expiry timestamp." };
+    }
     if (Date.now() > expiryTime) {
       return { success: false, error: "Payment challenge has expired. Please retry." };
     }
@@ -769,13 +940,7 @@ export async function executePayshRequest(params: {
     "X-PAYMENT-ID": challenge.challengeId,
   };
 
-  const paidFetchOptions: RequestInit = {
-    method: method.toUpperCase(),
-    headers: paidRequestHeaders,
-  };
-  if (body && method.toUpperCase() !== "GET") {
-    paidFetchOptions.body = JSON.stringify(body);
-  }
+  const paidFetchOptions = buildFetchOptions(method, paidRequestHeaders, body);
 
   let paidResponse: Response;
   try {

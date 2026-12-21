@@ -15,6 +15,7 @@
 
 export function getTransactionUIHTML(appBaseUrl?: string): string {
   const baseUrl = (appBaseUrl || "http://localhost:8080").replace(/\/+$/, "");
+  const safeBaseUrlJson = JSON.stringify(baseUrl).replace(/</g, "\\u003c");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -298,7 +299,7 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
 (function() {
   'use strict';
 
-  var APP_BASE_URL = '${baseUrl}';
+  var APP_BASE_URL = ${safeBaseUrlJson};
   var LOGO_SVG = '<svg class="tx-logo-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="32,24 64,24 80,44 64,64 32,64 16,44" fill="#38D3C1"/><polygon points="42,43 78,43 60,76" fill="#ffffff" stroke="#38D3C1" stroke-width="4.5" stroke-linejoin="round"/></svg>';
   var isRendered = false;
   var currentTxData = null;
@@ -374,7 +375,7 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
         asset: 'USDC',
         canExecuteInChat: canExec,
         transactionId: txId,
-        checkoutUrl: root.checkoutUrl || (appUrl + '/send/wallet?address=' + encodeURIComponent(addr) + '&amount=' + amt + '&token=USDC')
+        checkoutUrl: root.checkoutUrl || (appUrl + '/send/wallet?address=' + encodeURIComponent(addr) + '&amount=' + encodeURIComponent(amt) + '&token=USDC')
       };
     }
 
@@ -384,7 +385,7 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
         status: 'onramp_order_prepared',
         nairaAmount: nAmt,
         estimatedUsdcReceived: (nAmt / 1500).toFixed(2),
-        checkoutUrl: APP_BASE_URL + '/buy-usdc/naira?amount=' + nAmt
+        checkoutUrl: APP_BASE_URL + '/buy-usdc/naira?amount=' + encodeURIComponent(nAmt)
       };
     }
 
@@ -392,13 +393,14 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
       var txIdStock = root.transactionId;
       var canExecStock = root.canExecuteInChat === true;
       if (canExecStock && !txIdStock) return null;
+      var stockTarget = root.mint || root.stockMint || root.symbol;
       return {
         status: 'buy_order_prepared',
         stockSymbol: root.symbol,
         usdcAmount: Number(root.usdcAmount),
         canExecuteInChat: canExecStock,
         transactionId: txIdStock,
-        checkoutUrl: root.checkoutUrl || (APP_BASE_URL + '/invest/us-stocks?symbol=' + root.symbol + '&amount=' + root.usdcAmount)
+        checkoutUrl: root.checkoutUrl || (APP_BASE_URL + '/invest/us-stocks/' + encodeURIComponent(stockTarget) + '?amount=' + encodeURIComponent(root.usdcAmount) + '&action=buy')
       };
     }
 
@@ -443,9 +445,9 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     html += '  <div class="tx-result-title" style="color:' + (isSuccess ? '#38d3c1' : '#ef4444') + '">' + (isSuccess ? 'Transaction Successful!' : 'Transaction Failed') + '</div>';
 
     if (isSuccess && data.txSignature) {
-      html += '  <div class="tx-result-msg">Signature: ' + truncateAddress(data.txSignature) + '</div>';
-      var solscanUrl = data.solscanUrl || ('https://solscan.io/tx/' + data.txSignature);
-      html += '  <a class="tx-result-link" href="' + escapeAttr(solscanUrl) + '" target="_blank" rel="noopener noreferrer">View on Solscan \\u2197</a>';
+      html += '  <div class="tx-result-msg">Signature: ' + escapeHtml(truncateAddress(data.txSignature)) + '</div>';
+      var solscanUrl = data.solscanUrl || ('https://solscan.io/tx/' + encodeURIComponent(String(data.txSignature)));
+      html += '  <a class="tx-result-link" href="' + escapeAttr(safeHref(solscanUrl)) + '" target="_blank" rel="noopener noreferrer">View on Solscan \\u2197</a>';
     } else if (!isSuccess) {
       var rawErr = data.error || data.message || 'An unknown error occurred.';
       var cleanErr = formatUiErrorMsg(rawErr);
@@ -464,13 +466,13 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     }
     if (str.indexOf('Privy signing failed') !== -1 || str.indexOf('Transaction simulation failed') !== -1) {
       try {
-        var match = str.match(/\{"error":.*\}/);
+        var match = str.match(/\\{"error":.*\\}/);
         if (match) {
           var parsed = JSON.parse(match[0]);
           if (parsed.error) str = parsed.error;
         }
       } catch(e) {}
-      str = str.replace(/^Privy signing failed \(\d+\):\s*/, '').replace(/^Error broadcasting transaction with message:\s*/, '').replace(/^Error:\s*/, '').replace(/\\"/g, '"');
+      str = str.replace(/^Privy signing failed \\(\\d+\\):\\s*/, '').replace(/^Error broadcasting transaction with message:\\s*/, '').replace(/^Error:\\s*/, '').replace(/\\\\"/g, '"');
     }
     return str;
   }
@@ -523,7 +525,7 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     html += '  </div>';
     html += '</div>';
     html += '<div class="tx-footer">';
-    html += '  <a class="tx-btn" id="btnReconnect" href="' + escapeAttr(loginUrl) + '" target="_blank" rel="noopener noreferrer">';
+    html += '  <a class="tx-btn" id="btnReconnect" href="' + escapeAttr(safeHref(loginUrl)) + '" target="_blank" rel="noopener noreferrer">';
     html += '    <span>Reconnect to Corre</span>';
     html += '  </a>';
     html += '  <div class="tx-sec">\\ud83d\\udd12 Non-custodial \\u00b7 Secured by Privy</div>';
@@ -558,8 +560,8 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     var card = document.getElementById('txCard');
     var meta = TX_TITLES[data.status] || { title: 'Transaction', badge: 'Corre' };
     var checkoutUrl = data.checkoutUrl || APP_BASE_URL;
-    var canExecuteInChat = data.canExecuteInChat !== false; // default true unless explicitly false
-    var transactionId = data.transactionId || ('tx_' + Math.random().toString(36).substring(2, 10));
+    var transactionId = data.transactionId ? String(data.transactionId) : '';
+    var canExecuteInChat = data.canExecuteInChat === true && Boolean(transactionId);
 
     var heroAmount = '';
     var heroSub = '';
@@ -635,25 +637,25 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     html += '  <div class="tx-brand">';
     html += '    ' + LOGO_SVG;
     html += '    <div class="tx-brand-text">';
-    html += '      <h2>' + meta.title + '</h2>';
+    html += '      <h2>' + escapeHtml(meta.title) + '</h2>';
     html += '      <div class="tx-subtitle">Corre DeFi and Tokenization</div>';
     html += '    </div>';
     html += '  </div>';
-    html += '  <span class="tx-badge-type">' + meta.badge + '</span>';
+    html += '  <span class="tx-badge-type">' + escapeHtml(meta.badge) + '</span>';
     html += '</div>';
 
     html += '<div class="tx-body">';
     html += '  <div class="tx-amount-hero">';
-    html += '    <div class="amount">' + heroAmount + '</div>';
-    if (heroSub) html += '    <div class="subamount">' + heroSub + '</div>';
+    html += '    <div class="amount">' + escapeHtml(heroAmount) + '</div>';
+    if (heroSub) html += '    <div class="subamount">' + escapeHtml(heroSub) + '</div>';
     html += '  </div>';
 
     if (rows.length > 0) {
       html += '  <div class="tx-details-box">';
       rows.forEach(function(r) {
         html += '    <div class="tx-row">';
-        html += '      <span class="tx-label">' + r.label + '</span>';
-        html += '      <span class="tx-val' + (r.highlight ? ' highlight' : '') + (r.mono ? ' mono' : '') + '">' + r.val + '</span>';
+        html += '      <span class="tx-label">' + escapeHtml(r.label) + '</span>';
+        html += '      <span class="tx-val' + (r.highlight ? ' highlight' : '') + (r.mono ? ' mono' : '') + '">' + escapeHtml(r.val) + '</span>';
         html += '    </div>';
       });
       html += '  </div>';
@@ -668,12 +670,12 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
       html += '    <span>Confirm Transaction</span>';
       html += '  </button>';
       // Secondary fallback deep-link
-      html += '  <a class="tx-btn tx-btn-secondary" id="btnFallback" href="' + escapeAttr(checkoutUrl) + '" target="_blank" rel="noopener noreferrer">';
+      html += '  <a class="tx-btn tx-btn-secondary" id="btnFallback" href="' + escapeAttr(safeHref(checkoutUrl)) + '" target="_blank" rel="noopener noreferrer">';
       html += '    <span>Or open in Corre App</span>';
       html += '  </a>';
     } else {
       // Deep-Link Only
-      html += '  <a class="tx-btn" id="btnApprove" href="' + escapeAttr(checkoutUrl) + '" target="_blank" rel="noopener noreferrer">';
+      html += '  <a class="tx-btn" id="btnApprove" href="' + escapeAttr(safeHref(checkoutUrl)) + '" target="_blank" rel="noopener noreferrer">';
       html += '    <span>Approve in Corre</span>';
       html += '  </a>';
     }
@@ -690,6 +692,7 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
         btnConfirm.addEventListener('click', function(e) {
           if (e) { e.preventDefault(); e.stopPropagation(); }
           var activeId = this.getAttribute('data-txid') || transactionId;
+          if (!activeId) return;
           handleConfirmTransaction(activeId);
         });
       }
@@ -712,7 +715,7 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
 
     // Send execute_transaction request to the host via postMessage
     try {
-      // Method 1: Standard MCP Apps tool invocation via postMessage
+      // Standard MCP Apps tool invocation via postMessage
       window.parent.postMessage({
         jsonrpc: '2.0',
         id: 'exec_' + Date.now(),
@@ -721,13 +724,6 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
           name: 'execute_transaction',
           arguments: { transactionId: transactionId }
         }
-      }, '*');
-
-      // Method 2: OpenAI-specific action format
-      window.parent.postMessage({
-        type: 'action',
-        action: 'execute_transaction',
-        data: { transactionId: transactionId }
       }, '*');
     } catch(e) {
       console.error('Failed to send execute message:', e);
@@ -741,18 +737,37 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
           '<div class="tx-result-icon">\\u23f3</div>' +
           '<div class="tx-result-title" style="color:#f59e0b">Transaction Processing</div>' +
           '<div class="tx-result-msg">The transaction request was sent for signing. Please check your wallet/dashboard for confirmation.</div>' +
-          '<a class="tx-result-link" href="' + escapeAttr(APP_BASE_URL) + '" target="_blank">Open Corre Dashboard</a>' +
+          '<a class="tx-result-link" href="' + escapeAttr(safeHref(APP_BASE_URL)) + '" target="_blank" rel="noopener noreferrer">Open Corre Dashboard</a>' +
           '</div>';
       }
     }, 60000);
   }
 
+  function safeHref(url) {
+    if (typeof url !== 'string') return '#';
+    var trimmed = url.trim();
+    if (/^https?:\\/\\//i.test(trimmed)) {
+      return trimmed;
+    }
+    return '#';
+  }
+
   function escapeAttr(str) {
-    return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return (str === null || str === undefined ? '' : String(str))
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
   }
 
   function escapeHtml(str) {
-    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return (str === null || str === undefined ? '' : String(str))
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function tryExtractAndRender(sourceData) {
@@ -764,34 +779,14 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     return false;
   }
 
-  // Listen to postMessage from host (including execute_transaction results)
-  window.addEventListener('message', function(event) {
-    if (!event || !event.data) return;
-
-    // Check if this is an execution result coming back
-    var data = event.data;
-    if (data && typeof data === 'object') {
-      // Handle result from execute_transaction tool
-      if (data.status === 'transaction_executed' || data.status === 'transaction_failed') {
-        renderTransactionResult(data);
-        return;
-      }
-      // Check nested result in structuredContent or content
-      if (data.structuredContent) {
-        var sc = data.structuredContent;
-        if (sc.status === 'transaction_executed' || sc.status === 'transaction_failed') {
-          renderTransactionResult(sc);
-          return;
-        }
-      }
-    }
-
-    tryExtractAndRender(event.data);
-  });
-
   // Check URL Search Params, Hash, and window.openai
   if (window.location.search) tryExtractAndRender(window.location.search);
-  if (window.location.hash) tryExtractAndRender(decodeURIComponent(window.location.hash));
+  if (window.location.hash) {
+    try {
+      var decodedHash = decodeURIComponent(window.location.hash);
+      tryExtractAndRender(decodedHash.charAt(0) === '#' ? decodedHash.slice(1) : decodedHash);
+    } catch(e) {}
+  }
   if (window.openai) tryExtractAndRender(window.openai);
 
   // ── MCP Apps handshake (required by Claude; ChatGPT uses window.openai above) ──
@@ -811,25 +806,43 @@ export function getTransactionUIHTML(appBaseUrl?: string): string {
     } catch(e) {}
   }
 
-  // Handle the host's response to ui/initialize + tool lifecycle notifications.
+  // Unified postMessage listener: handshake responses, MCP lifecycle notifications,
+  // execute_transaction results, and general payload extraction.
   window.addEventListener('message', function(event) {
-    if (!event || !event.data || typeof event.data !== 'object') return;
+    if (!event || event.source !== window.parent || !event.data) return;
     var msg = event.data;
 
-    // 1. Response to our ui/initialize request -> announce readiness so Claude
-    //    proceeds to send the tool input/result.
-    if (msg.id === initRequestId && (msg.result || msg.error)) {
-      sendInitialized();
-      if (msg.result) tryExtractAndRender(msg.result);
-      return;
+    if (typeof msg === 'object') {
+      // 1. Response to our ui/initialize request -> announce readiness so Claude
+      //    proceeds to send the tool input/result.
+      if (msg.id === initRequestId && (msg.result || msg.error)) {
+        sendInitialized();
+        if (msg.result) tryExtractAndRender(msg.result);
+        return;
+      }
+
+      // 2. Standard MCP Apps tool lifecycle notifications carry the payload in params
+      //    (ui/notifications/tool-result, ui/notifications/tool-input).
+      if (typeof msg.method === 'string' && msg.method.indexOf('ui/notifications/') === 0) {
+        if (msg.params) tryExtractAndRender(msg.params);
+        return;
+      }
+
+      // 3. Handle result from execute_transaction tool
+      if (msg.status === 'transaction_executed' || msg.status === 'transaction_failed') {
+        renderTransactionResult(msg);
+        return;
+      }
+      if (msg.structuredContent) {
+        var sc = msg.structuredContent;
+        if (sc.status === 'transaction_executed' || sc.status === 'transaction_failed') {
+          renderTransactionResult(sc);
+          return;
+        }
+      }
     }
 
-    // 2. Standard MCP Apps tool lifecycle notifications carry the payload in params
-    //    (ui/notifications/tool-result, ui/notifications/tool-input).
-    if (typeof msg.method === 'string' && msg.method.indexOf('ui/notifications/') === 0) {
-      if (msg.params) tryExtractAndRender(msg.params);
-      return;
-    }
+    tryExtractAndRender(msg);
   });
 
   var initAttempts = 0;

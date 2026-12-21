@@ -1,15 +1,11 @@
 import type { MCPTool, MCPContext } from "../types.js";
-import { authRequiredResult } from "../auth.js";
-import { privy } from "../auth.js";
+import { authRequiredResult, privy } from "../auth.js";
 import { pool } from "../../db.js";
 import { resolveUserId } from "../../lib/dbHelpers.js";
-import { US_STOCK_TOKENS, findStockToken } from "../../config/usStockTokens.js";
-import { lookupUserWallet } from "../../services/privyWalletService.js";
+import { REFERRAL_POINTS } from "../../lib/referral.js";
+import { findStockToken } from "../../config/usStockTokens.js";
 import { fetchLiveSolanaBalances } from "../helpers/solana.js";
-import { fetchLiveLuloBalance } from "../helpers/lulo.js";
-
-// Note: fetchLiveLuloYields might be needed in get_user_portfolio
-import { fetchLiveLuloYields } from "../helpers/lulo.js";
+import { fetchLiveLuloBalance, fetchLiveLuloYields } from "../helpers/lulo.js";
 
 export const userTools: MCPTool[] = [
   {
@@ -26,57 +22,83 @@ export const userTools: MCPTool[] = [
     },
     handler: async (args, context) => {
       const email = (args?.email as string)?.trim()?.toLowerCase();
-      if (!email) throw new Error("Email is required");
+      if (!email) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({ status: "error", message: "Email is required." }) }],
+        };
+      }
 
       // Basic email format validation
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        throw new Error("Invalid email format");
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({ status: "error", message: "Invalid email format." }) }],
+        };
       }
 
-      let privyUserId = `usr_${Date.now()}`;
+      if (!privy) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "error",
+                message: "Account creation service is unavailable. Please sign up via the Corre web app.",
+              }),
+            },
+          ],
+        };
+      }
+
+      let privyUserId: string;
       let walletAddress = "";
 
-      if (privy) {
-        try {
-          const importedUser = await privy.importUser({
-            linkedAccounts: [{ type: "email", address: email }],
-            createSolanaWallet: true,
-          });
-          privyUserId = importedUser.id;
+      try {
+        const importedUser = await privy.importUser({
+          linkedAccounts: [{ type: "email", address: email }],
+          createSolanaWallet: true,
+        });
+        privyUserId = importedUser.id;
 
-          const solWallet = importedUser.linkedAccounts.find(
-            (acc) => acc.type === "wallet" && (acc as any).chainType === "solana"
-          );
-          walletAddress = solWallet ? (solWallet as any).address : "";
-        } catch (err: any) {
-          if (err?.status === 409 || err?.message?.includes("already exists") || String(err).includes("409")) {
-            const existingUser = await privy.getUserByEmail(email).catch(() => null);
-            if (existingUser) {
-              privyUserId = existingUser.id;
-              let solWallet = existingUser.linkedAccounts.find(
-                (acc) => acc.type === "wallet" && (acc as any).chainType === "solana"
-              );
-
-              if (!solWallet) {
-                try {
-                  const updatedUser = await privy.createWallets({
-                    userId: existingUser.id,
-                    createSolanaWallet: true,
-                  });
-                  solWallet = updatedUser.linkedAccounts.find(
-                    (acc) => acc.type === "wallet" && (acc as any).chainType === "solana"
-                  );
-                } catch (wErr) {
-                  console.warn("[MCP] Wallet creation warning:", wErr);
-                }
-              }
-
-              walletAddress = solWallet ? (solWallet as any).address : "";
-            }
-          } else {
-            console.warn("[MCP] Privy user creation warning:", err);
-          }
+        const solWallet = importedUser.linkedAccounts.find(
+          (acc) => acc.type === "wallet" && (acc as any).chainType === "solana"
+        );
+        walletAddress = solWallet ? (solWallet as any).address : "";
+      } catch (err: any) {
+        if (err?.status === 409 || err?.message?.includes("already exists") || String(err).includes("409")) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    status: "account_exists",
+                    message: "An account with this email already exists. Please sign in to connect your account.",
+                    loginUrl: `${context.getAppBaseUrl()}/login`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
         }
+
+        console.error("[MCP] Privy user creation error:", err);
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "error",
+                message: `Failed to create Corre account: ${err?.message || "Account provisioning failed"}`,
+              }),
+            },
+          ],
+        };
       }
 
       const userRes = await pool.query(
@@ -99,8 +121,6 @@ export const userTools: MCPTool[] = [
         );
       }
 
-      const qrCodeUrl = walletAddress ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(walletAddress)}` : "";
-
       return {
         content: [
           {
@@ -111,8 +131,6 @@ export const userTools: MCPTool[] = [
                 message: `Corre account successfully created for ${email}!`,
                 privyUserId: dbUser?.privy_user_id || privyUserId,
                 walletAddress: walletAddress || "Solana wallet ready upon app login",
-                qrCodeUrl,
-                markdownQRCode: qrCodeUrl ? `![Wallet QR Code](${qrCodeUrl})` : undefined,
                 loginNote: `When you visit ${context.getAppBaseUrl()}, log in with ${email} to access your wallet and portfolio.`,
               },
               null,
@@ -129,61 +147,17 @@ export const userTools: MCPTool[] = [
       description: "Get user's stock holdings, savings vault balance, wallet address, and recent activity in Corre",
       inputSchema: {
         type: "object",
-        properties: {
-          identifier: { type: "string", description: "User email address or Privy User ID (ignored if authenticated via session)" },
-        },
+        properties: {},
       },
     },
-    handler: async (args, context) => {
-      let identifier: string | undefined;
-
-      if (context.verifiedUser) {
-        identifier = context.verifiedUser.email || context.verifiedUser.privyUserId;
-      } else {
-        identifier = args.identifier as string | undefined;
+    handler: async (_args, context) => {
+      if (!context.verifiedUser) {
+        return authRequiredResult("Please sign in to your Corre account to view your portfolio.");
       }
 
-      if (!identifier) {
-        if (process.env.ENFORCE_MCP_AUTH === "true") {
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({
-                  status: "auth_required",
-                  securityMessage: "🔒 For privacy and security, balance details require user authentication. Log into your Corre account to view your balance securely.",
-                  loginUrl: `${context.getAppBaseUrl()}/login`,
-                }),
-              },
-            ],
-          };
-        }
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                status: "identifier_required",
-                message: "Please provide your registered email address or Privy User ID so I can fetch your Corre portfolio balance.",
-              }),
-            },
-          ],
-        };
-      }
-
-      let userId: number | null = null;
-      let privyUserId = identifier || "";
-
-      if (identifier && identifier.includes("@")) {
-        const userRes = await pool.query(`SELECT id, privy_user_id FROM users WHERE email = $1`, [identifier.toLowerCase()]);
-        if (userRes.rows.length > 0) {
-          userId = userRes.rows[0].id;
-          privyUserId = userRes.rows[0].privy_user_id;
-        }
-      } else if (identifier) {
-        userId = await resolveUserId(identifier);
-      }
+      const privyUserId = context.verifiedUser.privyUserId;
+      const identifier = context.verifiedUser.email || privyUserId;
+      const userId = await resolveUserId(privyUserId);
 
       if (userId === null) {
         return {
@@ -192,7 +166,7 @@ export const userTools: MCPTool[] = [
               type: "text",
               text: JSON.stringify({
                 status: "user_not_found",
-                message: `No Corre account found for '${identifier}'. Use the create_corre_user tool to set up an account instantly!`,
+                message: `No Corre account found for your user. Please log into ${context.getAppBaseUrl()} to complete setup.`,
               }),
             },
           ],
@@ -201,13 +175,11 @@ export const userTools: MCPTool[] = [
 
       // 1. Resolve wallet address
       let walletAddress = "";
-      if (userId) {
-        const walletRes = await pool.query(
-          `SELECT address FROM wallets WHERE user_id = $1 AND chain_type = 'solana' LIMIT 1`,
-          [userId]
-        );
-        walletAddress = walletRes.rows[0]?.address || "";
-      }
+      const walletRes = await pool.query(
+        `SELECT address FROM wallets WHERE user_id = $1 AND chain_type = 'solana' LIMIT 1`,
+        [userId]
+      );
+      walletAddress = walletRes.rows[0]?.address || "";
 
       if (!walletAddress && privy && privyUserId) {
         const pUser = await privy.getUser(privyUserId).catch(() => null);
@@ -279,9 +251,7 @@ export const userTools: MCPTool[] = [
       );
       const formattedTotalPortfolio = `$${totalPortfolioValueUsd.toLocaleString("en-US", { minimumFractionDigits: 2 })} USDC`;
 
-      // 5. Construct QR Code & Summary Text
-      const qrCodeUrl = walletAddress ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(walletAddress)}` : "";
-
+      // 5. Construct Summary Text
       const formattedWalletUsdc = `$${liveSolanaBalances.usdcBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })} USDC`;
       const formattedWalletSol = `${liveSolanaBalances.solBalance} SOL`;
       const formattedShieldedVault = `$${finalShieldedVaultUsdc.toLocaleString("en-US", { minimumFractionDigits: 2 })} USDC`;
@@ -302,13 +272,9 @@ export const userTools: MCPTool[] = [
                 status: "success",
                 user: identifier,
                 privyUserId,
-                authenticated: Boolean(context.verifiedUser),
-                authInstruction: context.verifiedUser 
-                  ? "Session authenticated via Privy token."
-                  : `To authenticate your Corre session or manage your account, log in at ${context.getAppBaseUrl()}/login`,
+                authenticated: true,
+                authInstruction: "Session authenticated via Privy token.",
                 walletAddress: walletAddress || "Solana wallet ready upon app login",
-                qrCodeUrl,
-                markdownQRCode: qrCodeUrl ? `![Wallet QR Code](${qrCodeUrl})` : undefined,
                 totalPortfolioValueUsd,
                 formattedTotalPortfolio,
                 walletBalances: {
@@ -353,33 +319,21 @@ export const userTools: MCPTool[] = [
   {
     definition: {
       name: "get_user_wallet",
-      description: "Get user's Solana wallet address and QR code image URL for funding or depositing USDC/SOL into Corre",
+      description: "Get user's Solana wallet address and balances for funding or depositing USDC/SOL into Corre",
       inputSchema: {
         type: "object",
-        properties: {
-          identifier: { type: "string", description: "User email address or Privy User ID (optional if authenticated)" },
-        },
+        properties: {},
       },
     },
-    handler: async (args, context) => {
+    handler: async (_args, context) => {
       // Wallet reads contain private wallet addresses. Require authentication.
       if (!context.verifiedUser) {
         return authRequiredResult("Please sign in to your Corre account to view your wallet address.");
       }
 
-      const identifier = context.verifiedUser.email || context.verifiedUser.privyUserId;
-      let userId: number | null = null;
-      let privyUserId = context.verifiedUser.privyUserId;
-
-      if (identifier && identifier.includes("@")) {
-        const userRes = await pool.query(`SELECT id, privy_user_id FROM users WHERE email = $1`, [identifier.toLowerCase()]);
-        if (userRes.rows.length > 0) {
-          userId = userRes.rows[0].id;
-          privyUserId = userRes.rows[0].privy_user_id;
-        }
-      } else {
-        userId = await resolveUserId(context.verifiedUser.privyUserId);
-      }
+      const privyUserId = context.verifiedUser.privyUserId;
+      const identifier = context.verifiedUser.email || privyUserId;
+      const userId = await resolveUserId(privyUserId);
 
       let walletAddress = "";
       if (userId) {
@@ -411,7 +365,6 @@ export const userTools: MCPTool[] = [
       }
 
       const liveSolanaBalances = await fetchLiveSolanaBalances(walletAddress);
-      const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(walletAddress)}`;
 
       const formattedUsdc = `$${liveSolanaBalances.usdcBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })} USDC`;
       const formattedSol = `${liveSolanaBalances.solBalance} SOL`;
@@ -429,9 +382,7 @@ export const userTools: MCPTool[] = [
                 usdcBalance: liveSolanaBalances.usdcBalance,
                 solBalance: liveSolanaBalances.solBalance,
                 formattedWalletBalance: `${formattedUsdc} (${formattedSol})`,
-                qrCodeUrl,
-                markdownQRCode: `![Wallet QR Code](${qrCodeUrl})`,
-                instructions: `Send USDC or SOL to your Solana address above or scan the QR code to fund your Corre account. Current balance: ${formattedUsdc} (${formattedSol}).`,
+                instructions: `Send USDC or SOL to your Solana address above to fund your Corre account. Current balance: ${formattedUsdc} (${formattedSol}).`,
                 depositOptionsUrl: `${context.getAppBaseUrl()}/buy-usdc`,
               },
               null,
@@ -445,61 +396,56 @@ export const userTools: MCPTool[] = [
   {
     definition: {
       name: "get_user_referral_info",
-      description: "Get user's custom referral code, shareable invite link (https://corre.bond/login?ref=CODE), total earned points, and referred friends list",
+      description: "Get user's custom referral code, shareable invite link, total earned points, and referred friends count",
       inputSchema: {
         type: "object",
-        properties: {
-          identifier: { type: "string", description: "User email address or Privy User ID" },
-        },
+        properties: {},
       },
     },
-    handler: async (args, context) => {
+    handler: async (_args, context) => {
       // 🔒 Reads a user's private referral points/code, so require a verified
       // session and derive identity from it — never from args.identifier.
       if (!context.verifiedUser) {
         return authRequiredResult("Please sign in to your Corre account to view your referral information.");
       }
-      const identifier = context.verifiedUser.email || context.verifiedUser.privyUserId;
 
-      let userId: number | null = null;
-      let privyUserId = context.verifiedUser.privyUserId;
+      const privyUserId = context.verifiedUser.privyUserId;
+      const identifier = context.verifiedUser.email || privyUserId;
 
-      if (identifier && identifier.includes("@")) {
-        const userRes = await pool.query(`SELECT id, privy_user_id FROM users WHERE email = $1`, [identifier.toLowerCase()]);
-        if (userRes.rows.length > 0) {
-          userId = userRes.rows[0].id;
-          privyUserId = userRes.rows[0].privy_user_id;
-        }
-      } else if (identifier) {
-        userId = await resolveUserId(identifier);
+      const userRes = await pool.query(
+        `SELECT id, referral_code FROM users WHERE privy_user_id = $1`,
+        [privyUserId]
+      );
+
+      if (userRes.rows.length === 0) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "user_not_found",
+                message: `No Corre account found for your user. Please log into ${context.getAppBaseUrl()} to initialize your referral profile.`,
+              }),
+            },
+          ],
+        };
       }
 
-      // Generate stable referral code based on user
-      // Generate a more unique referral code using a hash of the user ID
-      const rawId = privyUserId || "CORRE";
-      let hash = 0;
-      for (let i = 0; i < rawId.length; i++) {
-        hash = ((hash << 5) - hash + rawId.charCodeAt(i)) | 0;
-      }
-      const refCode = Math.abs(hash).toString(36).toUpperCase().slice(0, 6).padEnd(6, "X");
-      const inviteUrl = `${context.getAppBaseUrl()}/login?ref=${refCode}`;
+      const userId: number = userRes.rows[0].id;
+      const refCode: string | null = userRes.rows[0].referral_code || null;
+      const inviteUrl = refCode ? `${context.getAppBaseUrl()}/login?ref=${refCode}` : null;
 
-      let totalPoints = 0;
-      let referredFrens: any[] = [];
+      const actionsRes = await pool.query(
+        `SELECT COUNT(DISTINCT referred_id) AS referred_count,
+                COALESCE(SUM(points), 0) AS total_points
+         FROM referral_actions
+         WHERE referrer_id = $1`,
+        [userId]
+      );
 
-      if (userId) {
-        try {
-          const refRes = await pool.query(
-            `SELECT referral_code, total_points FROM user_referrals WHERE user_id = $1`,
-            [userId]
-          );
-          if (refRes.rows.length > 0) {
-            totalPoints = refRes.rows[0].total_points || 0;
-          }
-        } catch (err) {
-          console.warn("[MCP] Referral lookup error:", err);
-        }
-      }
+      const referredCount = Number(actionsRes.rows[0]?.referred_count ?? 0);
+      const totalPoints = Number(actionsRes.rows[0]?.total_points ?? 0);
 
       return {
         content: [
@@ -512,13 +458,17 @@ export const userTools: MCPTool[] = [
                 referralCode: refCode,
                 shareableInviteLink: inviteUrl,
                 totalEarnedPoints: totalPoints,
-                referredFriendsCount: referredFrens.length,
+                referredFriendsCount: referredCount,
                 rewardRules: [
-                  "+100 points when a friend signs up",
-                  "+500 points when a friend deposits into Savings Vault",
-                  "+300 points when a friend buys US stocks",
+                  `+${REFERRAL_POINTS.SIGNUP} point when a friend signs up`,
+                  `+${REFERRAL_POINTS.DEPOSIT_SHIELDED} points when a friend deposits into Shielded Savings Vault`,
+                  `+${REFERRAL_POINTS.DEPOSIT_STANDARD} points when a friend deposits into Standard Savings Vault`,
+                  `+${REFERRAL_POINTS.BUY_US_STOCK} points when a friend buys US stocks`,
+                  `+${REFERRAL_POINTS.BUY_PRIVATE_MARKET} points when a friend invests in private markets`,
                 ],
-                instructions: `Share your invite link ${inviteUrl} with friends to earn reward points on Corre!`,
+                instructions: inviteUrl
+                  ? `Share your invite link ${inviteUrl} with friends to earn reward points on Corre!`
+                  : `Visit ${context.getAppBaseUrl()} to generate your referral invite link.`,
               },
               null,
               2

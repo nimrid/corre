@@ -1,8 +1,30 @@
 /**
  * Generates self-contained HTML for in-chat authentication modal (ui://corre/auth)
  */
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function getSafeLoginHref(appBaseUrl?: string): string {
+  const candidate = (appBaseUrl || "http://localhost:8080").trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return `${candidate}/login`;
+    }
+  } catch {
+    // Invalid URL -> fall back to safe href
+  }
+  return "#";
+}
+
 export function getAuthUIHTML(appBaseUrl?: string): string {
-  const baseUrl = (appBaseUrl || "http://localhost:8080").replace(/\/+$/, "");
+  const loginHref = escapeHtmlAttr(getSafeLoginHref(appBaseUrl));
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -185,6 +207,13 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
     color: #38d3c1;
     display: none;
   }
+
+  .email-error {
+    margin-top: 8px;
+    font-size: 12px;
+    color: #ef4444;
+    display: none;
+  }
 </style>
 </head>
 <body>
@@ -206,7 +235,7 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
     <div class="auth-title">Authentication Required</div>
     <div class="auth-msg">Please log in to your Corre account or enter your email to authorize in-chat actions.</div>
 
-    <a class="auth-btn" href="${baseUrl}/login" target="_blank" rel="noopener noreferrer">
+    <a class="auth-btn" href="${loginHref}" target="_blank" rel="noopener noreferrer">
       <span>Log in to Corre Account ↗</span>
     </a>
 
@@ -217,6 +246,7 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
       <button type="button" class="email-btn" id="btnOnboard">Create Account & Continue</button>
     </div>
 
+    <div class="email-error" id="emailError" role="alert"></div>
     <div class="status-res" id="statusRes">Creating wallet & account...</div>
   </div>
 </div>
@@ -225,18 +255,33 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
 (function() {
   var btnOnboard = document.getElementById('btnOnboard');
   var emailInput = document.getElementById('emailInput');
+  var emailError = document.getElementById('emailError');
   var statusRes = document.getElementById('statusRes');
+
+  if (emailInput && emailError) {
+    emailInput.addEventListener('input', function() {
+      emailError.textContent = '';
+      emailError.style.display = 'none';
+    });
+  }
 
   if (btnOnboard) {
     btnOnboard.addEventListener('click', function() {
       var email = (emailInput ? emailInput.value : '').trim();
       if (!email || !email.includes('@')) {
-        alert('Please enter a valid email address.');
+        if (emailError) {
+          emailError.textContent = 'Please enter a valid email address.';
+          emailError.style.display = 'block';
+        }
         return;
       }
 
+      if (emailError) {
+        emailError.textContent = '';
+        emailError.style.display = 'none';
+      }
       statusRes.style.display = 'block';
-      statusRes.innerText = 'Creating account for ' + email + '...';
+      statusRes.textContent = 'Creating account for ' + email + '...';
       btnOnboard.disabled = true;
 
       try {
@@ -272,7 +317,7 @@ export function getAuthUIHTML(appBaseUrl?: string): string {
   }
 
   window.addEventListener('message', function(event) {
-    if (!event || !event.data || typeof event.data !== 'object') return;
+    if (!event || event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
     var msg = event.data;
     // Response to our ui/initialize request -> announce readiness so Claude reveals the iframe.
     if (msg.id === initRequestId && (msg.result || msg.error)) {

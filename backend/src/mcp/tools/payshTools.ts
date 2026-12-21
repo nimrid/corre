@@ -158,8 +158,10 @@ export const payshTools: MCPTool[] = [
           }
         };
 
-        // Format results concisely
-        const results = providers.map((p) => ({
+        // Format results concisely (cap to 25 items max)
+        const MAX_SEARCH_RESULTS = 25;
+        const cappedProviders = providers.slice(0, MAX_SEARCH_RESULTS);
+        const results = cappedProviders.map((p) => ({
           name: p.title,
           fqn: p.fqn,
           category: p.category,
@@ -187,7 +189,9 @@ export const payshTools: MCPTool[] = [
               text: JSON.stringify(
                 {
                   status: "success",
-                  totalResults: results.length,
+                  totalResults: providers.length,
+                  returnedResults: results.length,
+                  ...(providers.length > MAX_SEARCH_RESULTS ? { truncated: true } : {}),
                   query: query || undefined,
                   category: category || undefined,
                   apis: results,
@@ -674,6 +678,28 @@ export const payshTools: MCPTool[] = [
             });
         }
 
+        const MAX_RESPONSE_BODY_CHARS = 16_000;
+        const TRUNCATION_SUFFIX = "... [truncated]";
+        let apiResponse: any = result.responseBody;
+        let responseTruncated = false;
+
+        if (typeof apiResponse === "string") {
+          if (apiResponse.length > MAX_RESPONSE_BODY_CHARS) {
+            apiResponse =
+              apiResponse.slice(0, MAX_RESPONSE_BODY_CHARS - TRUNCATION_SUFFIX.length) +
+              TRUNCATION_SUFFIX;
+            responseTruncated = true;
+          }
+        } else if (apiResponse !== undefined && apiResponse !== null) {
+          const serialized = JSON.stringify(apiResponse);
+          if (serialized.length > MAX_RESPONSE_BODY_CHARS) {
+            apiResponse =
+              serialized.slice(0, MAX_RESPONSE_BODY_CHARS - TRUNCATION_SUFFIX.length) +
+              TRUNCATION_SUFFIX;
+            responseTruncated = true;
+          }
+        }
+
         return {
           content: [
             {
@@ -681,7 +707,8 @@ export const payshTools: MCPTool[] = [
               text: JSON.stringify(
                 {
                   status: "success",
-                  apiResponse: result.responseBody,
+                  apiResponse,
+                  ...(responseTruncated ? { responseTruncated: true } : {}),
                   payment: {
                     amountPaidUsd: result.amountPaidUsd,
                     formattedAmount: `$${result.amountPaidUsd?.toFixed(6)} USDC`,

@@ -10,12 +10,26 @@ import { getMcpConnectorUrl, getMcpResourceUrl } from "./urls.js";
 interface SessionEntry {
   server: Server;
   transport: SSEServerTransport;
-  // Mutable holder so a token refresh is visible to the already-connected
-  // server's tool handler (which reads it via a getter closure).
+  // Mutable holder so initial unauthenticated → authenticated OAuth upgrade is
+  // visible to the already-connected server's tool handler (via getter closure).
   authToken?: string;
+  lastActivity: number;
 }
 
+const MAX_SSE_SESSIONS = 200;
+const SSE_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const sessions = new Map<string, SessionEntry>();
+
+const sseCleanupInterval = setInterval(() => {
+  const now = Date.now();
+  for (const [id, entry] of sessions.entries()) {
+    if (now - entry.lastActivity > SSE_IDLE_TIMEOUT_MS) {
+      sessions.delete(id);
+      Promise.allSettled([entry.transport.close(), entry.server.close()]).catch(() => {});
+    }
+  }
+}, 5 * 60 * 1000);
+sseCleanupInterval.unref();
 
 // ── Unified MCP Transport Handler (SSE + Streamable HTTP) ────────────────────
 // Handles both the legacy SSE transport (GET → stream, POST /mcp/messages)
@@ -104,13 +118,23 @@ export async function handleMcpRequest(req: Request, res: Response) {
 
 async function handleMcpSse(req: Request, res: Response) {
   try {
-    const authToken = (req.headers.authorization || req.headers["x-privy-token"] || req.headers["x-user-token"]) as string | undefined;
+    if (sessions.size >= MAX_SSE_SESSIONS) {
+      res.status(503).json({ error: "Too many active MCP SSE sessions" });
+      return;
+    }
+
+    const authToken = ((req.headers.authorization || req.headers["x-privy-token"] || req.headers["x-user-token"]) as string | undefined)?.trim();
     // Derive the connector URL from the request (x-forwarded-* aware) so the
     // Claude widget domain hash matches the public URL the user connected with.
     const connectorUrl = getMcpConnectorUrl(req);
-    const session: SessionEntry = { server: null as unknown as Server, transport: null as unknown as SSEServerTransport, authToken };
+    const session: SessionEntry = {
+      server: null as unknown as Server,
+      transport: null as unknown as SSEServerTransport,
+      authToken,
+      lastActivity: Date.now(),
+    };
     // Pass a getter that always reads the LATEST token from the session entry,
-    // so post-OAuth refreshes are honored without rebinding the transport.
+    // so an anonymous→authenticated OAuth bind is honored without rebinding.
     const server = createMcpServer(() => session.authToken, connectorUrl);
     const transport = new SSEServerTransport("/mcp/messages", res);
     session.server = server;
@@ -119,8 +143,14 @@ async function handleMcpSse(req: Request, res: Response) {
     await server.connect(transport);
     sessions.set(transport.sessionId, session);
 
-    req.on("close", () => {
+    req.on("close", async () => {
       sessions.delete(transport.sessionId);
+      try {
+        await transport.close();
+        await server.close();
+      } catch (err) {
+        console.error("[MCP] SSE cleanup error:", err);
+      }
     });
   } catch (err) {
     console.error("[MCP] SSE connection error:", err);
@@ -145,16 +175,21 @@ export async function handleMcpMessages(req: Request, res: Response) {
     return;
   }
 
-  // 🔄 TOKEN UPDATE: After OAuth reconnect, the host sends the new access_token
-  // in the Authorization header of subsequent tool calls. The existing SSE
-  // session (keyed by sessionId) still holds the old token, so update it in
-  // place. The already-connected server reads this value via its getter closure,
-  // so no transport rebind is needed (rebinding would break the live stream).
-  const incomingToken = (req.headers.authorization || req.headers["x-privy-token"] || req.headers["x-user-token"]) as string | undefined;
-  if (incomingToken && incomingToken !== session.authToken) {
-    console.log(`[MCP] Updating token for session ${sessionId.substring(0, 8)}...`);
-    session.authToken = incomingToken;
+  // 🔒 Bind token if session started anonymously, or reject if a different
+  // non-empty token is presented for an already-authenticated SSE session.
+  const incomingToken = ((req.headers.authorization || req.headers["x-privy-token"] || req.headers["x-user-token"]) as string | undefined)?.trim();
+  if (incomingToken) {
+    if (session.authToken && incomingToken !== session.authToken) {
+      res.status(403).json({ error: "Session token mismatch" });
+      return;
+    }
+    if (!session.authToken) {
+      console.log(`[MCP] Binding token for session ${sessionId.substring(0, 8)}...`);
+      session.authToken = incomingToken;
+    }
   }
+
+  session.lastActivity = Date.now();
 
   // 🔒 Transport-level auth check for Claude (and any MCP client following the
   // standard spec). Only apply to protected tool calls — public tools (quotes,
@@ -166,6 +201,7 @@ export async function handleMcpMessages(req: Request, res: Response) {
   const isToolCall = body?.method === "tools/call";
   const toolName = isToolCall ? body?.params?.name : null;
   const protectedTools = [
+    "create_corre_user",
     "get_user_portfolio",
     "get_user_wallet",
     "prepare_buy_usdc_naira",
@@ -177,9 +213,13 @@ export async function handleMcpMessages(req: Request, res: Response) {
     "prepare_savings_withdraw",
     "execute_transaction",
     "get_user_referral_info",
-    "create_stock_limit_order",
-    "create_stock_dca_schedule",
     "get_pending_withdrawals",
+    "paysh_call_api",
+    "get_supported_banks",
+    "validate_bank_account",
+    "get_saved_bank_accounts",
+    "save_bank_account",
+    "get_offramp_order_status",
   ];
 
   if (isToolCall && toolName && protectedTools.includes(toolName) && !session.authToken) {
@@ -195,5 +235,12 @@ export async function handleMcpMessages(req: Request, res: Response) {
     return;
   }
 
-  await session.transport.handlePostMessage(req, res, req.body);
+  try {
+    await session.transport.handlePostMessage(req, res, req.body);
+  } catch (err) {
+    console.error("[MCP] SSE message handling error:", err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Failed to process MCP message" });
+    }
+  }
 }
