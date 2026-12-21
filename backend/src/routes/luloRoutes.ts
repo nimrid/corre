@@ -5,6 +5,10 @@ import { requirePrivyAuth } from "../middleware/privyAuth.js";
 const router = Router();
 
 const LULO_BASE_URL = "https://api.lulo.fi";
+const LULO_TIMEOUT_MS = 10_000;
+
+let lastKnownPoolsJson: string | null = null;
+let lastKnownPoolsAt = 0;
 
 const ALLOWED_GENERATE_ACTIONS = new Set([
   "deposit",
@@ -35,7 +39,11 @@ async function proxyLulo(
       headers.set("Content-Type", "application/json");
     }
 
-    const upstream = await fetch(url, { ...init, headers });
+    const upstream = await fetch(url, {
+      ...init,
+      headers,
+      signal: AbortSignal.timeout(LULO_TIMEOUT_MS),
+    });
     const text = await upstream.text();
     res.status(upstream.status);
     res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json");
@@ -46,9 +54,38 @@ async function proxyLulo(
   }
 }
 
-// Public pool APYs (cached 60s)
+// Public pool APYs (cached 60s, with last-known-good fallback on upstream timeout)
 router.get("/pools", cacheResponse(60_000), async (_req: Request, res: Response) => {
-  await proxyLulo(`${LULO_BASE_URL}/v1/pool.getPools`, { method: "GET" }, res);
+  const apiKey = getLuloApiKey();
+  if (!apiKey) {
+    res.status(503).json({ error: "Lulo API key is not configured on the server." });
+    return;
+  }
+
+  try {
+    const upstream = await fetch(`${LULO_BASE_URL}/v1/pool.getPools`, {
+      method: "GET",
+      headers: { "x-api-key": apiKey },
+      signal: AbortSignal.timeout(LULO_TIMEOUT_MS),
+    });
+    const text = await upstream.text();
+    if (upstream.ok) {
+      lastKnownPoolsJson = text;
+      lastKnownPoolsAt = Date.now();
+    }
+    res.status(upstream.status);
+    res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json");
+    res.send(text);
+  } catch (err) {
+    console.error("[LuloProxy] /pools upstream request failed:", err);
+    if (lastKnownPoolsJson && Date.now() - lastKnownPoolsAt < 6 * 60 * 60 * 1000) {
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("X-Lulo-Cache", "stale");
+      res.status(200).send(lastKnownPoolsJson);
+      return;
+    }
+    res.status(502).json({ error: "Lulo API is temporarily unreachable" });
+  }
 });
 
 // User account summary
