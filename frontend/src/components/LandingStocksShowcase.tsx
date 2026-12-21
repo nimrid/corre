@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { US_STOCK_TOKENS } from "@/config/usStockTokens";
 import { fetchSunriseStocks } from "@/services/sunriseService";
+import { apiUrl } from "@/services/apiClient";
 import { CheckCircle2 } from "lucide-react";
-
-const LOGOKIT_TOKEN = import.meta.env.VITE_LOGOKIT_API_KEY as string;
 
 interface ShowcaseItem {
   symbol: string;
@@ -18,7 +17,7 @@ const cleanTicker = (symbol: string) =>
     .toUpperCase();
 
 const logoUrl = (symbol: string) =>
-  `https://img.logokit.com/ticker/${cleanTicker(symbol)}?token=${LOGOKIT_TOKEN}`;
+  apiUrl(`/market/logo/${encodeURIComponent(cleanTicker(symbol))}`);
 
 const StockLogo = ({ symbol, icon }: { symbol: string; icon?: string | null }) => {
   const [primaryError, setPrimaryError] = useState(false);
@@ -38,7 +37,7 @@ const StockLogo = ({ symbol, icon }: { symbol: string; icon?: string | null }) =
     );
   }
 
-  if (LOGOKIT_TOKEN && !fallbackError) {
+  if (!fallbackError) {
     return (
       <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center border border-border shrink-0 overflow-hidden">
         <img

@@ -63,32 +63,3 @@ export const getArcPublicClient = () => {
     transport: http(getArcRpcUrl()),
   });
 };
-
-/**
- * Arc Testnet
- */
-export const arcTestnet = defineChain({
-  id: ARC_TESTNET_CHAIN_ID,
-  name: "Arc Testnet",
-  network: "arc-testnet",
-  nativeCurrency: {
-    name: "USD Coin",
-    symbol: "USDC",
-    decimals: 18,
-  },
-  rpcUrls: {
-    default: {
-      http: [import.meta.env.VITE_ARC_TESTNET_RPC || "https://rpc.testnet.arc.io"],
-    },
-    public: {
-      http: ["https://rpc.testnet.arc.io"],
-    },
-  },
-  blockExplorers: {
-    default: {
-      name: "ArcScan Testnet",
-      url: "https://testnet.explorer.arc.io",
-    },
-  },
-  testnet: true,
-});

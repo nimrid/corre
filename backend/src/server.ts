@@ -18,6 +18,7 @@ import pajSessionRoutes from "./routes/pajSessionRoutes.js";
 import luloRoutes from "./routes/luloRoutes.js";
 import marketProxyRoutes from "./routes/marketProxyRoutes.js";
 import pajRampRoutes from "./routes/pajRampRoutes.js";
+import privateMarketRoutes from "./routes/privateMarketRoutes.js";
 import heliusWebhookRoutes from "./routes/heliusWebhook.js";
 import privyWebhookRoutes from "./routes/privyWebhook.js";
 import pajWebhookRoutes from "./routes/pajWebhook.js";
@@ -351,6 +352,7 @@ app.use("/paj-session", apiLimiter, pajSessionRoutes);
 app.use("/lulo", apiLimiter, luloRoutes);
 app.use("/market", apiLimiter, marketProxyRoutes);
 app.use("/paj-ramp", apiLimiter, pajRampRoutes);
+app.use("/investments/private-market", apiLimiter, privateMarketRoutes);
 app.use("/admin", adminRoutes);
 app.use("/rpc", rpcRoutes);
 

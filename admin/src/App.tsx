@@ -66,14 +66,35 @@ function Dashboard() {
   const [timeframe, setTimeframe] = useState<'daily' | 'monthly'>('daily');
   const [currentView, setCurrentView] = useState<'overview' | 'users'>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [adminKey, setAdminKey] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('corre_admin_key') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [keyInput, setKeyInput] = useState('');
+  const [authError, setAuthError] = useState('');
 
   useEffect(() => {
+    if (!adminKey) {
+      setLoading(false);
+      return;
+    }
     const fetchStats = async () => {
+      setLoading(true);
+      setAuthError('');
       try {
         const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
         const res = await fetch(`${apiUrl}/admin/stats`, {
-          headers: { 'x-admin-key': import.meta.env.VITE_ADMIN_KEY || '' },
+          headers: { 'x-admin-key': adminKey },
         });
+        if (res.status === 401 || res.status === 403) {
+          sessionStorage.removeItem('corre_admin_key');
+          setAdminKey('');
+          setAuthError('Invalid admin key. Please try again.');
+          return;
+        }
         const data = await res.json();
         if (data.error) {
           console.error("API Error:", data.error);
@@ -87,17 +108,24 @@ function Dashboard() {
       }
     };
     fetchStats();
-  }, []);
+  }, [adminKey]);
 
   useEffect(() => {
+    if (!adminKey) return;
     if (currentView === 'users' && usersList.length === 0) {
       const fetchUsers = async () => {
         setLoadingUsers(true);
         try {
           const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
           const res = await fetch(`${apiUrl}/admin/users`, {
-            headers: { 'x-admin-key': import.meta.env.VITE_ADMIN_KEY || '' },
+            headers: { 'x-admin-key': adminKey },
           });
+          if (res.status === 401 || res.status === 403) {
+            sessionStorage.removeItem('corre_admin_key');
+            setAdminKey('');
+            setAuthError('Session unauthorized. Please re-enter admin key.');
+            return;
+          }
           const data = await res.json();
           setUsersList(data);
         } catch (err) {
@@ -108,7 +136,58 @@ function Dashboard() {
       };
       fetchUsers();
     }
-  }, [currentView]);
+  }, [currentView, adminKey]);
+
+  if (!adminKey) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 font-sans">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = keyInput.trim();
+            if (!trimmed) return;
+            try {
+              sessionStorage.setItem('corre_admin_key', trimmed);
+            } catch {
+              // Ignore storage errors
+            }
+            setAdminKey(trimmed);
+            setKeyInput('');
+          }}
+          className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm space-y-5"
+        >
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+              Corre Admin
+            </p>
+            <h1 className="text-2xl font-semibold text-slate-900">Sign in</h1>
+            <p className="text-sm text-slate-500">
+              Enter your admin access key for this browser session.
+            </p>
+          </div>
+          {authError && (
+            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {authError}
+            </p>
+          )}
+          <input
+            type="password"
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            placeholder="Admin API key"
+            autoComplete="current-password"
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+          />
+          <button
+            type="submit"
+            className="w-full rounded-full bg-slate-900 text-white py-2.5 text-sm font-medium hover:bg-slate-800 transition-colors"
+          >
+            Unlock Dashboard
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen bg-[#F8FAFC] overflow-hidden font-sans">

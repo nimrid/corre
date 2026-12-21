@@ -4,6 +4,7 @@ import { pool } from "../db.js";
 import { resolveUserId } from "../lib/dbHelpers.js";
 import { invalidateCache } from "../lib/responseCache.js";
 import { recordReferralAction, REFERRAL_POINTS } from "../lib/referral.js";
+import { verifyConfirmedSolanaTx } from "../lib/verifySolanaTx.js";
 
 type StockBody = {
   privyUserId: string;
@@ -206,7 +207,12 @@ export async function createStockPurchase(req: Request, res: Response) {
 
     await client.query("COMMIT");
 
-    await recordReferralAction(userId, "BUY_US_STOCK", REFERRAL_POINTS.BUY_US_STOCK);
+    const verified = await verifyConfirmedSolanaTx(body.txSignature);
+    if (verified) {
+      await recordReferralAction(userId, "BUY_US_STOCK", REFERRAL_POINTS.BUY_US_STOCK);
+    } else {
+      console.warn("[StockPurchase] Skipping referral points — unverified txSignature.");
+    }
 
     invalidateCache(`/stocks/history/${body.privyUserId}`);
     invalidateCache(`/stock-history/${body.privyUserId}`);

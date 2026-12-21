@@ -14,6 +14,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { clampNonNegativeNumber } from "@/utils/investingHelpers";
+import { apiFetch } from "@/services/apiClient";
 
 interface InvestmentHistoryItem {
   id: string;
@@ -71,11 +72,7 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
 
   useEffect(() => {
     if (ventureId === "nilep-palm-oil") {
-      fetch(
-        `${
-          import.meta.env.VITE_BACKEND_URL || "http://localhost:4000"
-        }/investments/private-market/${ventureId}/stats`
-      )
+      apiFetch(`/investments/private-market/${encodeURIComponent(ventureId)}/stats`)
         .then((res) => res.json())
         .then((data) => {
           if (typeof data.totalInvested === "number") {
@@ -88,11 +85,7 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
 
   useEffect(() => {
     if (user?.id && ventureId === "nilep-palm-oil") {
-      fetch(
-        `${
-          import.meta.env.VITE_BACKEND_URL || "http://localhost:4000"
-        }/investments/private-market/history/${user.id}`
-      )
+      apiFetch(`/investments/private-market/history/${encodeURIComponent(user.id)}`)
         .then((res) => res.json())
         .then((data) => {
           if (Array.isArray(data)) {
@@ -203,21 +196,16 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
 
     try {
       setSubmitting(true);
-      const res = await fetch(
-        `${
-          import.meta.env.VITE_BACKEND_URL || "http://localhost:4000"
-        }/investments/private-market`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            privyUserId: user.id,
-            investmentId: ventureId,
-            amount,
-            receiptImageUrl: uploadedImageUrl,
-          }),
-        }
-      );
+      const res = await apiFetch("/investments/private-market", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          privyUserId: user.id,
+          investmentId: ventureId,
+          amount,
+          receiptImageUrl: uploadedImageUrl,
+        }),
+      });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to submit investment");

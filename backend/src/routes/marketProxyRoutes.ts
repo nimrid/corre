@@ -132,5 +132,36 @@ router.get("/tokens/*", cacheResponse(15_000), async (req: Request, res: Respons
   );
 });
 
+// ── LogoKit Stock Logo Proxy ─────────────────────────────────────────────────
+
+const TICKER_RE = /^[A-Za-z0-9.-]{1,12}$/;
+
+router.get("/logo/:ticker", async (req: Request, res: Response) => {
+  const ticker = req.params.ticker?.trim() || "";
+  if (!TICKER_RE.test(ticker)) {
+    res.status(400).json({ error: "Invalid ticker" });
+    return;
+  }
+
+  const token = (process.env.LOGOKIT_API_KEY || process.env.VITE_LOGOKIT_API_KEY || "").trim();
+  const url = `https://img.logokit.com/ticker/${encodeURIComponent(ticker)}${
+    token ? `?token=${encodeURIComponent(token)}` : ""
+  }`;
+
+  try {
+    const upstream = await fetch(url);
+    if (!upstream.ok) {
+      res.status(upstream.status).end();
+      return;
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader("Content-Type", upstream.headers.get("content-type") || "image/png");
+    res.setHeader("Cache-Control", "public, max-age=86400, immutable");
+    res.send(buf);
+  } catch {
+    res.status(502).end();
+  }
+});
+
 export default router;
 

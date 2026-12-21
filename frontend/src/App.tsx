@@ -59,7 +59,18 @@ const queryClient = new QueryClient();
 const App = () => {
   const { ready, authenticated, user, getAccessToken } = usePrivy();
   const { addSigners } = useSigners();
-  const { sessionExpired, setSessionExpired } = useSessionMonitor();
+  const {
+    sessionExpired,
+    setSessionExpired,
+    lockReason,
+    warningSecondsLeft,
+    staySignedIn,
+    signOutNow,
+  } = useSessionMonitor({
+    onSessionLocked: () => {
+      queryClient.clear();
+    },
+  });
 
   // Register Privy access token provider synchronously before child effects fire
   setAuthTokenProvider(ready && authenticated ? getAccessToken : null);
@@ -169,7 +180,14 @@ const App = () => {
             <Sonner />
             <BrowserRouter>
               <ScrollToTop />
-              <SessionExpiredModal open={sessionExpired} onOpenChange={setSessionExpired} />
+              <SessionExpiredModal
+                open={sessionExpired}
+                onOpenChange={setSessionExpired}
+                lockReason={lockReason}
+                warningSecondsLeft={warningSecondsLeft}
+                onStaySignedIn={staySignedIn}
+                onSignOutNow={signOutNow}
+              />
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/login" element={<Login />} />
