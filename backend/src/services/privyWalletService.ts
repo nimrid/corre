@@ -17,11 +17,18 @@ import { resolveUserId } from "../lib/dbHelpers.js";
 import { invalidateCache } from "../lib/responseCache.js";
 import { recordReferralAction, REFERRAL_POINTS } from "../lib/referral.js";
 import { findStockToken, getStockDecimals } from "../config/usStockTokens.js";
+import {
+  getSunriseQuote,
+  executeSunriseQuote,
+  getSunriseOrderByTx,
+  listSunriseStocks,
+  SunriseApiError,
+  USDC_MINT,
+} from "./sunriseService.js";
 import crypto from "crypto";
 import canonicalize from "canonicalize";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
-const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDC_DECIMALS = 6;
 const LULO_REFERRER = (process.env.LULO_REFERRER || "597T8XMSLJkt39cmTivoQdEBKyufXGipC2nKeJSzPmHe").trim();
 const LULO_BASE_URL = "https://api.lulo.fi";
@@ -87,6 +94,8 @@ export interface PendingTransaction {
   stockSymbol?: string;
   stockName?: string;
   stockMint?: string;
+  stockDecimals?: number;
+  provider?: "sunrise" | "jupiter";
   sharesAmount?: number;
   outAmountRaw?: string;
   jupiterRequestId?: string;
@@ -777,7 +786,7 @@ async function postPrivyWalletRpc(
 export async function checkGasSponsorship(
   privyUserId: string,
   amountUSD: number,
-  backendUrl: string
+  _backendUrl = ""
 ): Promise<{ sponsored: boolean; feePayerAddress?: string }> {
   try {
     const { checkGasSponsorshipEligibility, checkCircuitBreaker } = await import("../middleware/gasSponsorship.js");
@@ -890,14 +899,40 @@ export async function executePendingTransaction(
     };
 
     if (pending.type === "stock_buy" || pending.type === "stock_sell") {
-      // Direct Jupiter V2 Order + Execute flow (exact match to frontend useTradeDialog.ts)
-      const stockResult = await executeJupiterStockOrder(pending, markBeforeBroadcast);
-      txSignature = stockResult.txSignature;
-      if (stockResult.outAmountRaw) {
-        pending.outAmountRaw = stockResult.outAmountRaw;
-      }
-      if (stockResult.requestId) {
-        pending.jupiterRequestId = stockResult.requestId;
+      if (pending.provider === "jupiter") {
+        // Legacy xStocks fallback (Jupiter V2 Order + Execute)
+        const stockResult = await executeJupiterStockOrder(pending, markBeforeBroadcast);
+        txSignature = stockResult.txSignature;
+        if (stockResult.outAmountRaw) {
+          pending.outAmountRaw = stockResult.outAmountRaw;
+        }
+        if (stockResult.requestId) {
+          pending.jupiterRequestId = stockResult.requestId;
+        }
+      } else {
+        const isBuy = pending.type === "stock_buy";
+        const sunriseResult = await executeSunriseStockOrder(
+          pending.walletId,
+          pending.walletAddress,
+          pending,
+          isBuy,
+          pending.id,
+          pending.privyUserId,
+          markBeforeBroadcast
+        );
+        if (!sunriseResult.success || !sunriseResult.signature) {
+          return {
+            success: false,
+            error: sunriseResult.error || "Failed to execute Sunrise stock order.",
+          };
+        }
+        txSignature = sunriseResult.signature;
+        if (sunriseResult.outAmountRaw) {
+          pending.outAmountRaw = sunriseResult.outAmountRaw;
+        }
+        if (sunriseResult.quoteId) {
+          pending.jupiterRequestId = sunriseResult.quoteId;
+        }
       }
     } else {
       let base64Tx: string;
@@ -1081,7 +1116,7 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
       }
       const stockName = pending.stockName || stockConfig?.name || pending.stockSymbol || "Tokenized US Stock";
       const stockSymbol = pending.stockSymbol || stockConfig?.symbol || "STOCK";
-      const decimals = getStockDecimals(stockMint);
+      const decimals = pending.stockDecimals ?? getStockDecimals(stockMint);
       const sharesAmountStr = pending.outAmountRaw
         ? (Number(pending.outAmountRaw) / (10 ** decimals)).toString()
         : (pending.sharesAmount ? pending.sharesAmount.toString() : null);
@@ -1108,7 +1143,7 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
           pending.walletAddress || null,
           txSignature,
           pending.jupiterRequestId || null,
-          "invest_buy",
+          pending.provider === "jupiter" ? "invest_buy" : "sunrise_rfq_buy",
         ]
       );
 
@@ -1164,7 +1199,7 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
           pending.walletAddress || null,
           txSignature,
           pending.jupiterRequestId || null,
-          "invest_sell",
+          pending.provider === "jupiter" ? "invest_sell" : "sunrise_rfq_sell",
         ]
       );
 
@@ -1206,9 +1241,272 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
   }
 }
 
+export interface SunriseStockOrderParams {
+  stockMint?: string;
+  stockSymbol?: string;
+  stockDecimals?: number;
+  usdcAmount?: number;
+  sharesAmount?: number;
+}
+
+export interface SunriseStockOrderResult {
+  success: boolean;
+  signature?: string;
+  amountOut?: number;
+  outAmountRaw?: string;
+  quoteId?: string;
+  error?: string;
+}
+
+/**
+ * Executes a tokenized US stock/ETF buy or sell order via Sunrise Equities RFQ:
+ * 1. Resolves mint & decimals from params or live Sunrise catalog.
+ * 2. Checks gas sponsorship eligibility.
+ * 3. Fetches Sunrise quote (with optional server-side sponsor partial signature).
+ * 4. Signs the transaction via Privy Wallet RPC (`signViaPrivy`).
+ * 5. Submits and polls `executeSunriseQuote` until filled or settled.
+ */
+export async function executeSunriseStockOrder(
+  walletId: string,
+  userWalletAddress: string,
+  params: SunriseStockOrderParams,
+  isBuy: boolean,
+  idempotencyKey: string,
+  privyUserId: string,
+  onBeforeBroadcast?: () => Promise<void>
+): Promise<SunriseStockOrderResult> {
+  let stockMint = params.stockMint?.trim() || "";
+  let stockDecimals = params.stockDecimals;
+  let estimatedUsd = typeof params.usdcAmount === "number" && Number.isFinite(params.usdcAmount) ? params.usdcAmount : 0;
+
+  if (!stockMint || stockDecimals == null || (!isBuy && estimatedUsd <= 0)) {
+    const stocks = await listSunriseStocks().catch(() => []);
+    const matched = stockMint
+      ? stocks.find((s) => s.address === stockMint)
+      : params.stockSymbol
+        ? stocks.find((s) => s.symbol.toUpperCase() === params.stockSymbol!.trim().toUpperCase())
+        : undefined;
+    if (matched) {
+      if (!stockMint) stockMint = matched.address;
+      if (stockDecimals == null) stockDecimals = matched.decimals;
+      if (!isBuy && estimatedUsd <= 0 && matched.usdPrice && params.sharesAmount) {
+        estimatedUsd = matched.usdPrice * params.sharesAmount;
+      }
+    }
+  }
+
+  if (!stockMint) {
+    return { success: false, error: "Stock mint address is missing from order parameters." };
+  }
+
+  const resolvedDecimals = stockDecimals ?? 8;
+  const fromToken = isBuy ? USDC_MINT : stockMint;
+  const toToken = isBuy ? stockMint : USDC_MINT;
+  const outDecimals = isBuy ? resolvedDecimals : USDC_DECIMALS;
+
+  let rawFromAmount: number;
+  if (isBuy) {
+    if (!params.usdcAmount || !Number.isFinite(params.usdcAmount) || params.usdcAmount <= 0) {
+      return { success: false, error: "Invalid USDC amount for stock buy order." };
+    }
+    rawFromAmount = Math.round(params.usdcAmount * 10 ** USDC_DECIMALS);
+  } else {
+    if (!params.sharesAmount || !Number.isFinite(params.sharesAmount) || params.sharesAmount <= 0) {
+      return { success: false, error: "Invalid shares amount for stock sell order." };
+    }
+    rawFromAmount = Math.round(params.sharesAmount * 10 ** resolvedDecimals);
+  }
+
+  if (rawFromAmount <= 0) {
+    return { success: false, error: "Order amount is too small to execute." };
+  }
+
+  const fromAmount = String(rawFromAmount);
+  const gasSponsor = await checkGasSponsorship(privyUserId, estimatedUsd);
+  const sponsorGas = gasSponsor.sponsored;
+
+  let quoteResp: Awaited<ReturnType<typeof getSunriseQuote>>;
+  try {
+    quoteResp = await getSunriseQuote({
+      fromToken,
+      toToken,
+      fromAmount,
+      fromAddress: userWalletAddress,
+      toAddress: userWalletAddress,
+      sponsorGas,
+    });
+  } catch (err: any) {
+    if (err instanceof SunriseApiError) {
+      return { success: false, error: err.message };
+    }
+    throw err;
+  }
+
+  // Prefer the selected quote (with transactionToSign if sponsor-signed), or first quote carrying unsignedTransaction
+  let selectedQuote: {
+    quoteId: string;
+    routeName: string;
+    toAmount: string;
+    providerRequestId?: string;
+  } | null = null;
+  let txToSign = "";
+
+  if (quoteResp.quote && (quoteResp.quote.transactionToSign || quoteResp.quote.unsignedTransaction)) {
+    selectedQuote = quoteResp.quote;
+    txToSign = quoteResp.quote.transactionToSign || quoteResp.quote.unsignedTransaction || "";
+  } else {
+    const fallbackQuote = quoteResp.quotes.find((q) => Boolean(q.unsignedTransaction));
+    if (fallbackQuote?.unsignedTransaction) {
+      selectedQuote = fallbackQuote;
+      txToSign = fallbackQuote.unsignedTransaction;
+    }
+  }
+
+  if (!selectedQuote || !txToSign) {
+    const rfqUnavailable = quoteResp.unavailableRoutes.find((r) => r.routeName === "rfq-fill")
+      ?? quoteResp.unavailableRoutes[0];
+    if (rfqUnavailable?.code === "market_closed") {
+      return {
+        success: false,
+        error: "US equity market is currently closed (open Sun 8:00 PM – Fri 8:00 PM ET). Please try again when trading resumes.",
+      };
+    }
+    return {
+      success: false,
+      error: rfqUnavailable?.message || "No Sunrise trading route is currently available for this stock. Market may be closed or paused.",
+    };
+  }
+
+  const signedTransaction = await signViaPrivy(walletId, txToSign, idempotencyKey);
+  await onBeforeBroadcast?.();
+
+  const execRequest = {
+    quoteId: selectedQuote.quoteId,
+    routeName: selectedQuote.routeName,
+    providerRequestId: selectedQuote.providerRequestId,
+    signedTransaction,
+  };
+
+  let capturedOpenTx: string | null = null;
+  const maxAttempts = 30;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let execRes: Awaited<ReturnType<typeof executeSunriseQuote>> | null = null;
+    try {
+      execRes = await executeSunriseQuote(execRequest);
+    } catch {
+      execRes = null;
+    }
+
+    if (!execRes || execRes.statusCode >= 500 || execRes.statusCode === 429) {
+      if (execRes?.payload?.error?.code === "bad_gateway" && attempt >= 4) {
+        return {
+          success: false,
+          error: execRes.payload.error.message || "Sunrise gateway error while executing order.",
+        };
+      }
+      const retrySec = execRes?.retryAfter ? Number(execRes.retryAfter) : NaN;
+      const waitMs = Number.isFinite(retrySec) && retrySec > 0 ? Math.min(retrySec * 1000, 5000) : 2000;
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+
+    if (execRes.statusCode === 403 || execRes.statusCode === 409 || execRes.statusCode === 422) {
+      return {
+        success: false,
+        error: execRes.payload?.error?.message || `Sunrise order could not be executed (${execRes.statusCode}).`,
+      };
+    }
+
+    if (execRes.statusCode === 410 && capturedOpenTx) {
+      const lookup = await getSunriseOrderByTx(capturedOpenTx).catch(() => null);
+      const found = lookup?.orders?.[0];
+      if (found) {
+        const status = found.status;
+        if (status === "CANCELLED" || status === "REFUNDED" || status === "FAILED") {
+          return {
+            success: false,
+            error: `Order ${String(status).toLowerCase()}. No trade occurred — your funds remain in your wallet.`,
+          };
+        }
+        const sig = found.details?.fillTxHash || found.details?.openTxHash || capturedOpenTx;
+        const deliveredRaw = found.details?.deliveredAmountRaw ?? selectedQuote.toAmount;
+        return {
+          success: true,
+          signature: sig,
+          amountOut: Number(deliveredRaw) / 10 ** outDecimals,
+          outAmountRaw: String(deliveredRaw),
+          quoteId: selectedQuote.quoteId,
+        };
+      }
+    }
+
+    if (!execRes.payload?.success || !execRes.payload?.data) {
+      return {
+        success: false,
+        error: execRes.payload?.error?.message || `Sunrise order execution failed (${execRes.statusCode}).`,
+      };
+    }
+
+    const data = execRes.payload.data;
+    const order = Array.isArray(data.orders) ? data.orders[0] : undefined;
+    const txFromOrder = order?.details?.openTxHash ?? data.txHash ?? null;
+    if (txFromOrder && !capturedOpenTx) {
+      capturedOpenTx = txFromOrder;
+    }
+
+    if (data.done) {
+      if (order) {
+        const status = order.status;
+        if (status === "CANCELLED" || status === "REFUNDED" || status === "FAILED") {
+          return {
+            success: false,
+            error: `Order ${String(status).toLowerCase()}. No trade occurred — your funds remain in your wallet.`,
+          };
+        }
+        const signature = order.details?.fillTxHash || order.details?.openTxHash || data.txHash || order.orderId || "";
+        const deliveredRaw = order.details?.deliveredAmountRaw ?? selectedQuote.toAmount;
+        return {
+          success: true,
+          signature,
+          amountOut: Number(deliveredRaw) / 10 ** outDecimals,
+          outAmountRaw: String(deliveredRaw),
+          quoteId: selectedQuote.quoteId,
+        };
+      }
+
+      const signature = data.txHash || capturedOpenTx || "";
+      return {
+        success: true,
+        signature,
+        amountOut: Number(selectedQuote.toAmount) / 10 ** outDecimals,
+        outAmountRaw: String(selectedQuote.toAmount),
+        quoteId: selectedQuote.quoteId,
+      };
+    }
+
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+
+  if (capturedOpenTx) {
+    return {
+      success: true,
+      signature: capturedOpenTx,
+      amountOut: Number(selectedQuote.toAmount) / 10 ** outDecimals,
+      outAmountRaw: String(selectedQuote.toAmount),
+      quoteId: selectedQuote.quoteId,
+    };
+  }
+
+  return {
+    success: false,
+    error: "Timed out waiting for Sunrise order settlement. Please check your order history.",
+  };
+}
+
 /**
  * Executes a tokenized stock swap (buy/sell) using the exact Jupiter v2 Order and Execute endpoints
- * matching frontend `useTradeDialog.ts`.
+ * matching frontend `useTradeDialog.ts` (used for legacy non-Sunrise xStock holdings).
  */
 export async function executeJupiterStockOrder(
   pending: PendingTransaction,
