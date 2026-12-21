@@ -20,6 +20,8 @@ interface CachedResponse {
   statusCode: number;
   body: unknown;
   expiresAt: number;
+  isJson?: boolean;
+  contentType?: string;
 }
 
 const MAX_CACHE_ENTRIES = 1000;
@@ -37,7 +39,13 @@ export function getCached(key: string): CachedResponse | null {
   return entry;
 }
 
-export function setCached(key: string, body: unknown, ttlMs: number, statusCode = 200): void {
+export function setCached(
+  key: string,
+  body: unknown,
+  ttlMs: number,
+  statusCode = 200,
+  options?: { isJson?: boolean; contentType?: string },
+): void {
   if (store.has(key)) {
     store.delete(key);
   }
@@ -46,7 +54,13 @@ export function setCached(key: string, body: unknown, ttlMs: number, statusCode 
     if (oldestKey === undefined) break;
     store.delete(oldestKey);
   }
-  store.set(key, { statusCode, body, expiresAt: Date.now() + ttlMs });
+  store.set(key, {
+    statusCode,
+    body,
+    expiresAt: Date.now() + ttlMs,
+    isJson: options?.isJson,
+    contentType: options?.contentType,
+  });
 }
 
 /**
@@ -95,19 +109,46 @@ export function cacheResponse(
 
     if (cached) {
       res.setHeader("X-Cache", "HIT");
-      res.status(cached.statusCode).json(cached.body);
+      if (cached.contentType) {
+        res.setHeader("Content-Type", cached.contentType);
+      }
+      if (cached.isJson !== false) {
+        res.status(cached.statusCode).json(cached.body);
+      } else {
+        res.status(cached.statusCode).send(cached.body);
+      }
       return;
     }
 
-    // Intercept res.json to capture the response
+    // Intercept both res.json and res.send to capture JSON, string, and Buffer responses
+    let intercepted = false;
     const originalJson = res.json.bind(res);
-    res.json = (body: unknown) => {
+    const originalSend = res.send.bind(res);
+
+    const recordResponse = (body: unknown, isJson: boolean) => {
+      if (intercepted) return;
+      intercepted = true;
       if (res.statusCode >= 200 && res.statusCode < 300) {
-        setCached(key, body, ttlMs, res.statusCode);
+        const rawContentType = res.getHeader("Content-Type");
+        const contentType = Array.isArray(rawContentType)
+          ? rawContentType.join("; ")
+          : typeof rawContentType === "string"
+            ? rawContentType
+            : undefined;
+        setCached(key, body, ttlMs, res.statusCode, { isJson, contentType });
       }
       res.setHeader("X-Cache", "MISS");
+    };
+
+    res.json = (body: unknown) => {
+      recordResponse(body, true);
       return originalJson(body);
     };
+
+    res.send = ((body?: unknown) => {
+      recordResponse(body, false);
+      return originalSend(body);
+    }) as Response["send"];
 
     next();
   };

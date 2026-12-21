@@ -10,7 +10,7 @@
  * reusing the existing infrastructure in privyWalletService.ts.
  */
 
-import type { MCPTool, MCPContext } from "../types.js";
+import type { MCPTool } from "../types.js";
 import { authRequiredResult } from "../auth.js";
 import { lookupUserWallet } from "../../services/privyWalletService.js";
 import {

@@ -16,6 +16,6 @@ const router = Router();
 
 router.get("/pending", requirePrivyAuth, validateQuery(PendingWithdrawalsQuerySchema), getPendingWithdrawals);
 router.post("/pending", requirePrivyAuth, validateBody(CreateWithdrawalSchema), requireMatchingBodyUser("privyUserId", false), createPendingWithdrawal);
-router.post("/complete", requirePrivyAuth, validateBody(CompleteWithdrawalSchema), completePendingWithdrawal);
+router.post("/complete", requirePrivyAuth, validateBody(CompleteWithdrawalSchema), requireMatchingBodyUser("privyUserId"), completePendingWithdrawal);
 
 export default router;

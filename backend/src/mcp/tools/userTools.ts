@@ -1,4 +1,4 @@
-import type { MCPTool, MCPContext } from "../types.js";
+import type { MCPTool } from "../types.js";
 import { authRequiredResult, privy } from "../auth.js";
 import { pool } from "../../db.js";
 import { resolveUserId } from "../../lib/dbHelpers.js";

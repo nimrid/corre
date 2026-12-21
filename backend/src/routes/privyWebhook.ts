@@ -72,22 +72,17 @@ router.post("/privy/transactions", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "Invalid JSON body" });
   }
 
-  if (
-    !event ||
-    typeof event !== "object" ||
-    typeof event.type !== "string" ||
-    !event.type.trim() ||
-    !event.data ||
-    typeof event.data !== "object"
-  ) {
-    return res.status(400).json({ error: "Invalid webhook payload: missing event type or data" });
+  if (!event || typeof event !== "object" || typeof event.type !== "string" || !event.type.trim()) {
+    return res.status(400).json({ error: "Invalid webhook payload: missing event type" });
   }
 
   const { type, data } = event;
   const transactionId =
-    typeof data.transaction_id === "string" ? data.transaction_id.trim() : "";
+    data && typeof data === "object" && typeof data.transaction_id === "string"
+      ? data.transaction_id.trim()
+      : "";
   if (!transactionId) {
-    return res.status(400).json({ error: "Invalid webhook payload: missing transaction_id" });
+    return res.status(200).json({ received: true, ignored: true });
   }
 
   console.log(`[Privy Webhook] Received event: ${type} (tx: ${transactionId})`);
@@ -134,6 +129,8 @@ async function handleTransactionBroadcasted(data: any) {
          VALUES ($1, $2, $3, $4, 'broadcasted', NOW(), NOW())
          ON CONFLICT (transaction_id)
          DO UPDATE SET
+           wallet_id           = COALESCE(NULLIF(privy_transactions.wallet_id, ''), EXCLUDED.wallet_id),
+           caip2               = COALESCE(NULLIF(privy_transactions.caip2, ''), EXCLUDED.caip2),
            status              = 'broadcasted',
            user_operation_hash = COALESCE(EXCLUDED.user_operation_hash, privy_transactions.user_operation_hash),
            updated_at          = NOW()`,
@@ -157,6 +154,8 @@ async function handleTransactionConfirmed(data: any) {
          VALUES ($1, $2, $3, $4, $5, 'confirmed', NOW(), NOW(), NOW())
          ON CONFLICT (transaction_id)
          DO UPDATE SET
+           wallet_id        = COALESCE(NULLIF(privy_transactions.wallet_id, ''), EXCLUDED.wallet_id),
+           caip2            = COALESCE(NULLIF(privy_transactions.caip2, ''), EXCLUDED.caip2),
            status           = 'confirmed',
            transaction_hash = COALESCE(EXCLUDED.transaction_hash, privy_transactions.transaction_hash),
            confirmed_at     = NOW(),

@@ -64,7 +64,7 @@ export const savingsTools: MCPTool[] = [
         properties: {},
       },
     },
-    handler: async (args: Record<string, any>, context: MCPContext) => {
+    handler: async (_args: Record<string, any>, context: MCPContext) => {
       const yields = await fetchLiveLuloYields();
       return {
         content: [

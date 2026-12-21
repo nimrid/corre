@@ -12,6 +12,7 @@ import {
   checkCircuitBreaker,
   checkGasSponsorshipEligibility,
 } from "../middleware/gasSponsorship.js";
+import { assertWalletOwnedByUser } from "./withdrawalController.js";
 
 function handleSunriseError(res: Response, err: unknown, fallbackMsg: string) {
   if (err instanceof SunriseApiError) {
@@ -105,6 +106,19 @@ export async function createSunriseQuote(req: Request, res: Response) {
   const privyUserId = req.privyUserId;
 
   try {
+    if (fromAddress) {
+      const owned = await assertWalletOwnedByUser(privyUserId, fromAddress);
+      if (!owned) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: "forbidden",
+            message: "Forbidden: wallet does not belong to authenticated user",
+          },
+        });
+      }
+    }
+
     // Check gas sponsorship eligibility when sponsorship is requested and wallet is provided
     let canSponsor = Boolean(sponsorGas && fromAddress);
     let sponsorshipReason: string | undefined;
@@ -201,6 +215,17 @@ export async function getSunriseOrders(req: Request, res: Response) {
   }
 
   try {
+    const owned = await assertWalletOwnedByUser(req.privyUserId, walletAddress);
+    if (!owned) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "forbidden",
+          message: "Forbidden: wallet does not belong to authenticated user",
+        },
+      });
+    }
+
     const data = await listSunriseOrders({ walletAddress, status, cursor });
     return res.json({ success: true, data });
   } catch (err) {

@@ -49,7 +49,12 @@ function getPrivyAuthPrivateKey(): string | undefined {
 }
 
 function getSolanaRpc(): string {
-  let rpc = process.env.VITE_SOLANA_RPC || process.env.VITE_HELIUS_RPC_URL || "https://api.mainnet-beta.solana.com";
+  const rpc =
+    process.env.SOLANA_RPC_URL ||
+    process.env.HELIUS_RPC_URL ||
+    process.env.VITE_SOLANA_RPC ||
+    process.env.VITE_HELIUS_RPC_URL ||
+    "https://api.mainnet-beta.solana.com";
   return rpc.trim().replace(/^['"]|['"]$/g, "").trim();
 }
 
@@ -221,12 +226,18 @@ async function getPrivyWalletDetails(
     const pUser = await privy.getUser(privyUserId).catch(() => null);
     if (!pUser || !pUser.linkedAccounts) return null;
 
-    const solWallets = pUser.linkedAccounts.filter(
-      (a: any) =>
-        (a.type === "wallet" || a.type === "solana") &&
-        ((a as any).chainType === "solana" || (a as any).chain_type === "solana" || ((a as any).address && !(a as any).chainType)) &&
-        ((a as any).walletClientType === "privy" || (a as any).wallet_client_type === "privy")
-    );
+    const solWallets = pUser.linkedAccounts.filter((a: any) => {
+      const isWalletType = a.type === "wallet" || a.type === "solana";
+      const chainType = String(a.chainType || a.chain_type || "").toLowerCase();
+      const addr = typeof a.address === "string" ? a.address.trim() : "";
+      const isSolanaChain =
+        chainType !== "ethereum" &&
+        !addr.toLowerCase().startsWith("0x") &&
+        (chainType === "solana" || (chainType === "" && Boolean(addr)));
+      const isPrivyClient =
+        a.walletClientType === "privy" || a.wallet_client_type === "privy";
+      return isWalletType && isSolanaChain && isPrivyClient;
+    });
 
     console.log(`[PrivyWallet] Found ${solWallets.length} embedded Solana wallets for Privy user ${privyUserId}`);
 
@@ -371,11 +382,13 @@ export async function buildUsdcTransferTx(
   // Ensure the recipient's USDC associated token account exists. If it does not,
   // TransferChecked fails simulation with InvalidAccountData. The idempotent
   // instruction is a no-op when the ATA already exists, so it's always safe to include.
+  // Use senderPubkey (NOT payerPubkey/feePayerAddress) as the ATA rent payer so
+  // sponsored transfers do not attempt to debit lamports from the gas sponsor.
   const recipientAtaInfo = await connection.getAccountInfo(recipientAta);
   if (!recipientAtaInfo) {
     tx.add(
       createAssociatedTokenAccountIdempotentInstruction(
-        payerPubkey,
+        senderPubkey,
         recipientAta,
         recipientPubkey,
         mintPubkey
@@ -529,7 +542,8 @@ function signPrivyRpcRequest(
   method: string,
   url: string,
   body: object,
-  expiryTimestamp: number
+  expiryTimestamp: number,
+  idempotencyKey?: string
 ): string | null {
   const rawKey = getPrivyAuthPrivateKey();
   if (!rawKey) return null;
@@ -540,19 +554,27 @@ function signPrivyRpcRequest(
     const privateKeyPem = `-----BEGIN PRIVATE KEY-----\n${keyBase64}\n-----END PRIVATE KEY-----`;
     const privateKey = crypto.createPrivateKey({ key: privateKeyPem, format: "pem" });
 
+    const headers: Record<string, string> = {
+      "privy-app-id": privyAppId,
+      // Must be a string to exactly match the `privy-request-expiry` header value sent
+      // on the request. RFC 8785 canonicalization is type-sensitive, so signing a number
+      // here while sending a string header produces a mismatched signature → Privy 401.
+      "privy-request-expiry": String(expiryTimestamp),
+    };
+
+    // Privy requires EVERY privy-* header sent on the HTTP request to be inside
+    // the RFC 8785 canonicalized signature payload.
+    if (idempotencyKey) {
+      headers["privy-idempotency-key"] = idempotencyKey;
+    }
+
     // Build the signature payload exactly per Privy's spec
     const payloadToSign: Record<string, unknown> = {
       version: 1,
       method: method.toUpperCase(),
       url,
       body,
-      headers: {
-        "privy-app-id": privyAppId,
-        // Must be a string to exactly match the `privy-request-expiry` header value sent
-        // on the request. RFC 8785 canonicalization is type-sensitive, so signing a number
-        // here while sending a string header produces a mismatched signature → Privy 401.
-        "privy-request-expiry": String(expiryTimestamp),
-      },
+      headers,
     };
 
     // RFC 8785 JSON canonicalization (sorted keys, minimal whitespace)
@@ -656,7 +678,10 @@ export async function signViaPrivy(
  * backend's /gas-sponsorship/sponsor-transaction endpoint. Handles both legacy and
  * versioned transactions.
  */
-async function coSignWithFeePayerAndBroadcast(signedBase64Tx: string): Promise<string> {
+async function coSignWithFeePayerAndBroadcast(
+  signedBase64Tx: string,
+  onBeforeBroadcast?: () => Promise<void>
+): Promise<string> {
   const feePayerKey = process.env.FEE_PAYER_PRIVATE_KEY;
   if (!feePayerKey) {
     throw new Error("Gas sponsorship is unavailable: FEE_PAYER_PRIVATE_KEY is not configured.");
@@ -690,18 +715,38 @@ async function coSignWithFeePayerAndBroadcast(signedBase64Tx: string): Promise<s
     throw new Error("Invalid fee payer in transaction.");
   }
 
-  // Reject any top-level instruction where FEE_PAYER_ADDRESS appears as a writable or signer
-  // account in System, SPL Token, Token-2022, or Associated Token Account instructions.
-  const RESTRICTED_PROGRAMS = new Set([
-    "11111111111111111111111111111111", // System Program
+  // Guard against unauthorized use of FEE_PAYER_ADDRESS:
+  // - Block FEE_PAYER as a writable/signer account in System Program Transfer (2),
+  //   Assign (1), or TransferWithSeed (11) instructions.
+  // - Block FEE_PAYER as a writable/signer account in SPL Token and Token-2022 instructions.
+  // - Allow CreateAssociatedTokenAccount / Lulo PDA rent init when legitimately generated.
+  const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
+  const TOKEN_PROGRAMS = new Set([
     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", // SPL Token
     "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", // Token-2022
-    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", // Associated Token Account
   ]);
 
   for (const instruction of message.compiledInstructions) {
     const programId = accountKeys.get(instruction.programIdIndex)?.toBase58();
-    if (programId && RESTRICTED_PROGRAMS.has(programId)) {
+    if (!programId) continue;
+
+    let checkFeePayer = false;
+    if (programId === SYSTEM_PROGRAM_ID) {
+      const data = instruction.data;
+      const sysIxType =
+        data.length >= 4
+          ? Buffer.from(data).readUInt32LE(0)
+          : data.length > 0
+            ? data[0]
+            : -1;
+      if (sysIxType === 2 || sysIxType === 1 || sysIxType === 11) {
+        checkFeePayer = true;
+      }
+    } else if (TOKEN_PROGRAMS.has(programId)) {
+      checkFeePayer = true;
+    }
+
+    if (checkFeePayer) {
       for (const keyIndex of instruction.accountKeyIndexes) {
         if (keyIndex < 0 || keyIndex >= accountKeys.length) {
           throw new Error("Malformed instruction account index.");
@@ -720,6 +765,7 @@ async function coSignWithFeePayerAndBroadcast(signedBase64Tx: string): Promise<s
   vtx.sign([feePayerWallet]); // fills the fee payer's signature slot (works for both)
   const rawTx = vtx.serialize();
 
+  await onBeforeBroadcast?.();
   const signature = await connection.sendRawTransaction(rawTx);
   console.log(`[PrivyWallet] Sponsored transaction co-signed and broadcast: ${signature}`);
   return signature;
@@ -742,7 +788,7 @@ async function postPrivyWalletRpc(
   const url = `${PRIVY_API_BASE}/wallets/${encodeURIComponent(walletId)}/rpc`;
   const expiryTimestamp = Date.now() + 5 * 60 * 1000; // 5 minutes in future
 
-  const authSig = signPrivyRpcRequest("POST", url, rpcPayload, expiryTimestamp);
+  const authSig = signPrivyRpcRequest("POST", url, rpcPayload, expiryTimestamp, idempotencyKey);
   if (getPrivyAuthPrivateKey() && !authSig) {
     throw new Error("Privy RPC authorization signing failed despite configured authorization key.");
   }
@@ -920,7 +966,7 @@ export async function executePendingTransaction(
           pending.privyUserId,
           markBeforeBroadcast
         );
-        if (!sunriseResult.success || !sunriseResult.signature) {
+        if (!sunriseResult.success) {
           return {
             success: false,
             error: sunriseResult.error || "Failed to execute Sunrise stock order.",
@@ -932,7 +978,7 @@ export async function executePendingTransaction(
               : {}),
           };
         }
-        txSignature = sunriseResult.signature;
+        txSignature = sunriseResult.signature || "";
         if (sunriseResult.outAmountRaw) {
           pending.outAmountRaw = sunriseResult.outAmountRaw;
         }
@@ -1004,8 +1050,7 @@ export async function executePendingTransaction(
       // Otherwise the user's wallet is the fee payer and Privy can sign + send in one call.
       if (feePayerAddress) {
         const userSignedTx = await signViaPrivy(pending.walletId, base64Tx, pending.id);
-        await markBeforeBroadcast();
-        txSignature = await coSignWithFeePayerAndBroadcast(userSignedTx);
+        txSignature = await coSignWithFeePayerAndBroadcast(userSignedTx, markBeforeBroadcast);
       } else {
         await markBeforeBroadcast();
         txSignature = await signAndSendViaPrivy(pending.walletId, base64Tx, pending.id);
@@ -1017,12 +1062,12 @@ export async function executePendingTransaction(
       console.error("[PrivyWallet] Failed to record transaction:", err)
     );
 
-    const solscanUrl = `https://solscan.io/tx/${txSignature}`;
+    const solscanUrl = txSignature ? `https://solscan.io/tx/${txSignature}` : undefined;
 
     return {
       success: true,
-      txSignature,
-      solscanUrl,
+      ...(txSignature ? { txSignature } : {}),
+      ...(solscanUrl ? { solscanUrl } : {}),
     };
   } catch (err: any) {
     console.error("[PrivyWallet] Transaction execution failed:", err);
@@ -1086,34 +1131,50 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
     const userId = await resolveUserId(pending.privyUserId);
     if (!userId) return;
 
+    const normalizedTxSig = txSignature && txSignature.trim() ? txSignature.trim() : null;
+
     if (pending.type === "transfer") {
       await pool.query(
         `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-         VALUES ($1, 'solana', 'USDC', $2, 'outgoing', $3, $4, $5, 'mcp_in_chat')`,
-        [userId, pending.usdcAmount.toString(), txSignature, pending.walletAddress, pending.recipientAddress]
+         VALUES ($1, 'solana', 'USDC', $2, 'outgoing', $3, $4, $5, 'mcp_in_chat')
+         ON CONFLICT DO NOTHING`,
+        [userId, pending.usdcAmount.toString(), normalizedTxSig, pending.walletAddress, pending.recipientAddress]
       );
+      invalidateCache(`/transactions/${pending.privyUserId}`);
     } else if (pending.type === "savings_deposit") {
-      const vaultLabel = pending.vaultType === "shielded" ? "lulo_vault_protected" : "lulo_vault_standard";
-      await pool.query(
-        `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-         VALUES ($1, 'solana', 'USDC', $2, 'outgoing', $3, $4, $5, 'mcp_in_chat')`,
-        [userId, pending.usdcAmount.toString(), txSignature, pending.walletAddress, vaultLabel]
-      );
-    } else if (pending.type === "savings_withdraw") {
       const vaultType = pending.vaultType === "shielded" ? "protected" : "regular";
-      const vaultLabel = pending.vaultType === "shielded" ? "lulo_vault_protected" : "lulo_vault_standard";
+      const vaultLabel = pending.vaultType === "shielded" ? "lulo_vault_protected" : "lulo_vault_regular";
       await pool.query(
         `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-         VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, $4, $5, 'mcp_in_chat')`,
-        [userId, pending.usdcAmount.toString(), txSignature, vaultLabel, pending.walletAddress]
+         VALUES ($1, 'solana', 'USDC', $2, 'outgoing', $3, $4, $5, 'mcp_in_chat')
+         ON CONFLICT DO NOTHING`,
+        [userId, pending.usdcAmount.toString(), normalizedTxSig, pending.walletAddress, vaultLabel]
       );
       await pool.query(
         `INSERT INTO savings_activity (user_id, vault_type, direction, usdc_amount, wallet_address, tx_signature, source)
-         VALUES ($1, $2, 'withdraw', $3, $4, $5, 'mcp_in_chat')
+         VALUES ($1, $2, 'deposit', $3, $4, $5, 'mcp_in_chat')
          ON CONFLICT DO NOTHING`,
-        [userId, vaultType, pending.usdcAmount.toString(), pending.walletAddress || null, txSignature]
+        [userId, vaultType, pending.usdcAmount.toString(), pending.walletAddress || null, normalizedTxSig]
       );
       invalidateCache(`/savings-activity/${pending.privyUserId}`);
+      invalidateCache(`/transactions/${pending.privyUserId}`);
+    } else if (pending.type === "savings_withdraw") {
+      const vaultType = pending.vaultType === "shielded" ? "protected" : "regular";
+      const vaultLabel = pending.vaultType === "shielded" ? "lulo_vault_protected" : "lulo_vault_regular";
+      await pool.query(
+        `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
+         VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, $4, $5, 'mcp_in_chat')
+         ON CONFLICT DO NOTHING`,
+        [userId, pending.usdcAmount.toString(), normalizedTxSig, vaultLabel, pending.walletAddress]
+      );
+      await pool.query(
+        `INSERT INTO savings_activity (user_id, vault_type, direction, usdc_amount, wallet_address, tx_signature, source)
+         VALUES ($1, $2, 'withdrawal', $3, $4, $5, 'mcp_in_chat')
+         ON CONFLICT DO NOTHING`,
+        [userId, vaultType, pending.usdcAmount.toString(), pending.walletAddress || null, normalizedTxSig]
+      );
+      invalidateCache(`/savings-activity/${pending.privyUserId}`);
+      invalidateCache(`/transactions/${pending.privyUserId}`);
     } else if (pending.type === "stock_buy") {
       const stockConfig = pending.stockMint ? findStockToken(pending.stockMint) : (pending.stockSymbol ? findStockToken(pending.stockSymbol) : undefined);
       const stockMint = pending.stockMint || stockConfig?.mint;
@@ -1130,15 +1191,18 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
 
       await pool.query(
         `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-         VALUES ($1, 'solana', $2, $3, 'outgoing', $4, $5, $6, 'mcp_in_chat')`,
-        [userId, stockSymbol, pending.usdcAmount.toString(), txSignature, pending.walletAddress, stockMint]
+         VALUES ($1, 'solana', $2, $3, 'outgoing', $4, $5, $6, 'mcp_in_chat')
+         ON CONFLICT DO NOTHING`,
+        [userId, stockSymbol, pending.usdcAmount.toString(), normalizedTxSig, pending.walletAddress, stockMint]
       );
 
-      await pool.query(
+      const purchaseRes = await pool.query(
         `INSERT INTO stock_purchases
          (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
           wallet_address, tx_signature, jupiter_request_id, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT DO NOTHING
+         RETURNING id`,
         [
           userId,
           stockMint,
@@ -1147,26 +1211,30 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
           pending.usdcAmount.toString(),
           sharesAmountStr,
           pending.walletAddress || null,
-          txSignature,
+          normalizedTxSig,
           pending.jupiterRequestId || null,
           pending.provider === "jupiter" ? "invest_buy" : "sunrise_rfq_buy",
         ]
       );
 
-      await pool.query(
-        `INSERT INTO stock_holdings_summary (user_id, stock_mint, shares)
-         VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
-         ON CONFLICT (user_id, stock_mint)
-         DO UPDATE SET
-           shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
-           updated_at = NOW()`,
-        [userId, stockMint, sharesDelta]
-      );
+      if (purchaseRes.rows.length > 0) {
+        await pool.query(
+          `INSERT INTO stock_holdings_summary (user_id, stock_mint, shares)
+           VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
+           ON CONFLICT (user_id, stock_mint)
+           DO UPDATE SET
+             shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
+             updated_at = NOW()`,
+          [userId, stockMint, sharesDelta]
+        );
+        recordReferralAction(userId, "BUY_US_STOCK", REFERRAL_POINTS.BUY_US_STOCK).catch(() => {});
+      }
 
       invalidateCache(`/stocks/history/${pending.privyUserId}`);
       invalidateCache(`/stock-history/${pending.privyUserId}`);
+      invalidateCache(`/stocks/holdings/${pending.privyUserId}`);
       invalidateCache(`/stock-holdings/${pending.privyUserId}`);
-      recordReferralAction(userId, "BUY_US_STOCK", REFERRAL_POINTS.BUY_US_STOCK).catch(() => {});
+      invalidateCache(`/transactions/${pending.privyUserId}`);
     } else if (pending.type === "stock_sell") {
       const stockConfig = pending.stockMint ? findStockToken(pending.stockMint) : (pending.stockSymbol ? findStockToken(pending.stockSymbol) : undefined);
       const stockMint = pending.stockMint || stockConfig?.mint;
@@ -1186,15 +1254,18 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
 
       await pool.query(
         `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-         VALUES ($1, 'solana', $2, $3, 'outgoing', $4, $5, $6, 'mcp_in_chat')`,
-        [userId, stockSymbol, sharesAmountStr, txSignature, pending.walletAddress, "USDC"]
+         VALUES ($1, 'solana', $2, $3, 'outgoing', $4, $5, $6, 'mcp_in_chat')
+         ON CONFLICT DO NOTHING`,
+        [userId, stockSymbol, sharesAmountStr, normalizedTxSig, pending.walletAddress, "USDC"]
       );
 
-      await pool.query(
+      const saleRes = await pool.query(
         `INSERT INTO stock_sales
          (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
           wallet_address, tx_signature, jupiter_request_id, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT DO NOTHING
+         RETURNING id`,
         [
           userId,
           stockMint,
@@ -1203,31 +1274,37 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
           usdcReceivedStr,
           sharesAmountStr,
           pending.walletAddress || null,
-          txSignature,
+          normalizedTxSig,
           pending.jupiterRequestId || null,
           pending.provider === "jupiter" ? "invest_sell" : "sunrise_rfq_sell",
         ]
       );
 
-      await pool.query(
-        `INSERT INTO stock_holdings_summary (user_id, stock_mint, shares)
-         VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
-         ON CONFLICT (user_id, stock_mint)
-         DO UPDATE SET
-           shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
-           updated_at = NOW()`,
-        [userId, stockMint, sharesDelta]
-      );
+      if (saleRes.rows.length > 0) {
+        await pool.query(
+          `INSERT INTO stock_holdings_summary (user_id, stock_mint, shares)
+           VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
+           ON CONFLICT (user_id, stock_mint)
+           DO UPDATE SET
+             shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
+             updated_at = NOW()`,
+          [userId, stockMint, sharesDelta]
+        );
+      }
 
       invalidateCache(`/stocks/history/${pending.privyUserId}`);
       invalidateCache(`/stock-history/${pending.privyUserId}`);
+      invalidateCache(`/stocks/holdings/${pending.privyUserId}`);
       invalidateCache(`/stock-holdings/${pending.privyUserId}`);
+      invalidateCache(`/transactions/${pending.privyUserId}`);
     } else if (pending.type === "offramp") {
       await pool.query(
         `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-         VALUES ($1, 'solana', 'USDC', $2, 'outgoing', $3, $4, $5, 'mcp_offramp')`,
-        [userId, pending.usdcAmount.toString(), txSignature, pending.walletAddress, pending.recipientAddress || 'paj_ramp_deposit']
+         VALUES ($1, 'solana', 'USDC', $2, 'outgoing', $3, $4, $5, 'mcp_offramp')
+         ON CONFLICT DO NOTHING`,
+        [userId, pending.usdcAmount.toString(), normalizedTxSig, pending.walletAddress, pending.recipientAddress || 'paj_ramp_deposit']
       );
+      invalidateCache(`/transactions/${pending.privyUserId}`);
 
       if (pending.offrampOrderId) {
         await pool.query(
@@ -1450,21 +1527,29 @@ export async function executeSunriseStockOrder(
       const lookup = await getSunriseOrderByTx(capturedOpenTx).catch(() => null);
       const found = lookup?.orders?.[0];
       if (found) {
-        const status = found.status;
-        if (status === "CANCELLED" || status === "REFUNDED" || status === "FAILED") {
+        const status = String(found.status || "").toUpperCase();
+        if (status === "FILLED" || status === "PARTIALLY_FILLED") {
+          const sig = found.details?.fillTxHash || found.details?.openTxHash || capturedOpenTx || "";
+          const deliveredRaw = found.details?.deliveredAmountRaw ?? selectedQuote.toAmount;
           return {
-            success: false,
-            error: `Order ${String(status).toLowerCase()}. No trade occurred — your funds remain in your wallet.`,
+            success: true,
+            signature: sig,
+            amountOut: Number(deliveredRaw) / 10 ** outDecimals,
+            outAmountRaw: String(deliveredRaw),
+            quoteId: selectedQuote.quoteId,
           };
         }
-        const sig = found.details?.fillTxHash || found.details?.openTxHash || capturedOpenTx;
-        const deliveredRaw = found.details?.deliveredAmountRaw ?? selectedQuote.toAmount;
+        if (status === "CANCELLED" || status === "REFUNDED" || status === "FAILED" || status === "EXPIRED") {
+          return {
+            success: false,
+            error: `Order ${status.toLowerCase()}. No trade occurred — your funds remain in your wallet.`,
+          };
+        }
+        const pendingSig = found.details?.fillTxHash || found.details?.openTxHash || capturedOpenTx || undefined;
         return {
-          success: true,
-          signature: sig,
-          amountOut: Number(deliveredRaw) / 10 ** outDecimals,
-          outAmountRaw: String(deliveredRaw),
-          quoteId: selectedQuote.quoteId,
+          success: false,
+          ...(pendingSig ? { signature: pendingSig } : {}),
+          error: "Order submitted on-chain but still pending settlement. Check your activity tab shortly.",
         };
       }
     }
@@ -1485,21 +1570,29 @@ export async function executeSunriseStockOrder(
 
     if (data.done) {
       if (order) {
-        const status = order.status;
-        if (status === "CANCELLED" || status === "REFUNDED" || status === "FAILED") {
+        const status = String(order.status || "").toUpperCase();
+        if (status === "FILLED" || status === "PARTIALLY_FILLED") {
+          const signature = order.details?.fillTxHash || order.details?.openTxHash || data.txHash || "";
+          const deliveredRaw = order.details?.deliveredAmountRaw ?? selectedQuote.toAmount;
           return {
-            success: false,
-            error: `Order ${String(status).toLowerCase()}. No trade occurred — your funds remain in your wallet.`,
+            success: true,
+            signature,
+            amountOut: Number(deliveredRaw) / 10 ** outDecimals,
+            outAmountRaw: String(deliveredRaw),
+            quoteId: selectedQuote.quoteId,
           };
         }
-        const signature = order.details?.fillTxHash || order.details?.openTxHash || data.txHash || order.orderId || "";
-        const deliveredRaw = order.details?.deliveredAmountRaw ?? selectedQuote.toAmount;
+        if (status === "CANCELLED" || status === "REFUNDED" || status === "FAILED" || status === "EXPIRED") {
+          return {
+            success: false,
+            error: `Order ${status.toLowerCase()}. No trade occurred — your funds remain in your wallet.`,
+          };
+        }
+        const pendingSig = order.details?.fillTxHash || order.details?.openTxHash || data.txHash || capturedOpenTx || undefined;
         return {
-          success: true,
-          signature,
-          amountOut: Number(deliveredRaw) / 10 ** outDecimals,
-          outAmountRaw: String(deliveredRaw),
-          quoteId: selectedQuote.quoteId,
+          success: false,
+          ...(pendingSig ? { signature: pendingSig } : {}),
+          error: `Order is ${status ? status.toLowerCase() : "pending"} and not yet filled. Please check your activity tab shortly.`,
         };
       }
 
@@ -1701,9 +1794,10 @@ async function processReadyWithdrawals(): Promise<{ processedCount: number; succ
       );
 
       // Sign & Broadcast via Privy (co-sign with fee payer when gas-sponsored)
+      const idempotencyKey = `autoclaim_${row.withdrawal_id}`;
       const txSignature = feePayerAddress
-        ? await coSignWithFeePayerAndBroadcast(await signViaPrivy(wallet.walletId, base64Tx))
-        : await signAndSendViaPrivy(wallet.walletId, base64Tx);
+        ? await coSignWithFeePayerAndBroadcast(await signViaPrivy(wallet.walletId, base64Tx, idempotencyKey))
+        : await signAndSendViaPrivy(wallet.walletId, base64Tx, idempotencyKey);
 
       // Mark as completed
       await pool.query(
@@ -1716,10 +1810,13 @@ async function processReadyWithdrawals(): Promise<{ processedCount: number; succ
       if (userId) {
         await pool.query(
           `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-           VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, 'lulo_vault_standard', $4, 'auto_claim_background')`,
+           VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, 'lulo_vault_regular', $4, 'auto_claim_background')
+           ON CONFLICT DO NOTHING`,
           [userId, amountUsdc.toString(), txSignature, wallet.walletAddress]
         );
       }
+
+      invalidateCache(`/transactions/${row.privy_user_id}`);
 
       console.log(`[AutoClaimWorker] Successfully auto-claimed withdrawal #${row.withdrawal_id} for user ${row.privy_user_id}: ${txSignature}`);
       successCount++;

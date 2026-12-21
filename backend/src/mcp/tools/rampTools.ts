@@ -280,7 +280,27 @@ export const rampTools: MCPTool[] = [
         };
       }
 
-      const baseWebhookUrl = `${process.env.BACKEND_URL || process.env.APP_URL || "http://localhost:4000"}/webhook/paj-ramp`;
+      const wallet = await lookupUserWallet(context.verifiedUser.privyUserId);
+      if (!wallet || !wallet.walletAddress) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "No Corre Solana wallet found for your account. Please create or connect a wallet first before withdrawing USDC.",
+            },
+          ],
+        };
+      }
+
+      const publicBackendBase = (
+        process.env.BACKEND_PUBLIC_URL ||
+        process.env.RENDER_EXTERNAL_URL ||
+        process.env.BACKEND_URL ||
+        process.env.APP_URL ||
+        "http://localhost:4000"
+      ).trim().replace(/\/+$/, "");
+      const baseWebhookUrl = `${publicBackendBase}/webhook/paj-ramp`;
       const webhookSecret = (process.env.PAJ_WEBHOOK_SECRET || "").trim();
       const webhookUrl = webhookSecret
         ? `${baseWebhookUrl}?secret=${encodeURIComponent(webhookSecret)}`
@@ -351,26 +371,20 @@ export const rampTools: MCPTool[] = [
         ]
       );
 
-      let canExecuteInChat = false;
-      let transactionId: string | undefined;
-
-      const wallet = await lookupUserWallet(context.verifiedUser.privyUserId);
-      if (wallet && wallet.walletAddress) {
-        transactionId = generateTransactionId();
-        canExecuteInChat = Boolean(wallet.walletId && wallet.walletId.length > 5);
-        await storePendingTransaction({
-          id: transactionId,
-          type: "offramp",
-          privyUserId: context.verifiedUser.privyUserId,
-          walletAddress: wallet.walletAddress,
-          walletId: wallet.walletId,
-          usdcAmount,
-          recipientAddress: order.address.trim(),
-          createdAt: Date.now(),
-          executed: false,
-          offrampOrderId: order.id,
-        });
-      }
+      const transactionId = generateTransactionId();
+      const canExecuteInChat = Boolean(wallet.walletId && wallet.walletId.length > 5);
+      await storePendingTransaction({
+        id: transactionId,
+        type: "offramp",
+        privyUserId: context.verifiedUser.privyUserId,
+        walletAddress: wallet.walletAddress,
+        walletId: wallet.walletId,
+        usdcAmount,
+        recipientAddress: order.address.trim(),
+        createdAt: Date.now(),
+        executed: false,
+        offrampOrderId: order.id,
+      });
 
       const resObj = {
         status: "offramp_order_prepared",

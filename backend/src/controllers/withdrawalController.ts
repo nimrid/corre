@@ -1,10 +1,24 @@
 import type { Request, Response } from "express";
+import { PrivyClient } from "@privy-io/server-auth";
 import { pool } from "../db.js";
 
 const FORBIDDEN_WALLET_ERROR = "Forbidden: wallet does not belong to authenticated user";
 
+let cachedPrivyClient: PrivyClient | null = null;
+
+function getPrivyClient(): PrivyClient | null {
+  if (cachedPrivyClient) return cachedPrivyClient;
+  const appId = process.env.PRIVY_APP_ID?.trim();
+  const appSecret = process.env.PRIVY_APP_SECRET?.trim();
+  if (!appId || !appSecret) return null;
+  cachedPrivyClient = new PrivyClient(appId, appSecret);
+  return cachedPrivyClient;
+}
+
 /**
- * Verifies that `ownerWallet` is registered to `privyUserId` in `wallets`.
+ * Verifies that `ownerWallet` is registered to `privyUserId` in `wallets`,
+ * falling back to Privy `linkedAccounts` for newly logged-in users before
+ * `POST /users/upsert` completes.
  * Allows unauthenticated requests only in non-production when Privy server
  * credentials are not configured (matching `requirePrivyAuth` dev fallback).
  */
@@ -19,15 +33,48 @@ export async function assertWalletOwnedByUser(
     return process.env.NODE_ENV !== "production" && !hasPrivyCreds;
   }
 
+  const normalizedWallet = ownerWallet.trim();
+  if (!normalizedWallet) {
+    return false;
+  }
+
+  const isEvm = normalizedWallet.toLowerCase().startsWith("0x");
+  const addressClause = isEvm ? "LOWER(w.address) = LOWER($2)" : "w.address = $2";
+
   const result = await pool.query(
     `SELECT 1
        FROM wallets w
        JOIN users u ON u.id = w.user_id
-      WHERE u.privy_user_id = $1 AND w.address = $2
+      WHERE u.privy_user_id = $1 AND ${addressClause}
       LIMIT 1`,
-    [privyUserId, ownerWallet],
+    [privyUserId, normalizedWallet],
   );
-  return result.rows.length > 0;
+  if (result.rows.length > 0) {
+    return true;
+  }
+
+  const privy = getPrivyClient();
+  if (!privy) {
+    return false;
+  }
+
+  try {
+    const privyUser = await privy.getUser(privyUserId);
+    const linkedAccounts = privyUser?.linkedAccounts ?? [];
+    return linkedAccounts.some((account) => {
+      if (account.type !== "wallet" && account.type !== "smart_wallet") {
+        return false;
+      }
+      const addr = typeof account.address === "string" ? account.address.trim() : "";
+      if (!addr) return false;
+      return isEvm
+        ? addr.toLowerCase() === normalizedWallet.toLowerCase()
+        : addr === normalizedWallet;
+    });
+  } catch (err) {
+    console.warn("[Auth] Privy fallback wallet lookup failed:", err);
+    return false;
+  }
 }
 
 /**
@@ -35,6 +82,10 @@ export async function assertWalletOwnedByUser(
  */
 export async function getPendingWithdrawals(req: Request, res: Response) {
   const { privyUserId, owner } = req.query as { privyUserId: string; owner?: string };
+
+  if (req.privyUserId && privyUserId && privyUserId !== req.privyUserId) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
 
   try {
     if (owner) {

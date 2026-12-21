@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Request, Response } from "express";
 
 import { createMcpServer } from "./server.js";
+import { verifyPrivyToken } from "./auth.js";
 import { getMcpConnectorUrl, getMcpResourceUrl } from "./urls.js";
 
 // ── Legacy SSE Transport (GET /mcp → stream, POST /mcp/messages → RPC) ───────
@@ -175,13 +176,26 @@ export async function handleMcpMessages(req: Request, res: Response) {
     return;
   }
 
-  // 🔒 Bind token if session started anonymously, or reject if a different
-  // non-empty token is presented for an already-authenticated SSE session.
+  // 🔒 Bind token if session started anonymously, verify same-user token refresh,
+  // or reject with 403 if a different user or invalid token is presented.
   const incomingToken = ((req.headers.authorization || req.headers["x-privy-token"] || req.headers["x-user-token"]) as string | undefined)?.trim();
   if (incomingToken) {
     if (session.authToken && incomingToken !== session.authToken) {
-      res.status(403).json({ error: "Session token mismatch" });
-      return;
+      const [existingUser, incomingUser] = await Promise.all([
+        verifyPrivyToken(session.authToken),
+        verifyPrivyToken(incomingToken),
+      ]);
+      if (
+        existingUser &&
+        incomingUser &&
+        existingUser.privyUserId === incomingUser.privyUserId
+      ) {
+        console.log(`[MCP] Refreshed session token for ${incomingUser.privyUserId} (session ${sessionId.substring(0, 8)}...)`);
+        session.authToken = incomingToken;
+      } else {
+        res.status(403).json({ error: "Session token mismatch" });
+        return;
+      }
     }
     if (!session.authToken) {
       console.log(`[MCP] Binding token for session ${sessionId.substring(0, 8)}...`);

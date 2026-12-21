@@ -21,15 +21,16 @@ function getSolanaRpcUrl(): string {
 
 /**
  * Verifies that a Solana transaction signature exists on-chain, succeeded
- * (`meta.err === null`), and optionally involved `expectedWallet` in its
- * account keys. Used before awarding referral points so spoofed or fabricated
- * client POSTs cannot farm points.
+ * (`meta.err === null`), and involved `expectedWallet` in its account keys.
+ * Used before awarding referral points so spoofed or fabricated client POSTs
+ * cannot farm points.
  */
 export async function verifyConfirmedSolanaTx(
   txSignature: string | null | undefined,
   expectedWallet?: string | null,
 ): Promise<boolean> {
-  if (!txSignature || !SOLANA_SIG_RE.test(txSignature.trim())) {
+  const expected = expectedWallet?.trim();
+  if (!expected || !txSignature || !SOLANA_SIG_RE.test(txSignature.trim())) {
     return false;
   }
 
@@ -43,20 +44,17 @@ export async function verifyConfirmedSolanaTx(
       return false;
     }
 
-    const expected = expectedWallet?.trim();
-    if (expected) {
-      const accountKeys =
-        tx.transaction.message.version === "legacy"
-          ? tx.transaction.message.getAccountKeys()
-          : tx.transaction.message.getAccountKeys({
-              accountKeysFromLookups: tx.meta.loadedAddresses,
-            });
-      const involved = accountKeys
-        .keySegments()
-        .some((segment) => segment.some((key) => key.toBase58() === expected));
-      if (!involved) {
-        return false;
-      }
+    const accountKeys =
+      tx.transaction.message.version === "legacy"
+        ? tx.transaction.message.getAccountKeys()
+        : tx.transaction.message.getAccountKeys({
+            accountKeysFromLookups: tx.meta.loadedAddresses,
+          });
+    const involved = accountKeys
+      .keySegments()
+      .some((segment) => segment.some((key) => key.toBase58() === expected));
+    if (!involved) {
+      return false;
     }
 
     return true;

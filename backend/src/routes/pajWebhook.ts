@@ -82,11 +82,11 @@ router.post("/", async (req: Request, res: Response) => {
                 `INSERT INTO paj_onramp_orders
                  (id, account_number, account_name, bank, currency, amount_usdc, amount_fiat,
                   mint, recipient, chain, rate, fee, status, raw_payload, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+                 VALUES ($1, $2, $3, $4, $5, COALESCE($6::numeric, 0), $7, $8, $9, $10, $11, $12, $13, $14, NOW())
                  ON CONFLICT (id) DO UPDATE
                    SET status         = EXCLUDED.status,
                        amount_fiat    = COALESCE(EXCLUDED.amount_fiat,    paj_onramp_orders.amount_fiat),
-                       amount_usdc    = COALESCE(EXCLUDED.amount_usdc,    paj_onramp_orders.amount_usdc),
+                       amount_usdc    = COALESCE($6::numeric,             paj_onramp_orders.amount_usdc),
                        rate           = COALESCE(EXCLUDED.rate,           paj_onramp_orders.rate),
                        fee            = COALESCE(EXCLUDED.fee,            paj_onramp_orders.fee),
                        raw_payload    = EXCLUDED.raw_payload,
@@ -98,7 +98,7 @@ router.post("/", async (req: Request, res: Response) => {
                     payload.accountName ?? "",
                     payload.bank ?? "",
                     payload.currency ?? "NGN",
-                    payload.amount ?? 0,
+                    payload.amount ?? null,
                     payload.fiatAmount ?? null,
                     payload.mint ?? "",
                     payload.recipient ?? "",
@@ -115,10 +115,11 @@ router.post("/", async (req: Request, res: Response) => {
             await pool.query(
                 `INSERT INTO paj_offramp_orders
                  (id, account_number, bank, currency, amount_usdc, amount_fiat, rate, fee, status, raw_payload, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+                 VALUES ($1, $2, $3, $4, COALESCE($5::numeric, 0), $6, $7, $8, $9, $10, NOW())
                  ON CONFLICT (id) DO UPDATE
                    SET status      = EXCLUDED.status,
                        amount_fiat = COALESCE(EXCLUDED.amount_fiat, paj_offramp_orders.amount_fiat),
+                       amount_usdc = COALESCE($5::numeric,          paj_offramp_orders.amount_usdc),
                        rate        = COALESCE(EXCLUDED.rate,        paj_offramp_orders.rate),
                        fee         = COALESCE(EXCLUDED.fee,         paj_offramp_orders.fee),
                        raw_payload = EXCLUDED.raw_payload,
@@ -129,7 +130,7 @@ router.post("/", async (req: Request, res: Response) => {
                     payload.accountNumber ?? "",
                     payload.bank ?? "",
                     payload.currency ?? "NGN",
-                    payload.amount ?? 0,
+                    payload.amount ?? null,
                     payload.fiatAmount ?? null,
                     payload.rate ?? null,
                     payload.fee ?? null,

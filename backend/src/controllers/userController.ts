@@ -107,6 +107,7 @@ export async function upsertUser(req: Request, res: Response) {
 
     // Only replace wallets when a non-empty list is supplied (never wipe existing wallets on empty hydration)
     if (wallets.length > 0) {
+      await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
       await client.query("DELETE FROM wallets WHERE user_id = $1", [userId]);
       const walletInsert = buildWalletInsert(userId, wallets);
       if (walletInsert) {

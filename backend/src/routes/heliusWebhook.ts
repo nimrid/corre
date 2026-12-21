@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { pool } from '../db.js';
-import { recordReferralAction, REFERRAL_POINTS } from '../lib/referral.js';
+import { invalidateCache } from '../lib/responseCache.js';
 
 const router = Router();
 
@@ -23,7 +23,7 @@ interface Transaction {
 }
 
 interface HeliusWebhookPayload {
-  transactions: Transaction[];
+  transactions?: Transaction[];
 }
 
 /**
@@ -67,10 +67,11 @@ function verifyHeliusAuth(req: Request, secret: string): boolean {
 }
 
 /**
- * Update user's USDC balance when a deposit is detected
+ * Record an incoming USDC transfer for the user associated with `walletAddress`.
  */
 async function updateUserUSDCBalance(
   walletAddress: string,
+  fromAddress: string,
   amount: number,
   txSignature: string,
 ): Promise<void> {
@@ -97,33 +98,32 @@ async function updateUserUSDCBalance(
     const userId = userResult.rows[0].id;
     const privyUserId = userResult.rows[0].privy_user_id;
 
-    // Record the deposit in savings_activity atomically — unique index on
-    // tx_signature prevents TOCTOU double-crediting on concurrent webhook retries.
+    // Record the incoming USDC transfer in transactions atomically — unique index on
+    // tx_signature prevents TOCTOU duplicate inserts on concurrent webhook retries.
     const insertResult = await client.query(
-      `INSERT INTO savings_activity
-       (user_id, vault_type, direction, usdc_amount, wallet_address, tx_signature, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO transactions
+       (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
+       VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, $4, $5, 'helius_webhook')
        ON CONFLICT DO NOTHING
        RETURNING id`,
-      [userId, 'regular', 'deposit', amount.toString(), walletAddress, txSignature || null, 'helius_webhook'],
+      [userId, amount.toString(), txSignature || null, fromAddress || null, walletAddress],
     );
 
     await client.query('COMMIT');
 
     if (insertResult.rows.length === 0) {
-      console.log(`[Helius Webhook] Duplicate deposit ${txSignature} ignored (already credited)`);
+      console.log(`[Helius Webhook] Duplicate transfer ${txSignature} ignored (already recorded)`);
       return;
     }
 
-    // Currently helius webhook only handles 'regular' vault deposits
-    await recordReferralAction(userId, "DEPOSIT_STANDARD", REFERRAL_POINTS.DEPOSIT_STANDARD);
+    invalidateCache(`/transactions/${privyUserId}`);
 
     console.log(
-      `USDC deposit recorded: ${amount} USDC to user ${privyUserId} (wallet: ${walletAddress})`,
+      `USDC incoming transfer recorded: ${amount} USDC to user ${privyUserId} (wallet: ${walletAddress})`,
     );
   } catch (error) {
     await client.query('ROLLBACK');
-    console.error('Error updating user USDC balance:', error);
+    console.error('Error recording incoming USDC transfer:', error);
     throw error;
   } finally {
     client.release();
@@ -142,9 +142,13 @@ router.post('/helius', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const payload = req.body as HeliusWebhookPayload;
+    const transactions = Array.isArray(req.body)
+      ? (req.body as Transaction[])
+      : Array.isArray((req.body as HeliusWebhookPayload | undefined)?.transactions)
+        ? ((req.body as HeliusWebhookPayload).transactions as Transaction[])
+        : null;
 
-    if (!payload.transactions || !Array.isArray(payload.transactions)) {
+    if (!transactions) {
       console.warn('Invalid webhook payload structure');
       return res.status(400).json({ error: 'Invalid payload' });
     }
@@ -152,15 +156,18 @@ router.post('/helius', async (req: Request, res: Response) => {
     let processedCount = 0;
     let failedCount = 0;
 
-    for (const tx of payload.transactions) {
+    for (const tx of transactions) {
       // Only process token transfers
-      if (tx.type !== 'TOKEN_TRANSFER' || !tx.tokenTransfers) {
+      if (
+        (tx.type !== 'TRANSFER' && tx.type !== 'TOKEN_TRANSFER') ||
+        !Array.isArray(tx.tokenTransfers)
+      ) {
         continue;
       }
 
       for (const transfer of tx.tokenTransfers) {
         // Only process USDC transfers
-        if (transfer.mint !== USDC_MINT) {
+        if (transfer.mint !== USDC_MINT || !transfer.toUserAccount) {
           continue;
         }
 
@@ -172,7 +179,12 @@ router.post('/helius', async (req: Request, res: Response) => {
             continue;
           }
 
-          await updateUserUSDCBalance(transfer.toUserAccount, amount, tx.signature || '');
+          await updateUserUSDCBalance(
+            transfer.toUserAccount,
+            transfer.fromUserAccount || '',
+            amount,
+            tx.signature || '',
+          );
 
           processedCount++;
         } catch (error) {
@@ -193,7 +205,7 @@ router.post('/helius', async (req: Request, res: Response) => {
       });
     }
 
-    console.log(`Helius webhook processed ${processedCount} USDC deposits`);
+    console.log(`Helius webhook processed ${processedCount} incoming USDC transfers`);
     return res.json({ success: true, processed: processedCount });
   } catch (error) {
     console.error('Helius webhook error:', error);
