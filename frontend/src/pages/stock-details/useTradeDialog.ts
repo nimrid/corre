@@ -371,17 +371,6 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
         }
 
         // ── Legacy Jupiter Ultra Quote fallback ──────────────────────────
-        const apiKey = import.meta.env.VITE_JUP_API_KEY as string | undefined;
-        if (!apiKey) {
-          setState((s) => ({
-            ...s,
-            quoteError: "Jupiter API key is not configured",
-            quoteLoading: false,
-          }));
-          return;
-        }
-
-        const base = "https://api.jup.ag/swap/v2/order";
         const params = new URLSearchParams({
           inputMint,
           outputMint,
@@ -391,9 +380,8 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           referralFee: "100",
         });
 
-        const res = await fetch(`${base}?${params.toString()}`, {
+        const res = await apiFetch(`/market/jup/ultra/order?${params.toString()}`, {
           method: "GET",
-          headers: { "x-api-key": apiKey },
         });
         const data: any = await res.json().catch(() => null);
         if (seq !== quoteSeqRef.current) return;
@@ -554,7 +542,9 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
             toAddress: ownerAddress ?? null,
             source,
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[useTradeDialog] Failed to record transaction:", err);
+        });
 
         const endpoint = direction === "buy" ? "/stock-purchases" : "/stock-sales";
         void apiFetch(endpoint, {
@@ -572,7 +562,9 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
             jupiterRequestId: state.requestId,
             source,
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error(`[useTradeDialog] Failed to record ${endpoint}:`, err);
+        });
       }
 
       if (direction === "buy") {
@@ -907,12 +899,6 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
       }
 
       // ── Legacy Jupiter Execution Path ────────────────────────────────────
-      const apiKey = import.meta.env.VITE_JUP_API_KEY as string | undefined;
-      if (!apiKey) {
-        setState((s) => ({ ...s, executeError: "API key is not configured" }));
-        return;
-      }
-
       const { VersionedTransaction } = await import("@solana/web3.js");
       const txBytes = base64ToUint8Array(state.unsignedTx);
       const transaction = VersionedTransaction.deserialize(txBytes);
@@ -926,11 +912,10 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
       const signedBytes: Uint8Array = signResult?.signedTransaction ?? signResult;
       const signedBase64 = uint8ArrayToBase64(signedBytes);
 
-      const res = await fetch("https://api.jup.ag/swap/v2/execute", {
+      const res = await apiFetch("/market/jup/ultra/execute", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": apiKey,
         },
         body: JSON.stringify({
           signedTransaction: signedBase64,

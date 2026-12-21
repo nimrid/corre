@@ -8,14 +8,7 @@ import {
   Loader2,
   ShieldCheck,
 } from "lucide-react";
-import {
-  Chain,
-  Currency,
-  getRateByType,
-  createOnrampOrder,
-  OnrampOrder,
-  RateType,
-} from "paj_ramp";
+import type { OnrampOrder } from "paj_ramp";
 import { usePrivy, useWallets as useEvmWallets } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { PajSessionModal } from "@/components/PajSessionModal";
@@ -29,7 +22,7 @@ import { usePajSession } from "@/hooks/usePajSession";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { apiFetch, webhookUrl } from "@/services/apiClient";
+import { apiFetch } from "@/services/apiClient";
 import {
   calculatePlatformFee,
   MARKUP_PERCENT,
@@ -153,9 +146,12 @@ const BuyUSDCNaira = () => {
   useEffect(() => {
     const fetchBaseRate = async () => {
       try {
-        const rateData = await getRateByType(RateType.onRamp);
-        if (rateData && rateData.rate) {
-          setBaseRate(rateData.rate);
+        const res = await apiFetch("/paj-ramp/rate/onRamp");
+        if (res.ok) {
+          const rateData = await res.json();
+          if (rateData && rateData.rate) {
+            setBaseRate(rateData.rate);
+          }
         }
       } catch (err) {
         console.error("Failed to fetch base onramp rate:", err);
@@ -210,8 +206,6 @@ const BuyUSDCNaira = () => {
     const walletAddress =
       network === "arc" ? primaryArcAddress : primarySolanaAddress;
 
-    console.log(`Resolved ${network} wallet address:`, walletAddress);
-
     if (!walletAddress) {
       setOrderError(
         network === "arc"
@@ -225,7 +219,7 @@ const BuyUSDCNaira = () => {
     if (network === "solana") {
       const base58Regex = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
       if (!base58Regex.test(walletAddress)) {
-        console.error("Invalid Solana Base58 address:", walletAddress);
+        console.error("Invalid Solana Base58 address format");
         setOrderError(
           `Invalid Solana wallet address format: "${walletAddress}". Please reconnect your wallet.`,
         );
@@ -234,7 +228,7 @@ const BuyUSDCNaira = () => {
     } else {
       const evmRegex = /^0x[a-fA-F0-9]{40}$/;
       if (!evmRegex.test(walletAddress)) {
-        console.error("Invalid Arc EVM address:", walletAddress);
+        console.error("Invalid Arc EVM address format");
         setOrderError(
           `Invalid Arc wallet address format: "${walletAddress}". Please reconnect your wallet.`,
         );
@@ -250,16 +244,8 @@ const BuyUSDCNaira = () => {
 
     const USDC_SOLANA_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
-    const orderChain = network === "arc" ? "ARC" : Chain.SOLANA;
+    const orderChain = network === "arc" ? "ARC" : "SOLANA";
     const orderMint = network === "arc" ? ARC_USDC_MINT : USDC_SOLANA_MINT;
-
-    console.log("Creating onramp order with:", {
-      fiatAmount: numAmount,
-      currency: Currency.NGN,
-      recipient: walletAddress,
-      mint: orderMint,
-      chain: orderChain,
-    });
 
     setCreatingOrder(true);
     try {
@@ -279,39 +265,52 @@ const BuyUSDCNaira = () => {
         }
       }
 
-      const grossUSDC = baseRate ? numAmount / baseRate : 0;
-      const fee = calculatePlatformFee(grossUSDC);
-      const netUSDC = Math.max(0, grossUSDC - fee);
-
-      const newOrder = await createOnrampOrder(
-        {
+      const orderRes = await apiFetch("/paj-ramp/onramp-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-paj-token": token,
+        },
+        body: JSON.stringify({
           fiatAmount: numAmount,
-          currency: Currency.NGN,
           recipient: walletAddress,
           mint: orderMint,
-          chain: orderChain as unknown as Chain,
-          webhookURL: webhookUrl("/webhook/paj-ramp"),
-          fee,
-        },
-        token,
-      );
-      console.log("Order created:", newOrder);
-      // Persist local calculations for the success screen
-      setOrderPlatformFee(fee);
-      setOrderNetUSDC(
-        // Prefer the API-returned amount minus fee; fall back to local calc
+          chain: orderChain,
+        }),
+      });
+
+      if (!orderRes.ok) {
+        const errData = await orderRes.json().catch(() => null);
+        throw new Error(
+          errData?.error || errData?.message || "Failed to create order. Please try again.",
+        );
+      }
+
+      const newOrder = (await orderRes.json()) as OnrampOrder & {
+        serverFeeUsdc?: number;
+      };
+      console.log("Onramp order created");
+
+      const grossUSDC = baseRate ? numAmount / baseRate : 0;
+      const fee =
+        typeof newOrder?.serverFeeUsdc === "number"
+          ? newOrder.serverFeeUsdc
+          : typeof newOrder?.fee === "number"
+            ? newOrder.fee
+            : calculatePlatformFee(grossUSDC);
+      const netUSDC = Math.max(0, grossUSDC - fee);
+      const finalAmount =
         newOrder?.amount && newOrder.amount > 0
           ? Math.max(0, newOrder.amount - fee)
-          : netUSDC,
-      );
+          : netUSDC;
+
+      // Persist calculations for the success screen
+      setOrderPlatformFee(fee);
+      setOrderNetUSDC(finalAmount);
       setOrder(newOrder);
 
       // Record in backend transaction history for immediate dashboard visibility
       if (user?.id) {
-        const finalAmount =
-          newOrder?.amount && newOrder.amount > 0
-            ? Math.max(0, newOrder.amount - fee)
-            : netUSDC;
         void apiFetch("/transactions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

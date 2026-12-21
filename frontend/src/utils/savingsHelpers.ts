@@ -251,23 +251,19 @@ export function truncateSignature(signature: string): string {
 
 /**
  * Fetches the live APY for a Lulo vault (`regular` or `protected`), returning `null`
- * if the API key is missing or the request fails.
+ * if running outside a browser environment or if the request fails.
  */
 export async function fetchVaultApy(
   vaultType: "regular" | "protected",
 ): Promise<number | null> {
   try {
-    const apiKey = import.meta.env?.VITE_LULO_API_KEY;
-    if (!apiKey) {
+    if (typeof window === "undefined" || typeof fetch !== "function") {
       return null;
     }
 
-    const res = await fetch("https://api.lulo.fi/v1/pool.getPools", {
+    const { apiFetch } = await import("../services/apiClient.ts");
+    const res = await apiFetch("/lulo/pools", {
       method: "GET",
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
     });
 
     if (!res.ok) {

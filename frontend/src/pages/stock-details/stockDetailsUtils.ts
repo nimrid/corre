@@ -50,9 +50,8 @@ export const STAT_BLOCKS: StatBlock[] = [
 // ─── URL Builders ────────────────────────────────────────────────────────────
 
 export const buildTokenUrl = (mint: string) => {
-  const base = "https://api.jup.ag/tokens/v2/search";
   const params = new URLSearchParams({ query: mint });
-  return `${base}?${params.toString()}`;
+  return `/market/jup/tokens/search?${params.toString()}`;
 };
 
 // ─── Formatters ──────────────────────────────────────────────────────────────

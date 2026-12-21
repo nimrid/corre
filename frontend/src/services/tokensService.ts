@@ -1,10 +1,6 @@
 /**
  * tokensService.ts
- * Wrapper for the tokens.xyz API (https://api.tokens.xyz)
- *
- * In development, calls go through the Vite dev proxy at /tokens-api
- * which forwards to https://api.tokens.xyz and injects x-api-key.
- * This avoids CORS issues from the browser.
+ * Wrapper for the tokens.xyz API via the backend `/market/tokens` proxy.
  *
  * Actual response structure (GET /v1/assets/:id?include=profile,risk,ohlcv,markets):
  * {
@@ -18,22 +14,15 @@
  * }
  */
 
-// Use Vite proxy in dev, fall back to direct URL for production
-const BASE_URL = "/tokens-api";
+import { apiFetch } from "@/services/apiClient";
 
 async function tokensFetch<T>(path: string): Promise<T> {
-  const apiKey = import.meta.env.VITE_TOKENS_API_KEY;
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  
-  if (apiKey) {
-    headers["x-api-key"] = apiKey;
-  }
-
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const res = await apiFetch(`/market/tokens${normalizedPath}`, {
     method: "GET",
-    headers,
+    headers: {
+      "Content-Type": "application/json",
+    },
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");

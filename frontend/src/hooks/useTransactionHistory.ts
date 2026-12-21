@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/services/apiClient";
-import { getAllTransactions } from "paj_ramp";
 import type { PajTransaction } from "paj_ramp";
 import type {
   TransactionRow,
@@ -144,7 +143,11 @@ export function useTransactionHistory(
       const fiatPromise = (async () => {
         if (!sessionToken) return [];
         try {
-          const data = await getAllTransactions(sessionToken);
+          const res = await apiFetch("/paj-ramp/transactions", {
+            headers: { "x-paj-token": sessionToken },
+          });
+          if (!res.ok) return [];
+          const data = await res.json();
           return Array.isArray(data) ? data : [];
         } catch (err) {
           console.error("Error fetching fiat transactions:", err);

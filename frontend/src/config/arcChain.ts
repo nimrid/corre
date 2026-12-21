@@ -1,4 +1,5 @@
 import { defineChain, createPublicClient, http } from "viem";
+import { apiUrl } from "@/services/apiClient";
 
 export const ARC_CHAIN_ID = 5042;
 export const ARC_TESTNET_CHAIN_ID = 5042002;
@@ -9,12 +10,16 @@ export const ARC_TESTNET_CHAIN_ID = 5042002;
 export const ARC_USDC_MINT = "0x3600000000000000000000000000000000000000";
 
 /**
- * Resolve the active Arc RPC endpoint, preferring VITE_ARC_RPC (e.g. Alchemy) with public fallback.
+ * Resolve the active Arc RPC endpoint via the backend proxy (`/rpc/arc`),
+ * keeping provider API keys (e.g. Alchemy) strictly server-side.
  */
 export const getArcRpcUrl = (): string => {
-  const envRpc = import.meta.env.VITE_ARC_RPC;
-  if (typeof envRpc === "string" && envRpc.trim()) {
-    return envRpc.replace(/^['"]|['"]$/g, "").trim();
+  const path = apiUrl("/rpc/arc");
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    return path;
+  }
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}${path}`;
   }
   return "https://rpc.mainnet.arc.io";
 };

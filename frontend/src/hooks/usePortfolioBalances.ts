@@ -17,8 +17,6 @@ import {
   type WalletNetwork,
 } from "@/utils/portfolioMath";
 
-const LULO_BASE_URL = "https://api.lulo.fi";
-
 export type WalletBalanceInput = Omit<RawWalletInput, "network"> & {
   network?: WalletNetwork;
 };
@@ -153,8 +151,6 @@ export function usePortfolioBalances({
     enabled,
     staleTime: 15_000,
     queryFn: async ({ signal }): Promise<PortfolioBalancesQueryData> => {
-      const luloApiKey = (import.meta.env.VITE_LULO_API_KEY as string | undefined)?.trim();
-
       // 1. Solana USDC balances (per-wallet graceful degradation to 0)
       const solanaBalancesPromise = (async (): Promise<WalletWithBalance[]> => {
         if (dedupedSolana.length === 0) return [];
@@ -200,23 +196,16 @@ export function usePortfolioBalances({
         standardSavingsUsd: number;
         shieldedSavingsUsd: number;
       }> => {
-        if (!primarySolanaAddress || !luloApiKey) {
+        if (!primarySolanaAddress) {
           return { standardSavingsUsd: 0, shieldedSavingsUsd: 0 };
         }
 
         try {
           const params = new URLSearchParams({ owner: primarySolanaAddress });
-          const res = await fetch(
-            `${LULO_BASE_URL}/v1/account.getAccount?${params.toString()}`,
-            {
-              method: "GET",
-              headers: {
-                "x-api-key": luloApiKey,
-                "Content-Type": "application/json",
-              },
-              signal,
-            },
-          );
+          const res = await apiFetch(`/lulo/account?${params.toString()}`, {
+            method: "GET",
+            signal,
+          });
 
           if (!res.ok) {
             return { standardSavingsUsd: 0, shieldedSavingsUsd: 0 };
@@ -260,17 +249,13 @@ export function usePortfolioBalances({
           return backendUsdcPending;
         }
 
-        if (primarySolanaAddress && luloApiKey) {
+        if (primarySolanaAddress) {
           try {
             const params = new URLSearchParams({ owner: primarySolanaAddress });
-            const res = await fetch(
-              `${LULO_BASE_URL}/v1/account.withdrawals.listPendingWithdrawals?${params.toString()}`,
+            const res = await apiFetch(
+              `/lulo/pending-withdrawals?${params.toString()}`,
               {
                 method: "GET",
-                headers: {
-                  "x-api-key": luloApiKey,
-                  "Content-Type": "application/json",
-                },
                 signal,
               },
             );

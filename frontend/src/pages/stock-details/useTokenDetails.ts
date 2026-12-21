@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiFetch } from "@/services/apiClient";
 import {
   fetchTokensAsset,
   fetchTokensPriceChart,
@@ -50,18 +51,9 @@ export function useTokenDetails(mint: string | undefined) {
     let cancelled = false;
 
     const loadLegacyJupiter = async (isInitial: boolean) => {
-      const apiKey = import.meta.env.VITE_JUP_API_KEY as string | undefined;
-      if (!apiKey) {
-        if (isInitial && !cancelled) {
-          setError("Could not find this stock on Sunrise");
-        }
-        return;
-      }
-
       const url = buildTokenUrl(mint);
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: "GET",
-        headers: { "x-api-key": apiKey },
       });
       if (!res.ok) {
         throw new Error(`Failed to fetch token: ${res.status}`);

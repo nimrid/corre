@@ -28,7 +28,6 @@ const LULO_REFERRER = (
   import.meta.env.VITE_LULO_REFERRER ||
   "597T8XMSLJkt39cmTivoQdEBKyufXGipC2nKeJSzPmHe"
 ).trim();
-const savings_base_url = "https://api.lulo.fi";
 
 const SaveRegular = () => {
   const location = useLocation();
@@ -124,12 +123,6 @@ const SaveRegular = () => {
     async (options?: { silent?: boolean; forceRefresh?: boolean }) => {
       if (!walletAddress) return;
 
-      const apiKey = import.meta.env.VITE_LULO_API_KEY;
-      if (!apiKey) {
-        setPositionError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-        return;
-      }
-
       try {
         if (!options?.silent) {
           setPositionLoading(true);
@@ -137,16 +130,9 @@ const SaveRegular = () => {
         setPositionError(null);
 
         const params = new URLSearchParams({ owner: walletAddress });
-        const res = await fetch(
-          `${savings_base_url}/v1/account.getAccount?${params.toString()}`,
-          {
-            method: "GET",
-            headers: {
-              "x-api-key": apiKey,
-              "Content-Type": "application/json",
-            },
-          },
-        );
+        const res = await apiFetch(`/lulo/account?${params.toString()}`, {
+          method: "GET",
+        });
 
         if (!res.ok) {
           throw new Error(`Failed to fetch account: ${res.status}`);
@@ -221,94 +207,89 @@ const SaveRegular = () => {
         const luloUsdcItems: PendingWithdrawalItem[] = [];
 
         if (walletAddress) {
-          const apiKey = import.meta.env.VITE_LULO_API_KEY;
-          if (apiKey) {
-            const listParams = new URLSearchParams({
-              owner: walletAddress,
-            });
-            const listRes = await fetch(
-              `${savings_base_url}/v1/account.withdrawals.listPendingWithdrawals?${listParams.toString()}`,
-              {
-                method: "GET",
-                headers: {
-                  "x-api-key": apiKey,
-                  "Content-Type": "application/json",
-                },
-              },
+          const listParams = new URLSearchParams({
+            owner: walletAddress,
+          });
+          const listRes = await apiFetch(
+            `/lulo/pending-withdrawals?${listParams.toString()}`,
+            {
+              method: "GET",
+            },
+          );
+
+          if (listRes.ok) {
+            const listData = await listRes.json();
+            const pendingList: any[] =
+              (listData as any)?.pendingWithdrawals ?? [];
+            const matchingList = pendingList.filter(
+              (w) =>
+                w &&
+                w.owner === walletAddress &&
+                w.mintAddress === USDC_MINT,
             );
 
-            if (listRes.ok) {
-              const listData = await listRes.json();
-              const pendingList: any[] =
-                (listData as any)?.pendingWithdrawals ?? [];
-              const matchingList = pendingList.filter(
-                (w) =>
-                  w &&
-                  w.owner === walletAddress &&
-                  w.mintAddress === USDC_MINT,
-              );
-
-              const returnedLuloIds = new Set(
-                matchingList.map((w) => Number(w.withdrawalId)),
-              );
-              for (const claimedId of recentlyClaimedIdsRef.current) {
-                if (!returnedLuloIds.has(claimedId)) {
-                  recentlyClaimedIdsRef.current.delete(claimedId);
-                }
+            const returnedLuloIds = new Set(
+              matchingList.map((w) => Number(w.withdrawalId)),
+            );
+            for (const claimedId of recentlyClaimedIdsRef.current) {
+              if (!returnedLuloIds.has(claimedId)) {
+                recentlyClaimedIdsRef.current.delete(claimedId);
               }
+            }
 
-              const knownDbIds = new Set(
-                dbUsdcItems.map((item) => item.withdrawalId),
-              );
-              const syncPromises: Promise<unknown>[] = [];
+            const knownDbIds = new Set(
+              dbUsdcItems.map((item) => item.withdrawalId),
+            );
+            const syncPromises: Promise<unknown>[] = [];
 
-              for (const matching of matchingList) {
-                const withdrawalId = Number(matching.withdrawalId);
-                if (recentlyClaimedIdsRef.current.has(withdrawalId)) {
-                  continue;
-                }
-                const createdSec = Number(matching.createdTimestamp ?? 0);
-                const cooldownSec = Number(matching.cooldownSeconds ?? 0);
-                const timing = computePendingWithdrawalTiming({
-                  createdTimestampSec: createdSec,
-                  cooldownSeconds: cooldownSec,
-                });
-
-                luloUsdcItems.push({
-                  withdrawalId,
-                  mintAddress: matching.mintAddress,
-                  nativeAmount: String(matching.nativeAmount ?? "0"),
-                  createdTimestamp: createdSec,
-                  cooldownSeconds: cooldownSec,
-                  readyAt: timing.readyAtIso,
-                  canComplete: timing.canComplete,
-                });
-
-                if (!knownDbIds.has(withdrawalId)) {
-                  syncPromises.push(
-                    apiFetch("/withdrawals/pending", {
-                      method: "POST",
-                      headers: {
-                        "Content-Type": "application/json",
-                      },
-                      body: JSON.stringify({
-                        privyUserId: user.id,
-                        owner: walletAddress,
-                        withdrawalId: matching.withdrawalId,
-                        mintAddress: matching.mintAddress,
-                        nativeAmount: matching.nativeAmount,
-                        createdTimestamp: matching.createdTimestamp,
-                        cooldownSeconds: cooldownSec,
-                        source: "save_regular_withdraw_sync",
-                      }),
-                    }).catch(() => {}),
-                  );
-                }
+            for (const matching of matchingList) {
+              const withdrawalId = Number(matching.withdrawalId);
+              if (recentlyClaimedIdsRef.current.has(withdrawalId)) {
+                continue;
               }
+              const createdSec = Number(matching.createdTimestamp ?? 0);
+              const cooldownSec = Number(matching.cooldownSeconds ?? 0);
+              const timing = computePendingWithdrawalTiming({
+                createdTimestampSec: createdSec,
+                cooldownSeconds: cooldownSec,
+              });
 
-              if (syncPromises.length > 0) {
-                await Promise.all(syncPromises);
+              luloUsdcItems.push({
+                withdrawalId,
+                mintAddress: matching.mintAddress,
+                nativeAmount: String(matching.nativeAmount ?? "0"),
+                createdTimestamp: createdSec,
+                cooldownSeconds: cooldownSec,
+                readyAt: timing.readyAtIso,
+                canComplete: timing.canComplete,
+              });
+
+              if (!knownDbIds.has(withdrawalId)) {
+                syncPromises.push(
+                  apiFetch("/withdrawals/pending", {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                      privyUserId: user.id,
+                      owner: walletAddress,
+                      withdrawalId: matching.withdrawalId,
+                      mintAddress: matching.mintAddress,
+                      nativeAmount: matching.nativeAmount,
+                      createdTimestamp: matching.createdTimestamp,
+                      cooldownSeconds: cooldownSec,
+                      source: "save_regular_withdraw_sync",
+                    }),
+                  }).catch((err) => {
+                    console.error("[SaveRegular] Failed to sync pending withdrawal:", err);
+                  }),
+                );
               }
+            }
+
+            if (syncPromises.length > 0) {
+              await Promise.all(syncPromises);
             }
           }
         }
@@ -384,12 +365,6 @@ const SaveRegular = () => {
       return;
     }
 
-    const apiKey = import.meta.env.VITE_LULO_API_KEY;
-    if (!apiKey) {
-      setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-      return;
-    }
-
     try {
       setPendingAction("deposit");
 
@@ -433,24 +408,20 @@ const SaveRegular = () => {
 
       const regularAmount = Number(depositAmountStr); // pass raw USDC amount, no 6-decimal conversion
 
-      const res = await fetch(
-        `${savings_base_url}/v1/generate.transactions.deposit`,
-        {
-          method: "POST",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            owner,
-            feePayer,
-            mintAddress: USDC_MINT,
-            regularAmount,
-            protectedAmount: 0,
-            referrer: LULO_REFERRER,
-          }),
+      const res = await apiFetch("/lulo/generate/deposit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          owner,
+          feePayer,
+          mintAddress: USDC_MINT,
+          regularAmount,
+          protectedAmount: 0,
+          referrer: LULO_REFERRER,
+        }),
+      });
 
       if (!res.ok) {
         throw new Error(`Failed to generate deposit transaction: ${res.status}`);
@@ -538,7 +509,9 @@ const SaveRegular = () => {
             toAddress: "lulo_vault_regular",
             source: "save_regular_deposit",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveRegular] Failed to record deposit transaction:", err);
+        });
 
         void apiFetch("/savings-activity", {
           method: "POST",
@@ -554,7 +527,9 @@ const SaveRegular = () => {
             txSignature: signature,
             source: "save_regular_deposit",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveRegular] Failed to record deposit savings activity:", err);
+        });
       }
     } catch (err: any) {
       const msg = err?.message ?? "";
@@ -591,12 +566,6 @@ const SaveRegular = () => {
 
     if (!withdrawal.canComplete && !liveTiming.canComplete) {
       setError("Withdrawal is still in cooldown. Please try again later.");
-      return;
-    }
-
-    const apiKey = import.meta.env.VITE_LULO_API_KEY;
-    if (!apiKey) {
-      setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
       return;
     }
 
@@ -652,12 +621,11 @@ const SaveRegular = () => {
         );
       }
 
-      const completeRes = await fetch(
-        `${savings_base_url}/v1/generate.transactions.completeRegularWithdrawal`,
+      const completeRes = await apiFetch(
+        "/lulo/generate/completeRegularWithdrawal",
         {
           method: "POST",
           headers: {
-            "x-api-key": apiKey,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
@@ -749,7 +717,9 @@ const SaveRegular = () => {
           privyUserId,
           withdrawalId: withdrawal.withdrawalId,
         }),
-      }).catch(() => {});
+      }).catch((err) => {
+        console.error("[SaveRegular] Failed to mark withdrawal complete:", err);
+      });
 
       const actualAmountStr = withdrawal.nativeAmount
         ? (Number(withdrawal.nativeAmount) / Math.pow(10, 6)).toString()
@@ -771,7 +741,9 @@ const SaveRegular = () => {
           toAddress: owner,
           source: "save_regular_withdraw",
         }),
-      }).catch(() => {});
+      }).catch((err) => {
+        console.error("[SaveRegular] Failed to record withdrawal transaction:", err);
+      });
 
       void apiFetch("/savings-activity", {
         method: "POST",
@@ -787,7 +759,9 @@ const SaveRegular = () => {
           txSignature: signature,
           source: "save_regular_withdraw",
         }),
-      }).catch(() => {});
+      }).catch((err) => {
+        console.error("[SaveRegular] Failed to record withdrawal savings activity:", err);
+      });
 
       setPendingWithdrawals((prev) =>
         prev.filter((item) => item.withdrawalId !== withdrawal.withdrawalId),
@@ -848,12 +822,6 @@ const SaveRegular = () => {
       return;
     }
 
-    const apiKey = import.meta.env.VITE_LULO_API_KEY;
-    if (!apiKey) {
-      setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-      return;
-    }
-
     const knownWithdrawalIds = new Set(
       pendingWithdrawals.map((item) => item.withdrawalId),
     );
@@ -900,12 +868,11 @@ const SaveRegular = () => {
       }
 
       // Phase 1: initiate regular withdraw
-      const initRes = await fetch(
-        `${savings_base_url}/v1/generate.transactions.initiateRegularWithdraw`,
+      const initRes = await apiFetch(
+        "/lulo/generate/initiateRegularWithdraw",
         {
           method: "POST",
           headers: {
-            "x-api-key": apiKey,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
@@ -999,14 +966,10 @@ const SaveRegular = () => {
       // Any lookup/persistence error after broadcast must still show confirmation-pending success.
       try {
         const listParams = new URLSearchParams({ owner });
-        const listRes = await fetch(
-          `${savings_base_url}/v1/account.withdrawals.listPendingWithdrawals?${listParams.toString()}`,
+        const listRes = await apiFetch(
+          `/lulo/pending-withdrawals?${listParams.toString()}`,
           {
             method: "GET",
-            headers: {
-              "x-api-key": apiKey,
-              "Content-Type": "application/json",
-            },
           },
         );
 
@@ -1069,7 +1032,9 @@ const SaveRegular = () => {
             cooldownSeconds: cooldownSec,
             source: "save_regular_withdraw",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveRegular] Failed to persist pending withdrawal:", err);
+        });
 
         const timing = computePendingWithdrawalTiming({
           createdTimestampSec: createdSec,

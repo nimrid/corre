@@ -5,21 +5,8 @@
  * Each user gets their own session token stored in localStorage.
  */
 
-import { initializeSDK, Environment, initiate, verify, DeviceSignature } from 'paj_ramp';
+import type { DeviceSignature } from 'paj_ramp';
 import { apiFetch } from '@/services/apiClient';
-
-// Initialize SDK once globally
-try {
-    initializeSDK(Environment.Production);
-} catch (e) {
-    console.error("PAJ SDK initialization error:", e);
-}
-
-const BUSINESS_API_KEY = import.meta.env.VITE_BUSINESS_API_KEY;
-
-if (!BUSINESS_API_KEY) {
-    console.error("⚠️ VITE_BUSINESS_API_KEY is not configured in .env");
-}
 
 // Storage keys
 const STORAGE_PREFIX = 'paj_session_';
@@ -60,7 +47,7 @@ function getOtpPendingStorageKey(email: string): string {
 }
 
 export function getEnvSessionToken(): string | null {
-    return import.meta.env.VITE_PAJ_RAMP_SESSION_TOKEN || null;
+    return null;
 }
 
 export async function getRemoteSession(privyUserId: string | undefined): Promise<PajRemoteSession | null> {
@@ -176,7 +163,7 @@ export function getStoredSession(email: string): StoredSession | null {
         // Check if session is expired
         const expiresAt = new Date(session.expiresAt);
         if (expiresAt < new Date()) {
-            console.log("Session expired for", email);
+            console.log("PAJ session expired");
             clearSession(email);
             return null;
         }
@@ -198,7 +185,7 @@ export function storeSession(email: string, sessionData: Omit<StoredSession, 'em
             ...sessionData
         };
         localStorage.setItem(getStorageKey(email), JSON.stringify(session));
-        console.log("✅ Session stored for", email);
+        console.log("✅ PAJ session stored");
     } catch (error) {
         console.error("Error storing session:", error);
     }
@@ -210,7 +197,7 @@ export function storeSession(email: string, sessionData: Omit<StoredSession, 'em
 export function clearSession(email: string): void {
     try {
         localStorage.removeItem(getStorageKey(email));
-        console.log("Session cleared for", email);
+        console.log("PAJ session cleared");
     } catch (error) {
         console.error("Error clearing session:", error);
     }
@@ -237,16 +224,23 @@ export async function initiateSession(email: string): Promise<void> {
     if (!email) {
         throw new Error("Email is required to initiate PAJ session");
     }
-    
-    if (!BUSINESS_API_KEY) {
-        throw new Error("VITE_BUSINESS_API_KEY is not configured");
-    }
 
-    console.log(`📧 Initiating PAJ session for ${email}...`);
+    console.log("📧 Initiating PAJ session...");
     
     try {
-        const response = await initiate(email, BUSINESS_API_KEY);
-        console.log("✅ OTP sent to:", response.email || email);
+        const res = await apiFetch('/paj-ramp/initiate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email }),
+        });
+
+        if (!res.ok) {
+            const errData = await res.json().catch(() => null);
+            throw new Error(errData?.error || errData?.message || "Failed to initiate PAJ session");
+        }
+
+        await res.json().catch(() => null);
+        console.log("✅ OTP sent");
 
         setOtpPending(email, true);
     } catch (error: unknown) {
@@ -267,10 +261,6 @@ export async function verifySession(email: string, otp: string): Promise<string>
     if (!otp || otp.trim().length < 4) {
         throw new Error("Please enter a valid OTP code");
     }
-    
-    if (!BUSINESS_API_KEY) {
-        throw new Error("VITE_BUSINESS_API_KEY is not configured");
-    }
 
     // Generate device signature
     const device: DeviceSignature = {
@@ -281,10 +271,24 @@ export async function verifySession(email: string, otp: string): Promise<string>
         ip: '0.0.0.0', // Will be detected server-side
     };
 
-    console.log(`🔐 Verifying PAJ session for ${email}...`);
+    console.log("🔐 Verifying PAJ session...");
     
     try {
-        const response = await verify(email, otp, device, BUSINESS_API_KEY);
+        const res = await apiFetch('/paj-ramp/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, otp, device }),
+        });
+
+        if (!res.ok) {
+            const errData = await res.json().catch(() => null);
+            throw new Error(errData?.error || errData?.message || "Invalid OTP. Please try again.");
+        }
+
+        const response = await res.json();
+        if (!response?.token) {
+            throw new Error("Verification succeeded but no session token was returned.");
+        }
         
         // Store the session
         storeSession(email, {
@@ -293,7 +297,7 @@ export async function verifySession(email: string, otp: string): Promise<string>
             isActive: response.isActive,
         });
         
-        console.log("✅ Session verified and stored for", email);
+        console.log("✅ PAJ session verified and stored");
 
         clearStoredOtp(email);
         clearOtpPending(email);

@@ -11,6 +11,7 @@ import {
 import { AppShell } from "@/components/layout/AppShell";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetch } from "@/services/apiClient";
 import { calculateYieldAmount, formatApy } from "@/utils/yieldCalculations";
 import { cn } from "@/lib/utils";
 
@@ -42,23 +43,12 @@ const Save = () => {
   );
 
   const fetchPools = useCallback(async () => {
-    const apiKey = import.meta.env.VITE_LULO_API_KEY;
-    if (!apiKey) {
-      setError("Lulo API key is not configured (VITE_LULO_API_KEY).");
-      setLoading(false);
-      return;
-    }
-
     try {
       setLoading(true);
       setError(null);
 
-      const res = await fetch("https://api.lulo.fi/v1/pool.getPools", {
+      const res = await apiFetch("/lulo/pools", {
         method: "GET",
-        headers: {
-          "x-api-key": apiKey,
-          "Content-Type": "application/json",
-        },
       });
 
       if (!res.ok) {

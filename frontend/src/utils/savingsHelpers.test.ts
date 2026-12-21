@@ -257,7 +257,7 @@ describe("formatSolscanTxUrl & truncateSignature", () => {
 });
 
 describe("fetchVaultApy", () => {
-  it("returns null safely when VITE_LULO_API_KEY is not configured in Node", async () => {
+  it("returns null safely when window is absent in Node", async () => {
     const apy = await fetchVaultApy("regular");
     assert.equal(apy, null);
   });

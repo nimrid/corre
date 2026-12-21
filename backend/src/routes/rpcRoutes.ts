@@ -296,12 +296,60 @@ async function handleRpcProxy(
   res.status(upstream.status).json(upstream.data);
 }
 
+const ALLOWED_EVM_METHODS = new Set([
+  "eth_getBalance",
+  "eth_call",
+  "eth_chainId",
+  "eth_blockNumber",
+  "eth_gasPrice",
+  "eth_maxPriorityFeePerGas",
+  "eth_feeHistory",
+  "eth_estimateGas",
+  "eth_getTransactionCount",
+  "eth_getTransactionReceipt",
+  "eth_getTransactionByHash",
+  "eth_getBlockByNumber",
+  "eth_getCode",
+  "eth_sendRawTransaction",
+]);
+
+function getArcRpcCandidates(): string[] {
+  const candidates = [
+    cleanUrl(process.env.ARC_RPC),
+    cleanUrl(process.env.VITE_ARC_RPC),
+    "https://rpc.mainnet.arc.io",
+  ].filter((u): u is string => Boolean(u));
+
+  return Array.from(new Set(candidates));
+}
+
 router.post("/solana", async (req, res) => {
   await handleRpcProxy(req, res, getSolanaRpcCandidates(), "solana");
 });
 
 router.post("/solana/das", async (req, res) => {
   await handleRpcProxy(req, res, getDasRpcCandidates(), "das");
+});
+
+router.post("/arc", async (req, res) => {
+  const body = req.body;
+  if (!body || typeof body !== "object") {
+    res.status(400).json({ error: "Invalid JSON-RPC payload" });
+    return;
+  }
+  const items = Array.isArray(body) ? body : [body];
+  for (const item of items) {
+    if (!item || typeof item.method !== "string" || !ALLOWED_EVM_METHODS.has(item.method)) {
+      res.status(403).json({
+        jsonrpc: "2.0",
+        id: item?.id ?? null,
+        error: { code: -32601, message: `Method not allowed: ${String(item?.method ?? "")}` },
+      });
+      return;
+    }
+  }
+  const upstream = await forwardWithFailover(body, getArcRpcCandidates());
+  res.status(upstream.status).json(upstream.data);
 });
 
 export default router;

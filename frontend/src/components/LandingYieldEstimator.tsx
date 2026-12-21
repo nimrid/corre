@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Calculator } from "lucide-react";
 import { usePrivy } from "@privy-io/react-auth";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/services/apiClient";
 import { clampNonNegativeNumber } from "@/utils/investingHelpers";
 import { calculateYieldAmount, formatApy } from "@/utils/yieldCalculations";
 import { cn } from "@/lib/utils";
@@ -26,20 +27,10 @@ const LandingYieldEstimator = () => {
 
   useEffect(() => {
     const fetchPools = async () => {
-      const apiKey = import.meta.env.VITE_LULO_API_KEY;
-      if (!apiKey) {
-        setLoading(false);
-        return;
-      }
-
       try {
         setLoading(true);
-        const res = await fetch("https://api.lulo.fi/v1/pool.getPools", {
+        const res = await apiFetch("/lulo/pools", {
           method: "GET",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
         });
 
         if (res.ok) {

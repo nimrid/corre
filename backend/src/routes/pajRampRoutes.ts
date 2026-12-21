@@ -1,0 +1,302 @@
+import { Router, type Request, type Response } from "express";
+import {
+  initiate,
+  verify,
+  getRateByType,
+  RateType,
+  getBanks,
+  resolveBankAccount,
+  addBankAccount,
+  getBankAccounts,
+  createOnrampOrder,
+  createOfframpOrder,
+  getAllTransactions,
+  Currency,
+  Chain,
+} from "paj_ramp";
+import { cacheResponse } from "../lib/responseCache.js";
+import { requirePrivyAuth } from "../middleware/privyAuth.js";
+import { calculatePlatformFee } from "../config/feeConfig.js";
+import { pool } from "../db.js";
+
+const router = Router();
+
+function getBusinessApiKey(): string {
+  return (
+    process.env.PAJ_BUSINESS_API_KEY ||
+    process.env.BUSINESS_API_KEY ||
+    process.env.VITE_BUSINESS_API_KEY ||
+    ""
+  ).trim();
+}
+
+function getBackendPublicOrigin(req: Request): string {
+  const configured = (process.env.BACKEND_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").trim();
+  if (configured) return configured.replace(/\/$/, "");
+  const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
+  const host = req.get("host") || "localhost:4000";
+  return `${proto}://${host}`;
+}
+
+function getPajWebhookUrl(req: Request): string {
+  const secret = (process.env.PAJ_WEBHOOK_SECRET || "").trim();
+  const base = `${getBackendPublicOrigin(req)}/webhook/paj-ramp`;
+  return secret ? `${base}?secret=${encodeURIComponent(secret)}` : base;
+}
+
+async function resolveUserPajToken(req: Request): Promise<string | null> {
+  const headerToken = (req.headers["x-paj-token"] as string | undefined)?.trim();
+  if (headerToken) return headerToken;
+
+  if (req.privyUserId) {
+    try {
+      const result = await pool.query(
+        `SELECT session_token, expires_at FROM paj_sessions WHERE privy_user_id = $1`,
+        [req.privyUserId],
+      );
+      const row = result.rows[0];
+      if (row?.session_token) {
+        if (!row.expires_at || new Date(row.expires_at).getTime() > Date.now()) {
+          return row.session_token as string;
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return null;
+}
+
+// Public rate lookup (cached 30s)
+router.get("/rate/:type", cacheResponse(30_000), async (req: Request, res: Response) => {
+  const rawType = req.params.type.toLowerCase();
+  const rateType =
+    rawType === "onramp" || rawType === "on_ramp"
+      ? RateType.onRamp
+      : rawType === "offramp" || rawType === "off_ramp"
+        ? RateType.offRamp
+        : null;
+
+  if (!rateType) {
+    res.status(400).json({ error: "type must be onRamp or offRamp" });
+    return;
+  }
+
+  try {
+    const data = await getRateByType(rateType);
+    res.json(data);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to fetch PAJ rate" });
+  }
+});
+
+// Initiate PAJ OTP session (server holds business API key)
+router.post("/initiate", requirePrivyAuth, async (req: Request, res: Response) => {
+  const businessKey = getBusinessApiKey();
+  if (!businessKey) {
+    res.status(503).json({ error: "PAJ business API key is not configured on the server." });
+    return;
+  }
+  const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+  if (!email) {
+    res.status(400).json({ error: "email is required" });
+    return;
+  }
+
+  try {
+    const result = await initiate(email, businessKey);
+    res.json(result);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to initiate PAJ session" });
+  }
+});
+
+// Verify PAJ OTP and return session token
+router.post("/verify", requirePrivyAuth, async (req: Request, res: Response) => {
+  const businessKey = getBusinessApiKey();
+  if (!businessKey) {
+    res.status(503).json({ error: "PAJ business API key is not configured on the server." });
+    return;
+  }
+  const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+  const otp = typeof req.body?.otp === "string" ? req.body.otp.trim() : "";
+  const device = req.body?.device;
+  if (!email || !otp || !device) {
+    res.status(400).json({ error: "email, otp, and device are required" });
+    return;
+  }
+
+  try {
+    const verified = await verify(email, otp, device, businessKey);
+    res.json(verified);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to verify OTP" });
+  }
+});
+
+router.get("/banks", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  try {
+    const banks = await getBanks(token);
+    res.json(banks);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to fetch banks" });
+  }
+});
+
+router.post("/resolve-account", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  const { bankId, accountNumber } = req.body ?? {};
+  if (!bankId || !accountNumber) {
+    res.status(400).json({ error: "bankId and accountNumber are required" });
+    return;
+  }
+  try {
+    const resolved = await resolveBankAccount(token, String(bankId), String(accountNumber));
+    res.json(resolved);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to resolve bank account" });
+  }
+});
+
+router.get("/bank-accounts", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  try {
+    const accounts = await getBankAccounts(token);
+    res.json(accounts);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to fetch bank accounts" });
+  }
+});
+
+router.post("/bank-accounts", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  const { bankId, accountNumber } = req.body ?? {};
+  if (!bankId || !accountNumber) {
+    res.status(400).json({ error: "bankId and accountNumber are required" });
+    return;
+  }
+  try {
+    const added = await addBankAccount(token, String(bankId), String(accountNumber));
+    res.json(added);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to add bank account" });
+  }
+});
+
+// Server-computed fee onramp order
+router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  const { fiatAmount, recipient, mint, chain } = req.body ?? {};
+  const numericFiat = Number(fiatAmount);
+  if (!Number.isFinite(numericFiat) || numericFiat <= 0 || !recipient || !mint) {
+    res.status(400).json({ error: "Valid fiatAmount, recipient, and mint are required" });
+    return;
+  }
+
+  try {
+    const rateData = await getRateByType(RateType.onRamp);
+    const baseRate = Number(rateData?.rate);
+    if (!Number.isFinite(baseRate) || baseRate <= 0) {
+      res.status(502).json({ error: "Unable to determine live on-ramp rate" });
+      return;
+    }
+
+    const estimatedUsdc = numericFiat / baseRate;
+    const serverFeeUsdc = calculatePlatformFee(estimatedUsdc);
+    const pajChain = (
+      typeof chain === "string" && chain.toUpperCase() === "ARC" ? "ARC" : Chain.SOLANA
+    ) as Chain;
+
+    const order = await createOnrampOrder(
+      {
+        fiatAmount: numericFiat,
+        currency: Currency.NGN,
+        recipient: String(recipient),
+        mint: String(mint),
+        chain: pajChain,
+        webhookURL: getPajWebhookUrl(req),
+        fee: serverFeeUsdc,
+      },
+      token,
+    );
+    res.json({ ...order, serverFeeUsdc });
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to create on-ramp order" });
+  }
+});
+
+// Server-computed fee offramp order
+router.post("/offramp-order", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  const { amount, bank, accountNumber, mint, chain } = req.body ?? {};
+  const numericAmount = Number(amount);
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !bank || !accountNumber || !mint) {
+    res.status(400).json({ error: "Valid amount, bank, accountNumber, and mint are required" });
+    return;
+  }
+
+  try {
+    const serverFeeUsdc = calculatePlatformFee(numericAmount);
+    const pajChain = (
+      typeof chain === "string" && chain.toUpperCase() === "ARC" ? "ARC" : Chain.SOLANA
+    ) as Chain;
+
+    const order = await createOfframpOrder(
+      {
+        bank: String(bank),
+        accountNumber: String(accountNumber),
+        currency: Currency.NGN,
+        amount: numericAmount,
+        mint: String(mint),
+        chain: pajChain,
+        webhookURL: getPajWebhookUrl(req),
+        fee: serverFeeUsdc,
+      },
+      token,
+    );
+    res.json({ ...order, serverFeeUsdc });
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to create off-ramp order" });
+  }
+});
+
+router.get("/transactions", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+  try {
+    const txs = await getAllTransactions(token);
+    res.json(txs);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || "Failed to fetch PAJ transactions" });
+  }
+});
+
+export default router;

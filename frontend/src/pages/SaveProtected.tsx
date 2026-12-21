@@ -24,7 +24,6 @@ const LULO_REFERRER = (
   import.meta.env.VITE_LULO_REFERRER ||
   "597T8XMSLJkt39cmTivoQdEBKyufXGipC2nKeJSzPmHe"
 ).trim();
-const savings_base_url = "https://api.lulo.fi";
 
 type SolanaWallet = ReturnType<typeof useSolanaWallets>["wallets"][number];
 
@@ -114,27 +113,15 @@ const SaveProtected = () => {
 
       if (!owner) return;
 
-      const apiKey = import.meta.env.VITE_LULO_API_KEY;
-      if (!apiKey) {
-        setPositionError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-        return;
-      }
-
       try {
         if (!options?.silent) {
           setPositionLoading(true);
         }
         setPositionError(null);
 
-        const url = new URL(`${savings_base_url}/v1/account.getAccount`);
-        url.searchParams.set("owner", owner);
-
-        const res = await fetch(url.toString(), {
+        const params = new URLSearchParams({ owner });
+        const res = await apiFetch(`/lulo/account?${params.toString()}`, {
           method: "GET",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
         });
 
         if (!res.ok) {
@@ -324,12 +311,6 @@ const SaveProtected = () => {
       return;
     }
 
-    const apiKey = import.meta.env.VITE_LULO_API_KEY;
-    if (!apiKey) {
-      setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-      return;
-    }
-
     try {
       setPendingAction("deposit");
 
@@ -343,24 +324,20 @@ const SaveProtected = () => {
         return;
       }
 
-      const res = await fetch(
-        `${savings_base_url}/v1/generate.transactions.deposit`,
-        {
-          method: "POST",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            owner,
-            feePayer: sponsorship.feePayer,
-            mintAddress: USDC_MINT,
-            regularAmount: 0,
-            protectedAmount,
-            referrer: LULO_REFERRER,
-          }),
+      const res = await apiFetch("/lulo/generate/deposit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          owner,
+          feePayer: sponsorship.feePayer,
+          mintAddress: USDC_MINT,
+          regularAmount: 0,
+          protectedAmount,
+          referrer: LULO_REFERRER,
+        }),
+      });
 
       if (!res.ok) {
         throw new Error(`Failed to generate deposit transaction: ${res.status}`);
@@ -409,7 +386,9 @@ const SaveProtected = () => {
             toAddress: "lulo_vault_protected",
             source: "save_protected_deposit",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveProtected] Failed to record deposit transaction:", err);
+        });
 
         void apiFetch("/savings-activity", {
           method: "POST",
@@ -425,7 +404,9 @@ const SaveProtected = () => {
             txSignature: signature,
             source: "save_protected_deposit",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveProtected] Failed to record deposit savings activity:", err);
+        });
       }
     } catch (err: any) {
       const msg = err?.message ?? "";
@@ -479,12 +460,6 @@ const SaveProtected = () => {
       return;
     }
 
-    const apiKey = import.meta.env.VITE_LULO_API_KEY;
-    if (!apiKey) {
-      setError("Lulo API key is not configured (VITE_LULO_API_KEY)");
-      return;
-    }
-
     try {
       setPendingAction("withdraw");
 
@@ -498,22 +473,18 @@ const SaveProtected = () => {
         return;
       }
 
-      const res = await fetch(
-        `${savings_base_url}/v1/generate.transactions.withdrawProtected`,
-        {
-          method: "POST",
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            owner,
-            feePayer: sponsorship.feePayer,
-            mintAddress: USDC_MINT,
-            amount: withdrawAmount,
-          }),
+      const res = await apiFetch("/lulo/generate/withdrawProtected", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          owner,
+          feePayer: sponsorship.feePayer,
+          mintAddress: USDC_MINT,
+          amount: withdrawAmount,
+        }),
+      });
 
       if (!res.ok) {
         throw new Error(
@@ -564,7 +535,9 @@ const SaveProtected = () => {
             toAddress: owner,
             source: "save_protected_withdraw",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveProtected] Failed to record withdrawal transaction:", err);
+        });
 
         void apiFetch("/savings-activity", {
           method: "POST",
@@ -580,7 +553,9 @@ const SaveProtected = () => {
             txSignature: signature,
             source: "save_protected_withdraw",
           }),
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[SaveProtected] Failed to record withdrawal savings activity:", err);
+        });
       }
     } catch (err: any) {
       const msg = err?.message ?? "";

@@ -6,19 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useEffect, useId, useMemo, useCallback, useRef } from "react";
-import {
-  getRateByType,
-  RateType,
-  getBanks,
-  resolveBankAccount,
-  addBankAccount,
-  Bank,
-  getBankAccounts,
-  createOfframpOrder,
-  Currency,
-  Chain,
-} from 'paj_ramp';
-import type { GetBankAccounts } from 'paj_ramp';
+import type { Bank, GetBankAccounts, OfframpOrder, ResolveBankAccount } from 'paj_ramp';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -28,7 +16,7 @@ import { PajSessionModal } from "@/components/PajSessionModal";
 import { usePrivy, useWallets as useEvmWallets, getEmbeddedConnectedWallet } from "@privy-io/react-auth";
 import { calculatePlatformFee, MARKUP_PERCENT, MIN_PLATFORM_FEE_USDC } from "@/utils/feeCalculator";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
-import { webhookUrl, apiFetch } from "@/services/apiClient";
+import { apiFetch } from "@/services/apiClient";
 import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
 import { parseEther, formatEther } from "viem";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
@@ -123,7 +111,7 @@ const SendBankAfrica = () => {
   const [createdOrderId, setCreatedOrderId] = useState("");
   const [createdOrder, setCreatedOrder] = useState<{
     accountNumber: string;
-    currency: Currency;
+    currency: string;
     amount: number;
     fiatAmount: number;
     rate: number;
@@ -208,9 +196,12 @@ const SendBankAfrica = () => {
   useEffect(() => {
     const fetchBaseRate = async () => {
       try {
-        const rateData = await getRateByType(RateType.offRamp);
-        if (rateData && rateData.rate) {
-          setBaseRate(rateData.rate);
+        const res = await apiFetch("/paj-ramp/rate/offRamp");
+        if (res.ok) {
+          const rateData = await res.json();
+          if (rateData && rateData.rate) {
+            setBaseRate(rateData.rate);
+          }
         }
       } catch (err) {
         console.error("Failed to fetch base offramp rate:", err);
@@ -288,9 +279,15 @@ const SendBankAfrica = () => {
 
     setFetchingSaved(true);
     try {
-      const fetchedAccounts = await getBankAccounts(token);
-      setSavedBankAccounts(fetchedAccounts || []);
-      if (!fetchedAccounts || fetchedAccounts.length === 0) {
+      const accountsRes = await apiFetch("/paj-ramp/bank-accounts", {
+        headers: { "x-paj-token": token },
+      });
+      if (!accountsRes.ok) {
+        throw new Error("Failed to fetch saved accounts");
+      }
+      const fetchedAccounts = (await accountsRes.json()) as GetBankAccounts[];
+      setSavedBankAccounts(Array.isArray(fetchedAccounts) ? fetchedAccounts : []);
+      if (!Array.isArray(fetchedAccounts) || fetchedAccounts.length === 0) {
         setIsAddingNew(true);
       }
     } catch (err) {
@@ -303,8 +300,13 @@ const SendBankAfrica = () => {
     if (banks.length === 0) {
       setBanksLoading(true);
       try {
-        const fetchedBanks = await getBanks(token);
-        setBanks(fetchedBanks);
+        const banksRes = await apiFetch("/paj-ramp/banks", {
+          headers: { "x-paj-token": token },
+        });
+        if (banksRes.ok) {
+          const fetchedBanks = (await banksRes.json()) as Bank[];
+          setBanks(Array.isArray(fetchedBanks) ? fetchedBanks : []);
+        }
       } catch (err) {
         console.error("Error fetching banks:", err);
       } finally {
@@ -314,14 +316,26 @@ const SendBankAfrica = () => {
   };
 
   useEffect(() => {
-    if (accountNumber.length === 10 && selectedBankId) {
+    if (accountNumber.length === 10 && selectedBankId && sessionToken) {
       setResolvingAccount(true);
       setResolvedAccountName("");
       setResolveError("");
 
       const resolve = async () => {
         try {
-          const result = await resolveBankAccount(sessionToken, selectedBankId, accountNumber);
+          const res = await apiFetch("/paj-ramp/resolve-account", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-paj-token": sessionToken,
+            },
+            body: JSON.stringify({ bankId: selectedBankId, accountNumber }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => null);
+            throw new Error(errData?.error || "Failed to resolve account.");
+          }
+          const result = (await res.json()) as ResolveBankAccount;
           if (result && result.accountName) {
             setResolvedAccountName(result.accountName);
             setResolvedBankId(result.bank.id); // capture the institution ID
@@ -345,8 +359,20 @@ const SendBankAfrica = () => {
   const handleAddAccount = async () => {
     setAddingAccount(true);
     try {
-      const added = await addBankAccount(sessionToken, selectedBankId, accountNumber);
-      console.log("Successfully added bank account:", added);
+      const res = await apiFetch("/paj-ramp/bank-accounts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionToken ? { "x-paj-token": sessionToken } : {}),
+        },
+        body: JSON.stringify({ bankId: selectedBankId, accountNumber }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || "Failed to add account");
+      }
+      const added = await res.json();
+      console.log("Successfully added bank account");
 
       if (added) {
         const newAccount = added as unknown as GetBankAccounts;
@@ -401,22 +427,36 @@ const SendBankAfrica = () => {
         }
       }
 
-      // Resolve the bank institution ID via resolveBankAccount.
+      // Resolve the bank institution ID via resolve-account.
       // We match the saved account's bank name against the banks list to get the bankId.
       let bankInstId = confirmBankId; // already set for newly-added accounts
       if (!bankInstId) {
-        console.log("[Offramp] Resolving bank ID for:", confirmAccount.bank, confirmAccount.accountNumber);
+        console.log("[Offramp] Resolving bank ID for:", confirmAccount.bank);
         const matchedBank = banks.find(
           (b) => b.name.toLowerCase() === confirmAccount.bank.toLowerCase()
         );
-        console.log("[Offramp] Matched bank from list:", matchedBank);
         if (!matchedBank) {
           setOrderError(`Could not identify bank "${confirmAccount.bank}". Please go back and re-add this account.`);
           setCreatingOrder(false);
           return;
         }
-        const resolved = await resolveBankAccount(token, matchedBank.id, confirmAccount.accountNumber);
-        console.log("[Offramp] resolveBankAccount response:", resolved);
+        const resolveRes = await apiFetch("/paj-ramp/resolve-account", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-paj-token": token,
+          },
+          body: JSON.stringify({
+            bankId: matchedBank.id,
+            accountNumber: confirmAccount.accountNumber,
+          }),
+        });
+        if (!resolveRes.ok) {
+          setOrderError("Could not verify bank account. Please try again.");
+          setCreatingOrder(false);
+          return;
+        }
+        const resolved = (await resolveRes.json()) as ResolveBankAccount;
         if (!resolved?.bank?.id) {
           setOrderError("Could not verify bank account. Please try again.");
           setCreatingOrder(false);
@@ -425,34 +465,39 @@ const SendBankAfrica = () => {
         bankInstId = resolved.bank.id;
       }
 
-      const orderChain = network === "arc" ? "ARC" : Chain.SOLANA;
+      const orderChain = network === "arc" ? "ARC" : "SOLANA";
       const orderMint = network === "arc" ? ARC_USDC_MINT : USDC_MINT;
 
-      console.log("[Offramp] Calling createOfframpOrder with:", {
-        bank: bankInstId,
-        accountNumber: confirmAccount.accountNumber,
-        currency: Currency.NGN,
-        amount: Number(amountUSDC),
-        mint: orderMint,
-        chain: orderChain,
-        webhookURL: webhookUrl("/webhook/paj-ramp"),
-      });
+      console.log("[Offramp] Creating offramp order...");
 
-      const dynamicFee = calculatePlatformFee(Number(amountUSDC));
-      const order = await createOfframpOrder(
-        {
+      const orderRes = await apiFetch("/paj-ramp/offramp-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-paj-token": token,
+        },
+        body: JSON.stringify({
+          amount: Number(amountUSDC),
           bank: bankInstId,
           accountNumber: confirmAccount.accountNumber,
-          currency: Currency.NGN,
-          amount: Number(amountUSDC),
           mint: orderMint,
-          chain: orderChain as unknown as Chain,
-          webhookURL: webhookUrl("/webhook/paj-ramp"),
-          fee: dynamicFee,
-        } as any,
-        token,
-      );
-      console.log("[Offramp] Order created successfully:", order);
+          chain: orderChain,
+        }),
+      });
+
+      if (!orderRes.ok) {
+        const errData = await orderRes.json().catch(() => null);
+        throw new Error(errData?.error || errData?.message || "Failed to create order. Please try again.");
+      }
+
+      const order = (await orderRes.json()) as OfframpOrder & { serverFeeUsdc?: number };
+      const dynamicFee =
+        typeof order?.serverFeeUsdc === "number"
+          ? order.serverFeeUsdc
+          : typeof order?.fee === "number"
+            ? order.fee
+            : calculatePlatformFee(Number(amountUSDC));
+      console.log("[Offramp] Order created successfully");
       setCreatedOrderId(order?.id || "");
 
       // ── On-chain transfer of USDC to PAJ deposit address ──
@@ -503,7 +548,7 @@ const SendBankAfrica = () => {
 
             setCreatedOrder({
               accountNumber: confirmAccount?.accountNumber ?? "",
-              currency: Currency.NGN,
+              currency: "NGN",
               amount: order.amount,
               fiatAmount: order.fiatAmount,
               rate: order.rate,
@@ -709,7 +754,7 @@ const SendBankAfrica = () => {
 
             setCreatedOrder({
               accountNumber: confirmAccount?.accountNumber ?? "",
-              currency: Currency.NGN,
+              currency: "NGN",
               amount: order.amount,
               fiatAmount: order.fiatAmount,
               rate: order.rate,

@@ -20,6 +20,7 @@ import {
   AddressLookupTableAccount,
 } from "@solana/web3.js";
 import { getSolanaConnection } from "./solanaRpc";
+import { apiFetch } from "./apiClient";
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
@@ -1220,10 +1221,6 @@ export interface JupiterSwapInstructionsResponse {
   computeUnitLimit?: number;
 }
 
-export function getJupiterApiKey(): string {
-  return (import.meta.env.VITE_JUP_API_KEY as string | undefined)?.trim() || "";
-}
-
 export function deserializeJupiterInstruction(ix: JupiterInstruction): TransactionInstruction {
   return new TransactionInstruction({
     programId: new PublicKey(ix.programId),
@@ -1237,7 +1234,7 @@ export function deserializeJupiterInstruction(ix: JupiterInstruction): Transacti
 }
 
 /**
- * Queries the Jupiter Swap v2 Quote API for token routing (e.g. USDC -> cNGN).
+ * Queries the Jupiter Quote API for token routing (e.g. USDC -> cNGN).
  */
 export async function fetchJupiterQuote(params: {
   inputMint: string;
@@ -1246,14 +1243,15 @@ export async function fetchJupiterQuote(params: {
   slippageBps?: number;
 }): Promise<JupiterQuoteResponse> {
   const { inputMint, outputMint, amountUnits, slippageBps = 50 } = params;
-  const apiKey = getJupiterApiKey();
-  const url = `https://api.jup.ag/swap/v2/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amountUnits.toString()}&slippageBps=${slippageBps}`;
+  const qs = new URLSearchParams({
+    inputMint,
+    outputMint,
+    amount: amountUnits.toString(),
+    slippageBps: String(slippageBps),
+  });
 
-  const res = await fetch(url, {
+  const res = await apiFetch(`/market/jup/quote?${qs.toString()}`, {
     method: "GET",
-    headers: {
-      "x-api-key": apiKey,
-    },
   });
 
   if (!res.ok) {
@@ -1265,7 +1263,7 @@ export async function fetchJupiterQuote(params: {
 }
 
 /**
- * Requests raw serialized instructions from Jupiter Swap v2 Instructions API.
+ * Requests raw serialized instructions from Jupiter Instructions API.
  */
 export async function fetchJupiterSwapInstructions(params: {
   quoteResponse: JupiterQuoteResponse;
@@ -1273,14 +1271,11 @@ export async function fetchJupiterSwapInstructions(params: {
   wrapAndUnwrapSol?: boolean;
 }): Promise<JupiterSwapInstructionsResponse> {
   const { quoteResponse, userPublicKey, wrapAndUnwrapSol = false } = params;
-  const apiKey = getJupiterApiKey();
-  const url = "https://api.jup.ag/swap/v2/swap-instructions";
 
-  const res = await fetch(url, {
+  const res = await apiFetch("/market/jup/swap-instructions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-api-key": apiKey,
     },
     body: JSON.stringify({
       quoteResponse,
