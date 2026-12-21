@@ -115,10 +115,12 @@ export const CreateWithdrawalSchema = z.object({
 export const CompleteWithdrawalSchema = z.object({
   privyUserId: z.string().min(1, "privyUserId is required"),
   withdrawalId: z.number().int("withdrawalId must be an integer"),
+  owner: z.string().min(1).optional(),
 });
 
 export const PendingWithdrawalsQuerySchema = z.object({
   privyUserId: z.string().min(1, "privyUserId is required"),
+  owner: z.string().min(1).optional(),
 });
 
 // ── Gas sponsorship schemas ───────────────────────────────────────────────────

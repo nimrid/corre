@@ -20,12 +20,14 @@ function getSolanaRpcUrl(): string {
 }
 
 /**
- * Verifies that a Solana transaction signature exists on-chain and succeeded
- * (`meta.err === null`). Used before awarding referral points so spoofed or
- * fabricated client POSTs cannot farm points.
+ * Verifies that a Solana transaction signature exists on-chain, succeeded
+ * (`meta.err === null`), and optionally involved `expectedWallet` in its
+ * account keys. Used before awarding referral points so spoofed or fabricated
+ * client POSTs cannot farm points.
  */
 export async function verifyConfirmedSolanaTx(
   txSignature: string | null | undefined,
+  expectedWallet?: string | null,
 ): Promise<boolean> {
   if (!txSignature || !SOLANA_SIG_RE.test(txSignature.trim())) {
     return false;
@@ -37,10 +39,27 @@ export async function verifyConfirmedSolanaTx(
       commitment: "confirmed",
       maxSupportedTransactionVersion: 0,
     });
-    if (!tx || !tx.meta) {
+    if (!tx || !tx.meta || tx.meta.err !== null) {
       return false;
     }
-    return tx.meta.err === null;
+
+    const expected = expectedWallet?.trim();
+    if (expected) {
+      const accountKeys =
+        tx.transaction.message.version === "legacy"
+          ? tx.transaction.message.getAccountKeys()
+          : tx.transaction.message.getAccountKeys({
+              accountKeysFromLookups: tx.meta.loadedAddresses,
+            });
+      const involved = accountKeys
+        .keySegments()
+        .some((segment) => segment.some((key) => key.toBase58() === expected));
+      if (!involved) {
+        return false;
+      }
+    }
+
+    return true;
   } catch (err) {
     console.warn("[VerifySolanaTx] RPC lookup failed for signature:", err);
     return false;

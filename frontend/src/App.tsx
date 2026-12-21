@@ -10,6 +10,7 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { usePrivy, useSigners } from "@privy-io/react-auth";
 import { Suspense, lazy, useEffect } from "react";
 import { useSessionMonitor } from "@/hooks/useSessionMonitor";
+import { useUserSync } from "@/hooks/useUserSync";
 import { SessionExpiredModal } from "@/components/SessionExpiredModal";
 import { setAuthTokenProvider } from "@/services/apiClient";
 import { ThemeProvider } from "next-themes";
@@ -111,6 +112,9 @@ const App = () => {
       localStorage.setItem("referredByCode", ref);
     }
   }, []);
+
+  // Upsert authenticated user & wallets globally regardless of entry route
+  useUserSync();
 
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="corre-theme">

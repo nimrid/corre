@@ -185,7 +185,7 @@ export async function createSavingsActivity(req: Request, res: Response) {
     }
 
     if (body.direction === "deposit" || body.direction === "incoming") {
-      const verified = await verifyConfirmedSolanaTx(body.txSignature);
+      const verified = await verifyConfirmedSolanaTx(body.txSignature, body.walletAddress);
       if (verified) {
         if (body.vaultType === "protected") {
           await recordReferralAction(userId, "DEPOSIT_SHIELDED", REFERRAL_POINTS.DEPOSIT_SHIELDED);

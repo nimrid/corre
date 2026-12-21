@@ -4,6 +4,7 @@ import { usePrivy, useWallets as useEvmWallets } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { toast } from "sonner";
 import {
+  AlertCircle,
   ArrowRight,
   ArrowUpRight,
   Check,
@@ -30,7 +31,6 @@ import {
 } from "@/hooks/usePortfolioBalances";
 import { usePajSession } from "@/hooks/usePajSession";
 import { useTransactionHistory } from "@/hooks/useTransactionHistory";
-import { apiFetch } from "@/services/apiClient";
 import {
   fetchJupiterExchangeRate,
   fetchRwaAsset,
@@ -134,7 +134,6 @@ const HomeContent = () => {
   const navigate = useNavigate();
 
   const walletsReady = evmWalletsReady && solanaWalletsReady;
-  const hasSyncedRef = useRef(false);
   const fetchedStocksAddressRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -305,6 +304,7 @@ const HomeContent = () => {
     arcWallets: arcWalletInputs,
     primarySolanaAddress,
   });
+  const { refetch: refetchBalances, hasBalanceError } = balances;
 
   // React Query cached transaction history
   const {
@@ -323,60 +323,6 @@ const HomeContent = () => {
   const stockHistory = txHistoryData?.stockHistory ?? [];
   const privateMarketHistory = txHistoryData?.privateMarketHistory ?? [];
   const fiatTransactions = txHistoryData?.fiatTransactions ?? [];
-
-  // Sync user record & linked wallets to backend once per session
-  useEffect(() => {
-    if (!ready || !authenticated || !user) return;
-    if (hasSyncedRef.current) return;
-
-    const syncUser = async () => {
-      try {
-        const linkedWallets = (user.linkedAccounts ?? []).filter(
-          (a: any) => a.type === "wallet" || a.type === "smart_wallet",
-        );
-
-        const linkedSolana = linkedWallets
-          .filter((a: any) => a.chainType === "solana" || a.chain === "solana")
-          .map((a: any) => ({
-            address: a.address,
-            chainType: "solana" as const,
-            isLinked: true,
-          }));
-
-        const linkedEthereum = linkedWallets
-          .filter(
-            (a: any) => a.chainType === "ethereum" || a.chain === "ethereum",
-          )
-          .map((a: any) => ({
-            address: a.address,
-            chainType: "ethereum" as const,
-            isLinked: true,
-          }));
-
-        const payload = {
-          privyUserId: user.id,
-          email: user.email?.address ?? null,
-          name: user.google?.name ?? null,
-          wallets: [...linkedSolana, ...linkedEthereum],
-          referredByCode: localStorage.getItem("referredByCode"),
-        };
-
-        await apiFetch("/users/upsert", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        });
-
-        hasSyncedRef.current = true;
-      } catch {
-        // Swallow errors silently on background sync
-      }
-    };
-
-    void syncUser();
-  }, [ready, authenticated, user]);
 
   // Fetch Sunrise US stock holdings + GetEquity African Private Market holdings
   const fetchStocks = useCallback(
@@ -875,6 +821,28 @@ const HomeContent = () => {
           </Link>
         </div>
       </section>
+
+      {!isInitialHeroLoading && hasBalanceError && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              Some live balances couldn&apos;t be refreshed. Displayed totals may be incomplete.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetchBalances()}
+            disabled={balances.isFetching}
+            className="shrink-0 font-medium underline underline-offset-4 hover:opacity-80 transition-opacity disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* 2-Column Editorial Bento */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

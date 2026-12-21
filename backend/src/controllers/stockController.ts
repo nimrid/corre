@@ -213,7 +213,7 @@ export async function createStockPurchase(req: Request, res: Response) {
 
     await client.query("COMMIT");
 
-    const verified = await verifyConfirmedSolanaTx(body.txSignature);
+    const verified = await verifyConfirmedSolanaTx(body.txSignature, body.walletAddress);
     if (verified) {
       await recordReferralAction(userId, "BUY_US_STOCK", REFERRAL_POINTS.BUY_US_STOCK);
     } else {

@@ -43,6 +43,7 @@ interface PortfolioBalancesQueryData {
   shieldedSavingsUsd: number;
   pendingWithdrawalUsd: number;
   savingsUsd: number;
+  hasBalanceError: boolean;
 }
 
 export interface PortfolioBalancesResult extends PortfolioBalancesQueryData {
@@ -152,27 +153,40 @@ export function usePortfolioBalances({
     staleTime: 15_000,
     queryFn: async ({ signal }): Promise<PortfolioBalancesQueryData> => {
       // 1. Solana USDC balances (per-wallet graceful degradation to 0)
-      const solanaBalancesPromise = (async (): Promise<WalletWithBalance[]> => {
-        if (dedupedSolana.length === 0) return [];
+      const solanaBalancesPromise = (async (): Promise<{
+        wallets: WalletWithBalance[];
+        hasError: boolean;
+      }> => {
+        if (dedupedSolana.length === 0) return { wallets: [], hasError: false };
         const settled = await Promise.allSettled(
           dedupedSolana.map((wallet) => fetchSolanaUsdcBalance(wallet.address)),
         );
-        return dedupedSolana.map((wallet, idx) => {
+        let hasError = false;
+        const wallets = dedupedSolana.map((wallet, idx) => {
           const outcome = settled[idx];
-          const balanceUsd =
-            outcome.status === "fulfilled" ? sanitizeNumber(outcome.value) : 0;
-          return { ...wallet, balanceUsd };
+          if (outcome.status === "rejected") {
+            hasError = true;
+            return { ...wallet, balanceUsd: 0 };
+          }
+          return { ...wallet, balanceUsd: sanitizeNumber(outcome.value) };
         });
+        return { wallets, hasError };
       })();
 
       // 2. Arc native USDC balances (per-wallet graceful degradation to 0)
-      const arcBalancesPromise = (async (): Promise<WalletWithBalance[]> => {
-        if (dedupedArc.length === 0) return [];
+      const arcBalancesPromise = (async (): Promise<{
+        wallets: WalletWithBalance[];
+        hasError: boolean;
+      }> => {
+        if (dedupedArc.length === 0) return { wallets: [], hasError: false };
         let arcClient: ReturnType<typeof getArcPublicClient>;
         try {
           arcClient = getArcPublicClient();
         } catch {
-          return dedupedArc.map((wallet) => ({ ...wallet, balanceUsd: 0 }));
+          return {
+            wallets: dedupedArc.map((wallet) => ({ ...wallet, balanceUsd: 0 })),
+            hasError: true,
+          };
         }
 
         const settled = await Promise.allSettled(
@@ -183,21 +197,26 @@ export function usePortfolioBalances({
             return Number(formatEther(raw));
           }),
         );
-        return dedupedArc.map((wallet, idx) => {
+        let hasError = false;
+        const wallets = dedupedArc.map((wallet, idx) => {
           const outcome = settled[idx];
-          const balanceUsd =
-            outcome.status === "fulfilled" ? sanitizeNumber(outcome.value) : 0;
-          return { ...wallet, balanceUsd };
+          if (outcome.status === "rejected") {
+            hasError = true;
+            return { ...wallet, balanceUsd: 0 };
+          }
+          return { ...wallet, balanceUsd: sanitizeNumber(outcome.value) };
         });
+        return { wallets, hasError };
       })();
 
       // 3. Lulo savings account balances (non-blocking)
       const luloAccountPromise = (async (): Promise<{
         standardSavingsUsd: number;
         shieldedSavingsUsd: number;
+        hasError: boolean;
       }> => {
         if (!primarySolanaAddress) {
-          return { standardSavingsUsd: 0, shieldedSavingsUsd: 0 };
+          return { standardSavingsUsd: 0, shieldedSavingsUsd: 0, hasError: false };
         }
 
         try {
@@ -208,7 +227,7 @@ export function usePortfolioBalances({
           });
 
           if (!res.ok) {
-            return { standardSavingsUsd: 0, shieldedSavingsUsd: 0 };
+            return { standardSavingsUsd: 0, shieldedSavingsUsd: 0, hasError: true };
           }
 
           const data: any = await res.json();
@@ -217,9 +236,9 @@ export function usePortfolioBalances({
           );
           const shieldedSavingsUsd = sanitizeNumber(data?.pusdUsdBalance ?? 0);
 
-          return { standardSavingsUsd, shieldedSavingsUsd };
+          return { standardSavingsUsd, shieldedSavingsUsd, hasError: false };
         } catch {
-          return { standardSavingsUsd: 0, shieldedSavingsUsd: 0 };
+          return { standardSavingsUsd: 0, shieldedSavingsUsd: 0, hasError: true };
         }
       })();
 
@@ -277,13 +296,16 @@ export function usePortfolioBalances({
         return 0;
       })();
 
-      const [solanaWithBalances, arcWithBalances, luloAccount, pendingWithdrawalUsd] =
+      const [solanaResult, arcResult, luloAccount, pendingWithdrawalUsd] =
         await Promise.all([
           solanaBalancesPromise,
           arcBalancesPromise,
           luloAccountPromise,
           pendingWithdrawalPromise,
         ]);
+
+      const solanaWithBalances = solanaResult.wallets;
+      const arcWithBalances = arcResult.wallets;
 
       const solanaCashUsd = solanaWithBalances.reduce(
         (sum, wallet) => sum + wallet.balanceUsd,
@@ -315,6 +337,8 @@ export function usePortfolioBalances({
         shieldedSavingsUsd: summary.shieldedSavingsUsd,
         pendingWithdrawalUsd: summary.pendingWithdrawalUsd,
         savingsUsd: summary.savingsUsd,
+        hasBalanceError:
+          solanaResult.hasError || arcResult.hasError || luloAccount.hasError,
       };
     },
   });
@@ -357,6 +381,7 @@ export function usePortfolioBalances({
     shieldedSavingsUsd: data?.shieldedSavingsUsd ?? 0,
     pendingWithdrawalUsd: data?.pendingWithdrawalUsd ?? 0,
     savingsUsd: data?.savingsUsd ?? 0,
+    hasBalanceError: data?.hasBalanceError ?? false,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     refetch,

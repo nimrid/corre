@@ -5,6 +5,7 @@ import { validateBody } from "../lib/validate.js";
 import { cacheResponse } from "../lib/responseCache.js";
 import { GasSponsorshipCheckSchema } from "../schemas/index.js";
 import { requirePrivyAuth, requireMatchingBodyUser } from "../middleware/privyAuth.js";
+import { requireAdmin } from "../middleware/adminAuth.js";
 
 const router = Router();
 
@@ -19,7 +20,7 @@ const sponsorLimiter = rateLimit({
 
 router.post("/check", requirePrivyAuth, validateBody(GasSponsorshipCheckSchema), requireMatchingBodyUser("privyUserId"), checkGasSponsorship);
 // Stats endpoint hits 3 DB queries per call — cache for 60s (monitoring dashboard)
-router.get("/stats", requirePrivyAuth, cacheResponse(60_000), getGasSponsorshipStats);
+router.get("/stats", requireAdmin, cacheResponse(60_000), getGasSponsorshipStats);
 router.post("/sponsor-transaction", requirePrivyAuth, sponsorLimiter, sponsorTransaction);
 
 export default router;
