@@ -360,6 +360,25 @@ export async function runMigrations(): Promise<void> {
 
     // PAJ onramp fee column
     `ALTER TABLE paj_onramp_orders ADD COLUMN IF NOT EXISTS fee NUMERIC`,
+
+    // ── Ledger Idempotency & Performance Indexes ─────────────────────────────
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_tx_sig_unique
+       ON transactions (tx_signature) WHERE tx_signature IS NOT NULL`,
+
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_savings_activity_tx_sig_unique
+       ON savings_activity (tx_signature) WHERE tx_signature IS NOT NULL`,
+
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_purchases_tx_sig_unique
+       ON stock_purchases (tx_signature) WHERE tx_signature IS NOT NULL`,
+
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_sales_tx_sig_unique
+       ON stock_sales (tx_signature) WHERE tx_signature IS NOT NULL`,
+
+    `CREATE INDEX IF NOT EXISTS idx_pending_withdrawals_open
+       ON pending_withdrawals (completed, created_timestamp)`,
+
+    `CREATE INDEX IF NOT EXISTS idx_transactions_user_created
+       ON transactions (user_id, created_at DESC)`,
   ];
 
   for (const sql of statements) {

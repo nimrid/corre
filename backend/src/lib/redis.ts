@@ -15,12 +15,10 @@ if (REDIS_URL) {
     redis = new Redis(REDIS_URL, {
       maxRetriesPerRequest: 3,
       retryStrategy: (times) => {
-        if (times > 3) {
-          console.error("[Redis] Max connection retries exceeded. Falling back to in-memory store.");
-          redisAvailable = false;
-          return null;
-        }
-        return Math.min(times * 50, 2000);
+        const delay = Math.min(times * 500, 30_000);
+        console.warn(`[Redis] Reconnecting (attempt ${times}) in ${delay}ms`);
+        redisAvailable = false;
+        return delay;
       },
       reconnectOnError: (err) => {
         console.warn("[Redis] Connection error, attempting reconnect:", err.message);
@@ -33,8 +31,16 @@ if (REDIS_URL) {
       console.log("[Redis] Connected successfully.");
     });
 
+    redis.on("ready", () => {
+      redisAvailable = true;
+    });
+
     redis.on("error", (err) => {
       console.error("[Redis] Error:", err.message);
+      redisAvailable = false;
+    });
+
+    redis.on("close", () => {
       redisAvailable = false;
     });
   } catch (err) {

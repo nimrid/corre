@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import {
@@ -71,6 +71,7 @@ const SaveProtected = () => {
   const [pendingAction, setPendingAction] = useState<
     "deposit" | "withdraw" | "complete" | null
   >(null);
+  const pendingActionRef = useRef<"deposit" | "withdraw" | "complete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successState, setSuccessState] = useState<{
     message: string;
@@ -282,6 +283,7 @@ const SaveProtected = () => {
 
   const handleDeposit = async (e: FormEvent) => {
     e.preventDefault();
+    if (pendingAction !== null || pendingActionRef.current !== null) return;
     setError(null);
     setSuccessState(null);
 
@@ -312,6 +314,7 @@ const SaveProtected = () => {
     }
 
     try {
+      pendingActionRef.current = "deposit";
       setPendingAction("deposit");
 
       const owner = selectedWallet.address;
@@ -419,11 +422,13 @@ const SaveProtected = () => {
           : msg || "Failed to deposit into vault.",
       );
     } finally {
+      pendingActionRef.current = null;
       setPendingAction(null);
     }
   };
 
   const handleWithdraw = async () => {
+    if (pendingAction !== null || pendingActionRef.current !== null) return;
     setError(null);
     setSuccessState(null);
 
@@ -461,6 +466,7 @@ const SaveProtected = () => {
     }
 
     try {
+      pendingActionRef.current = "withdraw";
       setPendingAction("withdraw");
 
       const owner = selectedWallet.address;
@@ -568,6 +574,7 @@ const SaveProtected = () => {
           : msg || "Failed to withdraw from vault.",
       );
     } finally {
+      pendingActionRef.current = null;
       setPendingAction(null);
     }
   };

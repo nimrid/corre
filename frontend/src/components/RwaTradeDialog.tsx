@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -88,6 +88,7 @@ export default function RwaTradeDialog({
   const [buyMode, setBuyMode] = useState<"usdc" | "shares">("usdc");
   const [inputValue, setInputValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [txSignature, setTxSignature] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -160,6 +161,7 @@ export default function RwaTradeDialog({
       setInputValue(initialAmount || "");
       setTxSignature(null);
       setErrorMessage(null);
+      submittingRef.current = false;
       setSubmitting(false);
       setBuyMode("usdc");
       setPaymentToken(isCngnSettled ? "USDC" : "cNGN");
@@ -432,7 +434,9 @@ export default function RwaTradeDialog({
   };
 
   const handleExecute = async () => {
+    if (submitting || submittingRef.current) return;
     if (parsedValue <= 0 || !solanaWallet) return;
+    submittingRef.current = true;
     setErrorMessage(null);
     setSubmitting(true);
 
@@ -457,6 +461,8 @@ export default function RwaTradeDialog({
 
       let tx: Transaction | VersionedTransaction;
       let finalSharesDisplay = 0;
+      let txBlockhash: string;
+      let txLastValidBlockHeight: number;
 
       if (isBuy && paymentToken === "USDC" && isCngnSettled) {
         // Atomic Jupiter Swap (USDC → cNGN) + GetEquity Buy (cNGN → token)
@@ -471,6 +477,8 @@ export default function RwaTradeDialog({
         });
         tx = swapRes.versionedTransaction;
         finalSharesDisplay = swapRes.estimatedShares;
+        txBlockhash = swapRes.blockhash;
+        txLastValidBlockHeight = swapRes.lastValidBlockHeight;
       } else if (isBuy) {
         // Direct cNGN Buy
         if (!standardQuote) throw new Error("Quote is not available.");
@@ -484,6 +492,8 @@ export default function RwaTradeDialog({
         });
         tx = buyRes.transaction;
         finalSharesDisplay = standardQuote.amountDisplay;
+        txBlockhash = buyRes.blockhash;
+        txLastValidBlockHeight = buyRes.lastValidBlockHeight;
       } else {
         // Direct Sell
         if (!standardQuote) throw new Error("Quote is not available.");
@@ -497,6 +507,8 @@ export default function RwaTradeDialog({
         });
         tx = sellRes.transaction;
         finalSharesDisplay = standardQuote.amountDisplay;
+        txBlockhash = sellRes.blockhash;
+        txLastValidBlockHeight = sellRes.lastValidBlockHeight;
       }
 
       // Serialize (handles both VersionedTransaction and legacy Transaction)
@@ -522,11 +534,10 @@ export default function RwaTradeDialog({
         preflightCommitment: "confirmed",
       });
 
-      // Wait for on-chain confirmation
+      // Wait for on-chain confirmation using the exact blockhash & height embedded in the tx
       try {
-        const { blockhash: _bh, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
         await connection.confirmTransaction(
-          { signature: txid, blockhash: _bh, lastValidBlockHeight },
+          { signature: txid, blockhash: txBlockhash, lastValidBlockHeight: txLastValidBlockHeight },
           "confirmed"
         );
       } catch (confirmErr) {
@@ -597,6 +608,7 @@ export default function RwaTradeDialog({
         variant: "destructive",
       });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -605,7 +617,7 @@ export default function RwaTradeDialog({
   const explorerUrl = txSignature ? `https://solscan.io/tx/${txSignature}${clusterParam}` : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
       <DialogContent className="sm:max-w-md rounded-2xl bg-card border-border">
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground flex items-center gap-2.5">

@@ -79,23 +79,6 @@ async function updateUserUSDCBalance(
   try {
     await client.query('BEGIN');
 
-    // Idempotency guard: if we've already credited this exact signature via the
-    // Helius path, skip — Helius retries deliveries and may resend duplicates,
-    // which would otherwise double-credit the deposit.
-    if (txSignature) {
-      const existing = await client.query(
-        `SELECT 1 FROM savings_activity
-         WHERE tx_signature = $1 AND source = 'helius_webhook'
-         LIMIT 1`,
-        [txSignature],
-      );
-      if (existing.rows.length) {
-        console.log(`[Helius Webhook] Duplicate deposit ${txSignature} ignored (already credited)`);
-        await client.query('ROLLBACK');
-        return;
-      }
-    }
-
     // Find user by Solana wallet address
     const userResult = await client.query(
       `SELECT u.id, u.privy_user_id
@@ -114,15 +97,23 @@ async function updateUserUSDCBalance(
     const userId = userResult.rows[0].id;
     const privyUserId = userResult.rows[0].privy_user_id;
 
-    // Record the deposit in savings_activity
-    await client.query(
+    // Record the deposit in savings_activity atomically — unique index on
+    // tx_signature prevents TOCTOU double-crediting on concurrent webhook retries.
+    const insertResult = await client.query(
       `INSERT INTO savings_activity
        (user_id, vault_type, direction, usdc_amount, wallet_address, tx_signature, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [userId, 'regular', 'deposit', amount.toString(), walletAddress, txSignature, 'helius_webhook'],
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
+      [userId, 'regular', 'deposit', amount.toString(), walletAddress, txSignature || null, 'helius_webhook'],
     );
 
     await client.query('COMMIT');
+
+    if (insertResult.rows.length === 0) {
+      console.log(`[Helius Webhook] Duplicate deposit ${txSignature} ignored (already credited)`);
+      return;
+    }
 
     // Currently helius webhook only handles 'regular' vault deposits
     await recordReferralAction(userId, "DEPOSIT_STANDARD", REFERRAL_POINTS.DEPOSIT_STANDARD);
@@ -173,10 +164,14 @@ router.post('/helius', async (req: Request, res: Response) => {
         }
 
         try {
-          // Convert token amount to human-readable format (USDC has 6 decimals)
-          const humanAmount = transfer.tokenAmount / Math.pow(10, transfer.tokenDecimals || 6);
+          // Helius Enhanced Webhooks deliver transfer.tokenAmount already in UI-scaled decimal units (e.g. 10.5 USDC)
+          const amount = Number(transfer.tokenAmount);
+          if (!Number.isFinite(amount) || amount <= 0) {
+            console.warn(`[Helius Webhook] Skipping non-positive or invalid tokenAmount: ${transfer.tokenAmount}`);
+            continue;
+          }
 
-          await updateUserUSDCBalance(transfer.toUserAccount, humanAmount, tx.signature || '');
+          await updateUserUSDCBalance(transfer.toUserAccount, amount, tx.signature || '');
 
           processedCount++;
         } catch (error) {

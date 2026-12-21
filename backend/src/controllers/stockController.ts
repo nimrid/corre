@@ -189,18 +189,26 @@ export async function createStockPurchase(req: Request, res: Response) {
     const sharesDelta = body.sharesAmount ? parseFloat(body.sharesAmount) : 0;
 
     // Insert trade record + update running holding total sequentially on the same client
-    await client.query(
+    const result = await client.query(
       `INSERT INTO stock_purchases
        (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
         wallet_address, tx_signature, jupiter_request_id, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
       [
         userId, body.stockMint, body.stockSymbol ?? null, body.stockName ?? null,
         body.usdcAmount, body.sharesAmount ?? null, body.walletAddress ?? null,
-        body.txSignature ?? null, body.jupiterRequestId ?? null,
+        body.txSignature || null, body.jupiterRequestId ?? null,
         body.source ?? "invest_buy",
       ]
     );
+
+    if (result.rows.length === 0) {
+      await client.query("COMMIT");
+      return res.json({ success: true, duplicate: true });
+    }
+
     await updateHoldingsSummary(client, userId, body.stockMint, sharesDelta);
 
     await client.query("COMMIT");
@@ -242,18 +250,26 @@ export async function createStockSale(req: Request, res: Response) {
 
     const sharesDelta = body.sharesAmount ? -parseFloat(body.sharesAmount) : 0;
 
-    await client.query(
+    const result = await client.query(
       `INSERT INTO stock_sales
        (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
         wallet_address, tx_signature, jupiter_request_id, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
       [
         userId, body.stockMint, body.stockSymbol ?? null, body.stockName ?? null,
         body.usdcAmount, body.sharesAmount ?? null, body.walletAddress ?? null,
-        body.txSignature ?? null, body.jupiterRequestId ?? null,
+        body.txSignature || null, body.jupiterRequestId ?? null,
         body.source ?? "invest_sell",
       ]
     );
+
+    if (result.rows.length === 0) {
+      await client.query("COMMIT");
+      return res.json({ success: true, duplicate: true });
+    }
+
     await updateHoldingsSummary(client, userId, body.stockMint, sharesDelta);
 
     await client.query("COMMIT");

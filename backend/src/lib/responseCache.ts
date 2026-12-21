@@ -22,6 +22,7 @@ interface CachedResponse {
   expiresAt: number;
 }
 
+const MAX_CACHE_ENTRIES = 1000;
 const store = new Map<string, CachedResponse>();
 
 // ── Core primitives ───────────────────────────────────────────────────────────
@@ -37,6 +38,14 @@ export function getCached(key: string): CachedResponse | null {
 }
 
 export function setCached(key: string, body: unknown, ttlMs: number, statusCode = 200): void {
+  if (store.has(key)) {
+    store.delete(key);
+  }
+  while (store.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = store.keys().next().value;
+    if (oldestKey === undefined) break;
+    store.delete(oldestKey);
+  }
   store.set(key, { statusCode, body, expiresAt: Date.now() + ttlMs });
 }
 

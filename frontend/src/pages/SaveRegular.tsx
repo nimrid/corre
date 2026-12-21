@@ -99,6 +99,7 @@ const SaveRegular = () => {
   >([]);
   const [refreshing, setRefreshing] = useState(false);
   const recentlyClaimedIdsRef = useRef<Set<number>>(new Set());
+  const pendingActionRef = useRef<"deposit" | "withdraw" | "complete" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -336,6 +337,7 @@ const SaveRegular = () => {
 
   const handleDeposit = async (e: FormEvent) => {
     e.preventDefault();
+    if (pendingAction !== null || pendingActionRef.current !== null) return;
     setError(null);
     setSuccessState(null);
 
@@ -366,6 +368,7 @@ const SaveRegular = () => {
     }
 
     try {
+      pendingActionRef.current = "deposit";
       setPendingAction("deposit");
 
       const owner = selectedWallet.address;
@@ -542,11 +545,13 @@ const SaveRegular = () => {
           : msg || "Failed to deposit into vault.",
       );
     } finally {
+      pendingActionRef.current = null;
       setPendingAction(null);
     }
   };
 
   const handleCompleteWithdraw = async (withdrawal: PendingWithdrawalItem) => {
+    if (pendingAction !== null || pendingActionRef.current !== null) return;
     setError(null);
     setSuccessState(null);
 
@@ -576,6 +581,7 @@ const SaveRegular = () => {
     }
 
     try {
+      pendingActionRef.current = "complete";
       setPendingAction("complete");
       setClaimingWithdrawalId(withdrawal.withdrawalId);
 
@@ -780,12 +786,14 @@ const SaveRegular = () => {
           : msg || "Failed to complete withdrawal.",
       );
     } finally {
+      pendingActionRef.current = null;
       setPendingAction(null);
       setClaimingWithdrawalId(null);
     }
   };
 
   const handleWithdraw = async () => {
+    if (pendingAction !== null || pendingActionRef.current !== null) return;
     setError(null);
     setSuccessState(null);
 
@@ -827,6 +835,7 @@ const SaveRegular = () => {
     );
 
     try {
+      pendingActionRef.current = "withdraw";
       setPendingAction("withdraw");
 
       const owner = selectedWallet.address;
@@ -1079,6 +1088,7 @@ const SaveRegular = () => {
           : msg || "Failed to withdraw from vault.",
       );
     } finally {
+      pendingActionRef.current = null;
       setPendingAction(null);
     }
   };

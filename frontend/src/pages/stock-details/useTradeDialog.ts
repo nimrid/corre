@@ -161,9 +161,15 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quoteSeqRef = useRef(0);
+  const executeLoadingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const activeAttemptIdRef = useRef(0);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      activeAttemptIdRef.current += 1;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, []);
@@ -221,7 +227,17 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
   const resetQuoteState = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     quoteSeqRef.current += 1;
+    activeAttemptIdRef.current += 1;
+    executeLoadingRef.current = false;
     setState(INITIAL_STATE);
+  }, []);
+
+  const handleSetOpen = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) {
+      activeAttemptIdRef.current += 1;
+      executeLoadingRef.current = false;
+    }
+    setOpen(nextOpen);
   }, []);
 
   const openDialog = useCallback(() => {
@@ -602,27 +618,34 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
   // ── Execute trade ─────────────────────────────────────────────────────────
   const handleExecute = useCallback(async () => {
     if (!state.unsignedTx || !state.requestId || !token) return;
+    if (state.executeLoading || executeLoadingRef.current) return;
 
-    const solWallet = resolveSolanaWallet();
-    const takerAddress = await resolveTaker();
-
-    if (!solWallet || !takerAddress) {
-      setState((s) => ({
-        ...s,
-        executeError: "No Solana wallet available to sign transaction",
-      }));
-      return;
-    }
-
-    if (!signTransaction) {
-      setState((s) => ({
-        ...s,
-        executeError: "Sign transaction functionality is not available",
-      }));
-      return;
-    }
+    executeLoadingRef.current = true;
+    const attemptId = ++activeAttemptIdRef.current;
+    const isAttemptCancelled = () =>
+      !isMountedRef.current || activeAttemptIdRef.current !== attemptId;
 
     try {
+      const solWallet = resolveSolanaWallet();
+      const takerAddress = await resolveTaker();
+      if (isAttemptCancelled()) return;
+
+      if (!solWallet || !takerAddress) {
+        setState((s) => ({
+          ...s,
+          executeError: "No Solana wallet available to sign transaction",
+        }));
+        return;
+      }
+
+      if (!signTransaction) {
+        setState((s) => ({
+          ...s,
+          executeError: "Sign transaction functionality is not available",
+        }));
+        return;
+      }
+
       setState((s) => ({
         ...s,
         executeLoading: true,
@@ -644,6 +667,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           transaction: rawTxBytes,
           wallet: solWallet,
         });
+        if (isAttemptCancelled()) return;
 
         const signedBytes: Uint8Array = signResult?.signedTransaction ?? signResult;
         const signedBase64 = uint8ArrayToBase64(signedBytes);
@@ -676,12 +700,15 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
 
         // Idempotent execute polling loop (up to ~3 min)
         for (let attempt = 0; attempt < 90; attempt += 1) {
+          if (isAttemptCancelled()) return;
+
           let resp: Awaited<ReturnType<typeof executeSunriseOrder>> | null = null;
           try {
             resp = await executeSunriseOrder(execPayload);
           } catch {
             resp = null;
           }
+          if (isAttemptCancelled()) return;
 
           // Network error, 5xx, or 429: retry SAME signed transaction safely
           if (!resp || resp.httpStatus >= 500 || resp.httpStatus === 429) {
@@ -693,6 +720,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
                 ? resp.retryAfterSeconds * 1000
                 : 2000;
             await new Promise((r) => setTimeout(r, waitMs));
+            if (isAttemptCancelled()) return;
             continue;
           }
 
@@ -758,6 +786,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           // 410 execution_expired -> fall back to GET /sunrise/orders/:txHash if we have openTxHash
           if (resp.httpStatus === 410 && capturedOpenTx) {
             const ordLookup = await fetchSunriseOrderByTx(capturedOpenTx).catch(() => null);
+            if (isAttemptCancelled()) return;
             const found = ordLookup?.orders?.[0];
             if (found) {
               finalOrder = found;
@@ -799,7 +828,10 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           }
 
           await new Promise((r) => setTimeout(r, 2000));
+          if (isAttemptCancelled()) return;
         }
+
+        if (isAttemptCancelled()) return;
 
         // Evaluate final outcome
         if (finalOrder) {
@@ -908,6 +940,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
         transaction: new Uint8Array(serializedTx),
         wallet: solWallet,
       });
+      if (isAttemptCancelled()) return;
 
       const signedBytes: Uint8Array = signResult?.signedTransaction ?? signResult;
       const signedBase64 = uint8ArrayToBase64(signedBytes);
@@ -923,11 +956,13 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           lastValidBlockHeight: state.lastValidBlockHeight ?? undefined,
         }),
       });
+      if (isAttemptCancelled()) return;
 
       if (!res.ok) {
         throw new Error(`Failed to execute ${direction} order: ${res.status}`);
       }
       const execData: any = await res.json().catch(() => null);
+      if (isAttemptCancelled()) return;
       const signature = execData?.signature ?? execData?.txid ?? null;
 
       setState((s) => ({
@@ -947,6 +982,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
         sourcePrefix: "invest",
       });
     } catch (err: any) {
+      if (isAttemptCancelled()) return;
       console.error(`[InvestStockDetails] ${direction} execute error`, err);
       const msg = err?.message ?? "";
       const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(msg);
@@ -958,7 +994,12 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           : msg || `Failed to execute ${direction} order`,
       }));
     } finally {
-      setState((s) => ({ ...s, executeLoading: false }));
+      if (activeAttemptIdRef.current === attemptId) {
+        executeLoadingRef.current = false;
+      }
+      if (isMountedRef.current && activeAttemptIdRef.current === attemptId) {
+        setState((s) => ({ ...s, executeLoading: false }));
+      }
     }
   }, [
     state.unsignedTx,
@@ -967,6 +1008,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
     state.providerRequestId,
     state.lastValidBlockHeight,
     state.outAmountRaw,
+    state.executeLoading,
     token,
     isSunriseToken,
     direction,
@@ -979,7 +1021,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
 
   return {
     open,
-    setOpen,
+    setOpen: handleSetOpen,
     input,
     setInput: handleInputChange,
     ...state,

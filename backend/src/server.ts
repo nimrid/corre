@@ -25,8 +25,9 @@ import pajWebhookRoutes from "./routes/pajWebhook.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import rpcRoutes from "./routes/rpcRoutes.js";
 
-// ── Schema bootstrap
+// ── Schema bootstrap & DB pool
 import { runMigrations } from "./migrations.js";
+import { pool } from "./db.js";
 
 // Inngest
 import { serve } from "inngest/express";
@@ -391,20 +392,49 @@ app.post("/stock-sales", apiLimiter, requirePrivyAuth, validateBody(StockTradeSc
 
 import { processAutomatedBackgroundWithdrawalClaims } from "./services/privyWalletService.js";
 
-// ── Background Auto-Claim Worker ─────────────────────────────────────────────
-// Scans pending withdrawals whose 24h cooldown has expired every 5 minutes and auto-claims them into the user's wallet
-setInterval(() => {
-  processAutomatedBackgroundWithdrawalClaims().catch((err) =>
-    console.error("[AutoClaimWorker] Background interval error:", err)
-  );
-}, 5 * 60 * 1000);
+// ── Bootstrap & Graceful Shutdown ────────────────────────────────────────────
+async function startServer(): Promise<void> {
+  await runMigrations();
 
-// ── Bootstrap ────────────────────────────────────────────────────────────────
-runMigrations().catch((err) => {
+  const server = app.listen(port, () => {
+    console.log(`Backend server listening on port ${port}`);
+  });
+
+  // ── Background Auto-Claim Worker ───────────────────────────────────────────
+  // Scans pending withdrawals whose 24h cooldown has expired every 5 minutes and auto-claims them into the user's wallet
+  const autoClaimTimer = setInterval(() => {
+    processAutomatedBackgroundWithdrawalClaims().catch((err) =>
+      console.error("[AutoClaimWorker] Background interval error:", err)
+    );
+  }, 5 * 60 * 1000);
+  autoClaimTimer.unref();
+
+  let isShuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[server] Received ${signal}, shutting down gracefully...`);
+
+    clearInterval(autoClaimTimer);
+
+    server.close(async (closeErr) => {
+      if (closeErr) {
+        console.error("[server] Error closing HTTP server:", closeErr);
+      }
+      try {
+        await pool.end();
+      } catch (poolErr) {
+        console.error("[server] Error closing DB pool:", poolErr);
+      }
+      process.exit(closeErr ? 1 : 0);
+    });
+  };
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+startServer().catch((err) => {
   console.error("[migrations] Fatal error during schema bootstrap:", err);
   process.exit(1);
-});
-
-app.listen(port, () => {
-  console.log(`Backend server listening on port ${port}`);
 });

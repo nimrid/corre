@@ -1229,70 +1229,113 @@ export function generateTransactionId(): string {
   return crypto.randomUUID();
 }
 
+let isAutoClaimRunning = false;
+
+/**
+ * Queries and claims all pending withdrawals whose cooldown has elapsed.
+ */
+async function processReadyWithdrawals(): Promise<{ processedCount: number; successCount: number }> {
+  const query = `
+    SELECT pw.id, pw.privy_user_id, pw.owner, pw.withdrawal_id, pw.mint_address, pw.native_amount,
+           pw.created_timestamp, pw.cooldown_seconds
+      FROM pending_withdrawals pw
+     WHERE pw.completed = FALSE
+       AND (EXTRACT(EPOCH FROM NOW()) >= (pw.created_timestamp + pw.cooldown_seconds))
+     ORDER BY pw.created_timestamp ASC
+     LIMIT 20
+  `;
+
+  const { rows } = await pool.query(query);
+  if (!rows || rows.length === 0) {
+    return { processedCount: 0, successCount: 0 };
+  }
+
+  console.log(`[AutoClaimWorker] Found ${rows.length} pending withdrawals ready for auto-claim.`);
+  let successCount = 0;
+
+  for (const row of rows) {
+    try {
+      const wallet = await lookupUserWallet(row.privy_user_id);
+      if (!wallet || !wallet.walletId) {
+        console.warn(`[AutoClaimWorker] No Privy wallet found for user ${row.privy_user_id}`);
+        continue;
+      }
+
+      const amountUsdc = Number(row.native_amount) / 1_000_000 || 0;
+      const base64Tx = await buildSavingsWithdrawTx(row.owner || wallet.walletAddress, amountUsdc, "standard");
+
+      // Sign & Broadcast via Privy
+      const txSignature = await signAndSendViaPrivy(wallet.walletId, base64Tx);
+
+      // Mark as completed
+      await pool.query(
+        `UPDATE pending_withdrawals SET completed = TRUE, completed_at = NOW() WHERE id = $1`,
+        [row.id]
+      );
+
+      // Record in transactions log
+      const userId = await resolveUserId(row.privy_user_id);
+      if (userId) {
+        await pool.query(
+          `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
+           VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, 'lulo_vault_standard', $4, 'auto_claim_background')`,
+          [userId, amountUsdc.toString(), txSignature, wallet.walletAddress]
+        );
+      }
+
+      console.log(`[AutoClaimWorker] Successfully auto-claimed withdrawal #${row.withdrawal_id} for user ${row.privy_user_id}: ${txSignature}`);
+      successCount++;
+    } catch (claimErr) {
+      console.error(`[AutoClaimWorker] Failed to auto-claim withdrawal #${row.withdrawal_id}:`, claimErr);
+    }
+  }
+
+  return { processedCount: rows.length, successCount };
+}
+
 /**
  * Scans pending_withdrawals for records whose 24-hour cooldown has elapsed,
  * and automatically signs & broadcasts the final claim transaction via Privy.
+ * Guarded by both an in-process overlap flag and a Postgres session advisory lock
+ * so overlapping ticks or multiple replicas never double-claim a withdrawal.
  */
 export async function processAutomatedBackgroundWithdrawalClaims(): Promise<{ processedCount: number; successCount: number }> {
-  try {
-    const query = `
-      SELECT pw.id, pw.privy_user_id, pw.owner, pw.withdrawal_id, pw.mint_address, pw.native_amount,
-             pw.created_timestamp, pw.cooldown_seconds
-        FROM pending_withdrawals pw
-       WHERE pw.completed = FALSE
-         AND (EXTRACT(EPOCH FROM NOW()) >= (pw.created_timestamp + pw.cooldown_seconds))
-       ORDER BY pw.created_timestamp ASC
-       LIMIT 20
-    `;
+  if (isAutoClaimRunning) {
+    console.log("[AutoClaimWorker] Previous run still in progress, skipping tick.");
+    return { processedCount: 0, successCount: 0 };
+  }
 
-    const { rows } = await pool.query(query);
-    if (!rows || rows.length === 0) {
+  isAutoClaimRunning = true;
+  let lockClient: import("pg").PoolClient | null = null;
+  let lockAcquired = false;
+
+  try {
+    lockClient = await pool.connect();
+    const lockRes = await lockClient.query<{ locked: boolean }>(
+      "SELECT pg_try_advisory_lock(748291) AS locked"
+    );
+    lockAcquired = Boolean(lockRes.rows[0]?.locked);
+
+    if (!lockAcquired) {
+      console.log("[AutoClaimWorker] Advisory lock held by another instance, skipping tick.");
       return { processedCount: 0, successCount: 0 };
     }
 
-    console.log(`[AutoClaimWorker] Found ${rows.length} pending withdrawals ready for auto-claim.`);
-    let successCount = 0;
-
-    for (const row of rows) {
-      try {
-        const wallet = await lookupUserWallet(row.privy_user_id);
-        if (!wallet || !wallet.walletId) {
-          console.warn(`[AutoClaimWorker] No Privy wallet found for user ${row.privy_user_id}`);
-          continue;
-        }
-
-        const amountUsdc = Number(row.native_amount) / 1_000_000 || 0;
-        const base64Tx = await buildSavingsWithdrawTx(row.owner || wallet.walletAddress, amountUsdc, "standard");
-
-        // Sign & Broadcast via Privy
-        const txSignature = await signAndSendViaPrivy(wallet.walletId, base64Tx);
-
-        // Mark as completed
-        await pool.query(
-          `UPDATE pending_withdrawals SET completed = TRUE, completed_at = NOW() WHERE id = $1`,
-          [row.id]
-        );
-
-        // Record in transactions log
-        const userId = await resolveUserId(row.privy_user_id);
-        if (userId) {
-          await pool.query(
-            `INSERT INTO transactions (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-             VALUES ($1, 'solana', 'USDC', $2, 'incoming', $3, 'lulo_vault_standard', $4, 'auto_claim_background')`,
-            [userId, amountUsdc.toString(), txSignature, wallet.walletAddress]
-          );
-        }
-
-        console.log(`[AutoClaimWorker] Successfully auto-claimed withdrawal #${row.withdrawal_id} for user ${row.privy_user_id}: ${txSignature}`);
-        successCount++;
-      } catch (claimErr) {
-        console.error(`[AutoClaimWorker] Failed to auto-claim withdrawal #${row.withdrawal_id}:`, claimErr);
-      }
-    }
-
-    return { processedCount: rows.length, successCount };
+    return await processReadyWithdrawals();
   } catch (err) {
     console.error("[AutoClaimWorker] Error in background auto-claim worker:", err);
     return { processedCount: 0, successCount: 0 };
+  } finally {
+    if (lockClient) {
+      if (lockAcquired) {
+        try {
+          await lockClient.query("SELECT pg_advisory_unlock(748291)");
+        } catch (unlockErr) {
+          console.error("[AutoClaimWorker] Failed to release advisory lock:", unlockErr);
+        }
+      }
+      lockClient.release();
+    }
+    isAutoClaimRunning = false;
   }
 }

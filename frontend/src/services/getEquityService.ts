@@ -946,7 +946,12 @@ export async function buildBuyTransaction(params: {
   amountUnits: bigint;
   slippageBps?: number;
   payer?: PublicKey;
-}): Promise<{ transaction: Transaction; quote: BuyQuote }> {
+}): Promise<{
+  transaction: Transaction;
+  quote: BuyQuote;
+  blockhash: string;
+  lastValidBlockHeight: number;
+}> {
   const {
     connection,
     trader,
@@ -995,7 +1000,7 @@ export async function buildBuyTransaction(params: {
   const tx = new Transaction();
   tx.feePayer = payer;
 
-  const latestBlockhash = await connection.getLatestBlockhash();
+  const latestBlockhash = await connection.getLatestBlockhash("confirmed");
   tx.recentBlockhash = latestBlockhash.blockhash;
 
   // Invalidate any non-existent ATAs by inserting idempotent creation
@@ -1067,7 +1072,12 @@ export async function buildBuyTransaction(params: {
     })
   );
 
-  return { transaction: tx, quote };
+  return {
+    transaction: tx,
+    quote,
+    blockhash: latestBlockhash.blockhash,
+    lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
+  };
 }
 
 /**
@@ -1082,7 +1092,12 @@ export async function buildSellTransaction(params: {
   amountUnits: bigint;
   slippageBps?: number;
   payer?: PublicKey;
-}): Promise<{ transaction: Transaction; quote: SellQuote }> {
+}): Promise<{
+  transaction: Transaction;
+  quote: SellQuote;
+  blockhash: string;
+  lastValidBlockHeight: number;
+}> {
   const {
     connection,
     trader,
@@ -1121,7 +1136,7 @@ export async function buildSellTransaction(params: {
   const tx = new Transaction();
   tx.feePayer = payer;
 
-  const latestBlockhash = await connection.getLatestBlockhash();
+  const latestBlockhash = await connection.getLatestBlockhash("confirmed");
   tx.recentBlockhash = latestBlockhash.blockhash;
 
   // Ensure payout ATA exists
@@ -1163,7 +1178,12 @@ export async function buildSellTransaction(params: {
     })
   );
 
-  return { transaction: tx, quote };
+  return {
+    transaction: tx,
+    quote,
+    blockhash: latestBlockhash.blockhash,
+    lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
+  };
 }
 
 // ─── Jupiter Swap Integration for RWA (USDC -> cNGN -> Asset) ─────────────────
@@ -1338,6 +1358,8 @@ export async function buildSwapAndBuyTransaction(params: {
   estimatedUsdcCost: number;
   estimatedShares: number;
   cngnProceeds: number;
+  blockhash: string;
+  lastValidBlockHeight: number;
 }> {
   const {
     connection,
@@ -1586,6 +1608,8 @@ export async function buildSwapAndBuyTransaction(params: {
     estimatedUsdcCost,
     estimatedShares: buyQuote.amountDisplay,
     cngnProceeds: Number(jupQuote.outAmount) / 1e6,
+    blockhash: latestBlockhash.blockhash,
+    lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
   };
 }
 

@@ -62,17 +62,19 @@ export async function createTransaction(req: Request, res: Response) {
       return res.status(404).json({ error: "User not found for provided privyUserId" });
     }
 
-    await client.query(
+    const result = await client.query(
       `INSERT INTO transactions
        (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
       [
         userId,
         body.chainType,
         body.assetSymbol,
         body.amount,
         body.direction,
-        body.txSignature ?? null,
+        body.txSignature || null,
         body.fromAddress,
         body.toAddress,
         body.source ?? null,
@@ -80,6 +82,10 @@ export async function createTransaction(req: Request, res: Response) {
     );
 
     await client.query("COMMIT");
+
+    if (result.rows.length === 0) {
+      return res.json({ success: true, duplicate: true });
+    }
 
     // Purge cached reads so the next GET reflects the new transaction
     invalidateCache(`/transactions/${body.privyUserId}`);
@@ -155,22 +161,28 @@ export async function createSavingsActivity(req: Request, res: Response) {
       return res.status(404).json({ error: "User not found for provided privyUserId" });
     }
 
-    await client.query(
+    const result = await client.query(
       `INSERT INTO savings_activity
        (user_id, vault_type, direction, usdc_amount, wallet_address, tx_signature, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
       [
         userId,
         body.vaultType,
         body.direction,
         body.usdcAmount,
         body.walletAddress ?? null,
-        body.txSignature ?? null,
+        body.txSignature || null,
         body.source ?? null,
       ]
     );
 
     await client.query("COMMIT");
+
+    if (result.rows.length === 0) {
+      return res.json({ success: true, duplicate: true });
+    }
 
     if (body.direction === "deposit" || body.direction === "incoming") {
       const verified = await verifyConfirmedSolanaTx(body.txSignature);

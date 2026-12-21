@@ -21,8 +21,10 @@ export function useTransactionHistory(
   sessionToken: string | null,
   primaryArcAddress?: string | undefined
 ) {
+  const hasPajSession = Boolean(sessionToken);
+
   return useQuery<TransactionHistoryData>({
-    queryKey: ["transactionHistory", userId, primarySolanaAddress, primaryArcAddress, sessionToken],
+    queryKey: ["transactionHistory", userId, primarySolanaAddress, primaryArcAddress, hasPajSession],
     enabled: !!userId, // Only run query when userId is available
     staleTime: 5 * 60 * 1000, // Consider data fresh for 5 minutes
     gcTime: 30 * 60 * 1000, // Keep in cache for 30 minutes
