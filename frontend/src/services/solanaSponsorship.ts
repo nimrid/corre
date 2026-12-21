@@ -3,6 +3,7 @@ import type {
   useSignAndSendTransaction,
 } from "@privy-io/react-auth/solana";
 import { Buffer } from "buffer";
+import { getBase58Decoder } from "@solana/kit";
 import { apiFetch } from "@/services/apiClient";
 
 type SignAndSendTransactionFn = ReturnType<
@@ -228,8 +229,15 @@ export async function signAndSendLuloTransaction(
     transaction: rawTx,
     wallet,
   });
+  const sig = result?.signature;
+  const decodedSig =
+    sig instanceof Uint8Array
+      ? getBase58Decoder().decode(sig)
+      : typeof sig === "string"
+        ? sig
+        : "";
   return {
     blocked: false,
-    signature: result?.signature?.toString() ?? "",
+    signature: decodedSig,
   };
 }

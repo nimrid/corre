@@ -115,6 +115,10 @@ export function useUserSync(): void {
     }
 
     const wallets = Array.from(walletMap.values());
+    // Never upsert with an empty wallet array — prevents wiping existing DB wallets during hydration
+    if (wallets.length === 0) {
+      return;
+    }
     const walletAddressesKey = Array.from(walletMap.keys()).sort().join("|");
     const syncKey = `${user.id}:${walletAddressesKey}`;
 

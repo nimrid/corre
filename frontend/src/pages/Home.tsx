@@ -408,6 +408,12 @@ const HomeContent = () => {
         // 2. Fetch RWA Private Market holdings (e.g. Dangote Petroleum Refinery IPO - DPRI)
         const rwaHoldings: StockHolding[] = [];
         const rwaConnection = getGetEquityConnection("mainnet-beta");
+        // Fetch live NGN/USD rate once outside the per-token loop
+        const sharedJupRes = await fetchJupiterExchangeRate().catch(() => ({
+          rate: 1370,
+          priceImpactPct: 0,
+        }));
+        const sharedJupRate = sharedJupRes?.rate > 0 ? sharedJupRes.rate : 1370;
 
         await Promise.all(
           RWA_TOKENS.map(async (token) => {
@@ -434,14 +440,8 @@ const HomeContent = () => {
                   // Fallback to default asset unit price
                 }
 
-                const jupRes = await fetchJupiterExchangeRate().catch(() => ({
-                  rate: 1370,
-                  priceImpactPct: 0,
-                }));
-                const jupRate = jupRes?.rate > 0 ? jupRes.rate : 1370;
-
                 const totalCngn = finalAmount * unitPriceCngn;
-                const estUsd = jupRate > 0 ? totalCngn / jupRate : 0;
+                const estUsd = sharedJupRate > 0 ? totalCngn / sharedJupRate : 0;
 
                 rwaHoldings.push({
                   mint: token.mint,

@@ -20,7 +20,7 @@ import type { TransactionInstruction } from "@solana/web3.js";
 import { apiFetch } from "@/services/apiClient";
 import { getErrorMessage } from "@/services/solanaSponsorship";
 import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
-import { parseEther, formatEther } from "viem";
+import { parseEther, formatEther, parseUnits } from "viem";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
 import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import { computeSafeSendMax, parseRampQueryParams } from "@/utils/moneyMovementHelpers";
@@ -647,8 +647,8 @@ const SendBankAfrica = () => {
           const fromTokenAccount = await getAssociatedTokenAddress(usdcMint, fromPubkey);
           const toTokenAccount = await getAssociatedTokenAddress(usdcMint, toPubkey);
 
-          // 6 decimals for USDC on Solana
-          const rawAmount = Math.floor(amountNumber * 1_000_000);
+          // 6 decimals for USDC on Solana (exact BigInt scaling avoids float truncation like 4.1 * 1e6 -> 4099999)
+          const rawAmount = parseUnits(amountUSDC.trim(), 6);
 
           const instructions: TransactionInstruction[] = [];
 

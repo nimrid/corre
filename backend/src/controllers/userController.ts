@@ -122,11 +122,13 @@ export async function upsertUser(req: Request, res: Response) {
     // Warm the cache so subsequent writes skip the SELECT entirely
     setUserIdCache(body.privyUserId, userId);
 
-    // Replace wallets: DELETE + bulk INSERT in one statement
-    await client.query("DELETE FROM wallets WHERE user_id = $1", [userId]);
-    const walletInsert = buildWalletInsert(userId, wallets);
-    if (walletInsert) {
-      await client.query(walletInsert.text, walletInsert.values);
+    // Only replace wallets when a non-empty list is supplied (never wipe existing wallets on empty hydration)
+    if (wallets.length > 0) {
+      await client.query("DELETE FROM wallets WHERE user_id = $1", [userId]);
+      const walletInsert = buildWalletInsert(userId, wallets);
+      if (walletInsert) {
+        await client.query(walletInsert.text, walletInsert.values);
+      }
     }
 
     await client.query("COMMIT");

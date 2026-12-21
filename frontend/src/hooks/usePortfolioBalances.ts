@@ -242,32 +242,8 @@ export function usePortfolioBalances({
         }
       })();
 
-      // 4. Pending Lulo withdrawals (backend first, Lulo fallback if empty)
+      // 4. Pending Lulo withdrawals (prefer live Lulo on-chain state so claimed DB rows never inflate totals; fall back to DB only if Lulo is unreachable)
       const pendingWithdrawalPromise = (async (): Promise<number> => {
-        let pendingList: PendingWithdrawalRecord[] = [];
-
-        if (privyUserId) {
-          try {
-            const res = await apiFetch(
-              `/withdrawals/pending?privyUserId=${encodeURIComponent(privyUserId)}`,
-              { signal },
-            );
-            if (res.ok) {
-              const data: any = await res.json();
-              if (Array.isArray(data?.pendingWithdrawals)) {
-                pendingList = data.pendingWithdrawals as PendingWithdrawalRecord[];
-              }
-            }
-          } catch {
-            // Fall through to Lulo fallback
-          }
-        }
-
-        const backendUsdcPending = sumPendingUsdcWithdrawals(pendingList);
-        if (backendUsdcPending > 0) {
-          return backendUsdcPending;
-        }
-
         if (primarySolanaAddress) {
           try {
             const params = new URLSearchParams({ owner: primarySolanaAddress });
@@ -280,18 +256,40 @@ export function usePortfolioBalances({
             );
 
             if (res.ok) {
-              const data: any = await res.json();
-              const luloPending: PendingWithdrawalRecord[] = Array.isArray(
-                data?.pendingWithdrawals,
-              )
-                ? (data.pendingWithdrawals as PendingWithdrawalRecord[])
+              const data = (await res.json()) as {
+                pendingWithdrawals?: PendingWithdrawalRecord[];
+              };
+              const luloPending = Array.isArray(data?.pendingWithdrawals)
+                ? data.pendingWithdrawals
                 : [];
               return sumPendingUsdcWithdrawals(luloPending, primarySolanaAddress);
+            }
+          } catch {
+            // Fall through to DB fallback if Lulo is unreachable
+          }
+        }
+
+        if (privyUserId) {
+          try {
+            const res = await apiFetch(
+              `/withdrawals/pending?privyUserId=${encodeURIComponent(privyUserId)}`,
+              { signal },
+            );
+            if (res.ok) {
+              const data = (await res.json()) as {
+                pendingWithdrawals?: PendingWithdrawalRecord[];
+              };
+              const pendingList = Array.isArray(data?.pendingWithdrawals)
+                ? data.pendingWithdrawals
+                : [];
+              return sumPendingUsdcWithdrawals(pendingList);
             }
           } catch {
             return 0;
           }
         }
+
+        return 0;
 
         return 0;
       })();

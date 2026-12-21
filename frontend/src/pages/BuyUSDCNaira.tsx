@@ -135,12 +135,43 @@ const BuyUSDCNaira = () => {
   const [rateLoading, setRateLoading] = useState(true);
   const [estimatedUSDC, setEstimatedUSDC] = useState<string>("");
 
+  const ONRAMP_SESSION_KEY = "corre_active_onramp_order";
   const [creatingOrder, setCreatingOrder] = useState(false);
-  const [order, setOrder] = useState<OnrampOrder | null>(null);
+  const [order, setOrder] = useState<OnrampOrder | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { order?: OnrampOrder; savedAt?: number };
+      // Restore active virtual bank account details for up to 30 minutes across mobile app switches / refreshes
+      if (parsed?.order && typeof parsed.savedAt === "number" && Date.now() - parsed.savedAt < 30 * 60 * 1000) {
+        return parsed.order;
+      }
+      sessionStorage.removeItem(ONRAMP_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
   const [orderError, setOrderError] = useState("");
   // Store calculated values at order-creation time for the success screen
-  const [orderPlatformFee, setOrderPlatformFee] = useState<number>(0);
-  const [orderNetUSDC, setOrderNetUSDC] = useState<number>(0);
+  const [orderPlatformFee, setOrderPlatformFee] = useState<number>(() => {
+    try {
+      const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
+      const parsed = raw ? (JSON.parse(raw) as { fee?: number }) : null;
+      return typeof parsed?.fee === "number" ? parsed.fee : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [orderNetUSDC, setOrderNetUSDC] = useState<number>(() => {
+    try {
+      const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
+      const parsed = raw ? (JSON.parse(raw) as { netUSDC?: number }) : null;
+      return typeof parsed?.netUSDC === "number" ? parsed.netUSDC : 0;
+    } catch {
+      return 0;
+    }
+  });
 
   useEffect(() => {
     const fetchBaseRate = async () => {
@@ -300,33 +331,20 @@ const BuyUSDCNaira = () => {
           ? Math.max(0, newOrder.amount - fee)
           : netUSDC;
 
-      // Persist calculations for the success screen
+      // Persist calculations and active transfer instructions across refreshes (30m TTL)
       setOrderPlatformFee(fee);
       setOrderNetUSDC(finalAmount);
       setOrder(newOrder);
-
-      // Record in backend transaction history for immediate dashboard visibility
-      if (user?.id) {
-        void apiFetch("/transactions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            privyUserId: user.id,
-            chainType: network === "arc" ? "arc" : "solana",
-            assetSymbol: "USDC",
-            amount: finalAmount.toString(),
-            direction: "incoming",
-            txSignature: newOrder.id || null,
-            fromAddress: "PAJ Virtual Bank",
-            toAddress: walletAddress,
-            source: "onramp",
-          }),
-        }).finally(() => {
-          void invalidateTxHistory();
-        });
-      } else {
-        void invalidateTxHistory();
+      try {
+        sessionStorage.setItem(
+          ONRAMP_SESSION_KEY,
+          JSON.stringify({ order: newOrder, fee, netUSDC: finalAmount, savedAt: Date.now() }),
+        );
+      } catch {
+        // Ignore storage errors
       }
+      // Do NOT record a phantom incoming USDC transaction here — actual arrival is recorded when PAJ/on-chain settles
+      void invalidateTxHistory();
     } catch (err: unknown) {
       console.error("Order creation failed:", err);
       let msg = "Failed to create order. Please try again.";
@@ -725,6 +743,11 @@ const BuyUSDCNaira = () => {
                     onClick={() => {
                       setOrder(null);
                       setOrderError("");
+                      try {
+                        sessionStorage.removeItem(ONRAMP_SESSION_KEY);
+                      } catch {
+                        // Ignore storage errors
+                      }
                     }}
                   >
                     Start another order

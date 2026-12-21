@@ -7,7 +7,7 @@ import {
 } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react";
-import { formatEther, isAddress, parseEther } from "viem";
+import { formatEther, isAddress, parseEther, parseUnits } from "viem";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -520,7 +520,8 @@ const SendWallet = () => {
       > = [];
 
       if (activeToken === "SOL") {
-        const rawAmount = Math.floor(amountNumber * LAMPORTS_PER_SOL);
+        // 9 decimals for SOL (exact BigInt scaling avoids float truncation like 4.1 * 1e9)
+        const rawAmount = parseUnits(amount.trim(), 9);
         const transferIx = SystemProgram.transfer({
           fromPubkey,
           toPubkey,
@@ -538,8 +539,8 @@ const SendWallet = () => {
           toPubkey,
         );
 
-        // USDC has 6 decimals on Solana
-        const rawAmount = Math.floor(amountNumber * 1_000_000);
+        // USDC has 6 decimals on Solana (exact BigInt scaling avoids float truncation like 4.1 * 1e6 -> 4099999)
+        const rawAmount = parseUnits(amount.trim(), 6);
 
         // Check if recipient's token account exists, create it if not
         const toAccountInfo = await connection.getAccountInfo(toTokenAccount);
