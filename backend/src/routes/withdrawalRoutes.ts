@@ -10,11 +10,12 @@ import {
   CompleteWithdrawalSchema,
   PendingWithdrawalsQuerySchema,
 } from "../schemas/index.js";
+import { requirePrivyAuth, requireMatchingBodyUser } from "../middleware/privyAuth.js";
 
 const router = Router();
 
-router.get("/pending", validateQuery(PendingWithdrawalsQuerySchema), getPendingWithdrawals);
-router.post("/pending", validateBody(CreateWithdrawalSchema), createPendingWithdrawal);
-router.post("/complete", validateBody(CompleteWithdrawalSchema), completePendingWithdrawal);
+router.get("/pending", requirePrivyAuth, validateQuery(PendingWithdrawalsQuerySchema), getPendingWithdrawals);
+router.post("/pending", requirePrivyAuth, validateBody(CreateWithdrawalSchema), requireMatchingBodyUser("privyUserId", false), createPendingWithdrawal);
+router.post("/complete", requirePrivyAuth, validateBody(CompleteWithdrawalSchema), completePendingWithdrawal);
 
 export default router;

@@ -35,6 +35,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSessionMonitor } from "@/hooks/useSessionMonitor";
 import { SessionExpiredModal } from "@/components/SessionExpiredModal";
+import { setAuthTokenProvider } from "@/services/apiClient";
 import { ThemeProvider } from "next-themes";
 
 const ReferralRedirect = () => {
@@ -56,9 +57,12 @@ const ReferralRedirect = () => {
 const queryClient = new QueryClient();
 
 const App = () => {
-  const { ready, authenticated, user } = usePrivy();
+  const { ready, authenticated, user, getAccessToken } = usePrivy();
   const { addSigners } = useSigners();
   const { sessionExpired, setSessionExpired } = useSessionMonitor();
+
+  // Register Privy access token provider synchronously before child effects fire
+  setAuthTokenProvider(ready && authenticated ? getAccessToken : null);
 
   // Hooks must be at the top, not inside conditionals
   const [isOnline, setIsOnline] = useState<boolean>(

@@ -44,10 +44,11 @@ interface HeliusWebhookPayload {
  */
 function verifyHeliusAuth(req: Request, secret: string): boolean {
   if (!secret) {
-    console.warn(
-      '[Helius Webhook] HELIUS_WEBHOOK_SECRET not set — endpoint is UNAUTHENTICATED. ' +
-      'Set it and the matching authHeader in the Helius dashboard to enable verification.',
-    );
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[Helius Webhook] HELIUS_WEBHOOK_SECRET is not set in production — rejecting webhook (fail-closed).');
+      return false;
+    }
+    console.warn('[Helius Webhook] HELIUS_WEBHOOK_SECRET not set — skipping verification in non-production.');
     return true;
   }
 

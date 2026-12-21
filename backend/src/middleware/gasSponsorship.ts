@@ -48,7 +48,7 @@ export async function checkGasSponsorshipEligibility(
     const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
     const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-    // Get user's recent transaction count and spending
+    // Get user's recent outgoing transaction count and spending across all sponsored sources
     const result = await pool.query(
       `SELECT 
         COUNT(*) FILTER (WHERE t.created_at >= $1) as hourly_count,
@@ -57,8 +57,7 @@ export async function checkGasSponsorshipEligibility(
        FROM transactions t
        JOIN users u ON u.id = t.user_id
        WHERE u.privy_user_id = $3
-         AND t.direction = 'outgoing'
-         AND t.source = 'send_wallet'`,
+         AND t.direction = 'outgoing'`,
       [oneHourAgo, oneDayAgo, privyUserId]
     );
 

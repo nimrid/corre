@@ -35,7 +35,11 @@ router.use(
 router.post("/privy/transactions", async (req: Request, res: Response) => {
   // ── Signature Verification ─────────────────────────────────────────────
   if (!PRIVY_WEBHOOK_SECRET) {
-    console.warn("[Privy Webhook] PRIVY_WEBHOOK_SECRET not set — skipping signature verification");
+    if (process.env.NODE_ENV === "production") {
+      console.error("[Privy Webhook] PRIVY_WEBHOOK_SECRET not set in production — rejecting webhook (fail-closed).");
+      return res.status(503).json({ error: "Webhook verification not configured" });
+    }
+    console.warn("[Privy Webhook] PRIVY_WEBHOOK_SECRET not set — skipping signature verification in non-production");
   } else {
     const wh = new Webhook(PRIVY_WEBHOOK_SECRET);
     const headers = {

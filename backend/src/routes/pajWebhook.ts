@@ -32,10 +32,11 @@ function secretsMatch(provided: string, expected: string): boolean {
  */
 function verifyPajSecret(req: Request): boolean {
     if (!PAJ_WEBHOOK_SECRET) {
-        console.warn(
-            "[PAJ Webhook] PAJ_WEBHOOK_SECRET not set — endpoint is UNAUTHENTICATED. " +
-            "Set it and append ?secret=<value> (or an x-paj-webhook-secret header) to the registered PAJ callback URL.",
-        );
+        if (process.env.NODE_ENV === "production") {
+            console.error("[PAJ Webhook] PAJ_WEBHOOK_SECRET is not set in production — rejecting webhook (fail-closed).");
+            return false;
+        }
+        console.warn("[PAJ Webhook] PAJ_WEBHOOK_SECRET not set — skipping verification in non-production.");
         return true;
     }
     const provided =

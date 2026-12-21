@@ -18,6 +18,17 @@
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL as string | undefined;
 
+type AuthTokenProvider = () => Promise<string | null>;
+let authTokenProvider: AuthTokenProvider | null = null;
+
+/**
+ * Registers the active Privy `getAccessToken` callback so every `apiFetch`
+ * automatically attaches `Authorization: Bearer <token>`.
+ */
+export const setAuthTokenProvider = (provider: AuthTokenProvider | null): void => {
+  authTokenProvider = provider;
+};
+
 /**
  * Returns a full URL for the given API path.
  *
@@ -41,7 +52,23 @@ export const apiFetch = async (
   path: string,
   init?: RequestInit,
 ): Promise<Response> => {
-  const response = await fetch(apiUrl(path), init);
+  const headers = new Headers(init?.headers);
+
+  if (!headers.has("Authorization") && authTokenProvider) {
+    try {
+      const token = await authTokenProvider();
+      if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+      }
+    } catch {
+      // Proceed without token; if the route requires auth, 401 handler triggers reconnect modal
+    }
+  }
+
+  const response = await fetch(apiUrl(path), {
+    ...init,
+    headers,
+  });
 
   // Dispatch custom event on 401 so session monitor can trigger reconnect modal
   if (response.status === 401) {

@@ -109,7 +109,7 @@ app.use(helmet({
 }));
 
 // ── Rate Limiting ────────────────────────────────────────────────────────────
-// General API rate limit: 200 requests per 15 minutes per IP
+// General API rate limit: 200 requests per 15 minutes per IP (applied to app routes below)
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 200,
@@ -117,7 +117,6 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many requests, please try again later." },
 });
-app.use("/api", apiLimiter);
 
 // Stricter limit on MCP endpoints: 60 requests per minute per IP
 const mcpLimiter = rateLimit({
@@ -338,14 +337,14 @@ app.post("/oauth/token", async (req, res) => {
 });
 
 // ── Application routes ───────────────────────────────────────────────────────
-app.use("/users", userRoutes);
-app.use("/transactions", transactionRoutes);
-app.use("/savings-activity", savingsRoutes);
-app.use("/stocks", stockRoutes);
-app.use("/sunrise", sunriseRoutes);
-app.use("/withdrawals", withdrawalRoutes);
-app.use("/gas-sponsorship", gasSponsorshipRoutes);
-app.use("/paj-session", pajSessionRoutes);
+app.use("/users", apiLimiter, userRoutes);
+app.use("/transactions", apiLimiter, transactionRoutes);
+app.use("/savings-activity", apiLimiter, savingsRoutes);
+app.use("/stocks", apiLimiter, stockRoutes);
+app.use("/sunrise", apiLimiter, sunriseRoutes);
+app.use("/withdrawals", apiLimiter, withdrawalRoutes);
+app.use("/gas-sponsorship", apiLimiter, gasSponsorshipRoutes);
+app.use("/paj-session", apiLimiter, pajSessionRoutes);
 app.use("/admin", adminRoutes);
 app.use("/rpc", rpcRoutes);
 
