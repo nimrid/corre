@@ -2,6 +2,28 @@ import { useEffect, useMemo, useState } from "react";
 import type { TokenDetails } from "./stockDetailsUtils";
 import { fetchSolanaUsdcBalance, getSolanaConnection } from "@/services/solanaRpc";
 
+interface WalletLike {
+  address?: string;
+  walletClientType?: string;
+  chainType?: string;
+  chain?: string;
+}
+
+interface LinkedAccountLike {
+  type?: string;
+  chainType?: string;
+  chain?: string;
+  address?: string;
+}
+
+interface ParsedTokenAccountInfo {
+  info?: {
+    tokenAmount?: {
+      uiAmount?: number | null;
+    };
+  };
+}
+
 /**
  * Fetches the user's exact on-chain token balance (shares) and their
  * USDC balance from Solana mainnet via the backend RPC proxy.
@@ -9,8 +31,8 @@ import { fetchSolanaUsdcBalance, getSolanaConnection } from "@/services/solanaRp
  */
 export function useHoldings(
   token: TokenDetails | null,
-  user: { id: string; linkedAccounts?: any[] } | null,
-  wallets: any[],
+  user: { id: string; linkedAccounts?: ReadonlyArray<object> } | null,
+  wallets: ReadonlyArray<WalletLike>,
   mint: string | undefined,
 ) {
   const [userShares, setUserShares] = useState<string | null>(null);
@@ -25,24 +47,26 @@ export function useHoldings(
   // don't re-trigger RPC balance fetches on every render.
   const resolvedOwnerAddress = useMemo(() => {
     const solWallet = wallets.find(
-      (w: any) =>
+      (w) =>
         w.walletClientType === "solana" ||
         w.chainType === "solana" ||
-        w.chain === "solana"
-    ) as any;
+        w.chain === "solana",
+    );
 
     if (solWallet?.address) {
-      return solWallet.address as string;
+      return solWallet.address;
     }
 
     if (user?.linkedAccounts) {
-      const linkedSolana = user.linkedAccounts.find(
-        (a: any) =>
-          (a.type === "wallet" || a.type === "smart_wallet") &&
-          (a.chainType === "solana" || a.chain === "solana")
-      );
-      if ((linkedSolana as any)?.address) {
-        return (linkedSolana as any).address as string;
+      const linkedSolana = user.linkedAccounts.find((a) => {
+        const acc = a as LinkedAccountLike;
+        return (
+          (acc.type === "wallet" || acc.type === "smart_wallet") &&
+          (acc.chainType === "solana" || acc.chain === "solana")
+        );
+      }) as LinkedAccountLike | undefined;
+      if (linkedSolana?.address) {
+        return linkedSolana.address;
       }
     }
 
@@ -89,8 +113,11 @@ export function useHoldings(
           setUsdcBalanceRaw(usdcUi);
 
           // Aggregate Token balance (shares)
-          const tokenUi = tokenResp.value.reduce((sum, acc: any) => {
-            const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
+          const tokenUi = tokenResp.value.reduce((sum, acc) => {
+            const parsed = acc?.account?.data?.parsed as
+              | ParsedTokenAccountInfo
+              | undefined;
+            const amt = parsed?.info?.tokenAmount?.uiAmount ?? 0;
             return sum + Number(amt || 0);
           }, 0);
 

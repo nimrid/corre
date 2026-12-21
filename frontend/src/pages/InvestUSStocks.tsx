@@ -32,7 +32,22 @@ import {
   type StockCategoryKey,
   type StockSortKey,
 } from "@/utils/investingHelpers";
+import { getErrorMessage } from "@/services/solanaSponsorship";
 import { cn } from "@/lib/utils";
+
+interface WalletMetadataFields {
+  address?: string;
+  walletClientType?: string;
+  chainType?: string;
+  chain?: string;
+}
+
+interface LinkedAccountFields {
+  type?: string;
+  chainType?: string;
+  chain?: string;
+  address?: string;
+}
 
 const PAGE_SIZE = 12;
 
@@ -117,21 +132,25 @@ const InvestUSStocks = () => {
 
   // Resolve user's Solana wallet address for the Orders dialog
   const solanaAddress = useMemo(() => {
-    const active = wallets.find(
-      (w: any) =>
-        w.walletClientType === "solana" ||
-        w.chainType === "solana" ||
-        w.chain === "solana",
-    ) as any;
-    if (active?.address) return active.address as string;
-    if ((wallets[0] as any)?.address) return (wallets[0] as any).address as string;
+    const active = wallets.find((w) => {
+      const meta = w as WalletMetadataFields;
+      return (
+        meta.walletClientType === "solana" ||
+        meta.chainType === "solana" ||
+        meta.chain === "solana"
+      );
+    });
+    if (active?.address) return active.address;
+    if (wallets[0]?.address) return wallets[0].address;
 
-    const linked = (user?.linkedAccounts ?? []).find(
-      (a: any) =>
-        (a.type === "wallet" || a.type === "smart_wallet") &&
-        (a.chainType === "solana" || a.chain === "solana"),
-    ) as any;
-    return linked?.address as string | undefined;
+    const linked = (user?.linkedAccounts ?? []).find((a) => {
+      const acc = a as LinkedAccountFields;
+      return (
+        (acc.type === "wallet" || acc.type === "smart_wallet") &&
+        (acc.chainType === "solana" || acc.chain === "solana")
+      );
+    }) as LinkedAccountFields | undefined;
+    return linked?.address;
   }, [wallets, user]);
 
   const loadTokens = useCallback(async (forceRefresh = false) => {
@@ -140,8 +159,8 @@ const InvestUSStocks = () => {
       setError(null);
       const items = await fetchSunriseStocks(forceRefresh);
       setTokens(items);
-    } catch (err: any) {
-      setError(err?.message ?? "Failed to load Sunrise US stocks");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err) || "Failed to load Sunrise US stocks");
     } finally {
       setLoading(false);
     }
@@ -158,9 +177,9 @@ const InvestUSStocks = () => {
         if (mounted) {
           setTokens(items);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (mounted) {
-          setError(err?.message ?? "Failed to load Sunrise US stocks");
+          setError(getErrorMessage(err) || "Failed to load Sunrise US stocks");
         }
       } finally {
         if (mounted) {

@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ARC_USDC_MINT } from "@/config/arcChain";
 import { usePajSession } from "@/hooks/usePajSession";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/services/apiClient";
 import {
@@ -49,7 +49,6 @@ const BuyUSDCNaira = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const amountInputId = useId();
-  const { toast } = useToast();
   const { user } = usePrivy();
   const { wallets: evmWallets } = useEvmWallets();
   const { wallets: solanaWalletsList } = useSolanaWallets();
@@ -186,15 +185,12 @@ const BuyUSDCNaira = () => {
         throw new Error("Clipboard unavailable");
       }
       await navigator.clipboard.writeText(value);
-      toast({
-        title: `${label} copied`,
+      toast.success(`${label} copied`, {
         description: `${value} copied to clipboard.`,
       });
     } catch {
-      toast({
-        title: `Unable to copy ${label.toLowerCase()}`,
+      toast.error(`Unable to copy ${label.toLowerCase()}`, {
         description: "Please copy it manually.",
-        variant: "destructive",
       });
     }
   };

@@ -5,7 +5,6 @@ import {
   useSignAndSendTransaction,
   useWallets as useSolanaWallets,
 } from "@privy-io/react-auth/solana";
-import { Buffer } from "buffer";
 import { AppShell } from "@/components/layout/AppShell";
 import { VaultActionCard } from "@/components/savings/VaultActionCard";
 import { VaultDetailsCard } from "@/components/savings/VaultDetailsCard";
@@ -13,6 +12,10 @@ import { VaultHeader } from "@/components/savings/VaultHeader";
 import { VaultPositionCard } from "@/components/savings/VaultPositionCard";
 import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import { apiFetch } from "@/services/apiClient";
+import {
+  getErrorMessage,
+  signAndSendLuloTransaction,
+} from "@/services/solanaSponsorship";
 import {
   type VaultActionMode,
   fetchVaultApy,
@@ -25,7 +28,10 @@ const LULO_REFERRER = (
   "597T8XMSLJkt39cmTivoQdEBKyufXGipC2nKeJSzPmHe"
 ).trim();
 
-type SolanaWallet = ReturnType<typeof useSolanaWallets>["wallets"][number];
+interface LuloProtectedAccountResponse {
+  pusdUsdBalance?: number;
+  protectedInterestEarned?: number;
+}
 
 const SaveProtected = () => {
   const location = useLocation();
@@ -129,11 +135,10 @@ const SaveProtected = () => {
           throw new Error(`Failed to fetch account: ${res.status}`);
         }
 
-        const data = await res.json();
+        const data = (await res.json()) as LuloProtectedAccountResponse;
 
-        const protectedValue: number | undefined = (data as any)?.pusdUsdBalance;
-        const protectedInterestEarned: number | undefined = (data as any)
-          ?.protectedInterestEarned;
+        const protectedValue = data?.pusdUsdBalance;
+        const protectedInterestEarned = data?.protectedInterestEarned;
 
         setProtectedBalance(
           typeof protectedValue === "number" ? protectedValue : 0,
@@ -143,8 +148,8 @@ const SaveProtected = () => {
             ? protectedInterestEarned
             : 0,
         );
-      } catch (err: any) {
-        setPositionError(err?.message ?? "Failed to load position");
+      } catch (err: unknown) {
+        setPositionError(getErrorMessage(err) || "Failed to load position");
       } finally {
         if (!options?.silent) {
           setPositionLoading(false);
@@ -187,100 +192,6 @@ const SaveProtected = () => {
     setSuccessState(null);
   }, []);
 
-  const checkGasSponsorship = async (owner: string, amountUSD: number) => {
-    let feePayer = owner;
-    let useGasSponsorship = false;
-
-    try {
-      const eligibilityResponse = await apiFetch("/gas-sponsorship/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          privyUserId: user?.id,
-          amountUSD,
-        }),
-      });
-
-      if (eligibilityResponse.ok) {
-        const eligibility = await eligibilityResponse.json();
-        if (!eligibility.allowed) {
-          return {
-            blockedReason:
-              eligibility.reason || "Transaction not allowed at this time.",
-            feePayer,
-            useGasSponsorship,
-          };
-        }
-        if (
-          eligibility.sponsorshipAllowed !== false &&
-          eligibility.feePayerAddress
-        ) {
-          useGasSponsorship = true;
-          feePayer = eligibility.feePayerAddress;
-        }
-      }
-    } catch {
-      console.warn("Gas sponsorship check failed, falling back to basic flow");
-    }
-
-    return {
-      blockedReason: null as string | null,
-      feePayer,
-      useGasSponsorship,
-    };
-  };
-
-  const signAndSubmitTransaction = async (
-    encodedTx: string,
-    selectedWallet: SolanaWallet,
-    useGasSponsorship: boolean,
-  ): Promise<string> => {
-    const rawTx = Uint8Array.from(atob(encodedTx), (c) => c.charCodeAt(0));
-
-    if (useGasSponsorship) {
-      const { VersionedTransaction } = await import("@solana/web3.js");
-      const transaction = VersionedTransaction.deserialize(rawTx);
-
-      // Use native signTransaction to apply the user's signature.
-      const signedTxResponse = await (selectedWallet as any).signTransaction({
-        transaction: transaction.serialize(),
-      });
-
-      const serializedTransaction = Buffer.from(
-        signedTxResponse.signedTransaction,
-      ).toString("base64");
-
-      const sponsorRes = await apiFetch(
-        "/gas-sponsorship/sponsor-transaction",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transaction: serializedTransaction }),
-        },
-      );
-
-      if (!sponsorRes.ok) {
-        let errText = await sponsorRes.text();
-        try {
-          const errObj = JSON.parse(errText);
-          errText = errObj.error || errText;
-        } catch {
-          // Keep raw text error when body is not JSON
-        }
-        throw new Error(`Sponsorship failed: ${errText}`);
-      }
-
-      const sponsorData = await sponsorRes.json();
-      return sponsorData.transactionHash ?? "";
-    }
-
-    const result = await signAndSendTransaction({
-      transaction: rawTx,
-      wallet: selectedWallet,
-    });
-    return result?.signature?.toString() ?? "";
-  };
-
   const handleDeposit = async (e: FormEvent) => {
     e.preventDefault();
     if (pendingAction !== null || pendingActionRef.current !== null) return;
@@ -321,47 +232,30 @@ const SaveProtected = () => {
       const depositAmountStr = amount;
       const protectedAmount = Number(depositAmountStr); // pass raw USDC amount, no 6-decimal conversion
 
-      const sponsorship = await checkGasSponsorship(owner, protectedAmount);
-      if (sponsorship.blockedReason) {
-        setError(sponsorship.blockedReason);
-        return;
-      }
-
-      const res = await apiFetch("/lulo/generate/deposit", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const txResult = await signAndSendLuloTransaction({
+        wallet: selectedWallet,
+        signAndSendTransaction,
+        privyUserId: user?.id,
+        amountUSD: protectedAmount,
+        generatePath: "/lulo/generate/deposit",
+        buildPayload: (feePayer) => ({
           owner,
-          feePayer: sponsorship.feePayer,
+          feePayer,
           mintAddress: USDC_MINT,
           regularAmount: 0,
           protectedAmount,
           referrer: LULO_REFERRER,
         }),
+        generateErrorLabel: "deposit transaction",
+        missingTxErrorMessage: "Deposit transaction not found in Lulo response.",
       });
 
-      if (!res.ok) {
-        throw new Error(`Failed to generate deposit transaction: ${res.status}`);
+      if (txResult.blocked) {
+        setError(txResult.reason);
+        return;
       }
 
-      const data = await res.json();
-
-      const encodedTx: string | undefined =
-        (data as any)?.transaction ||
-        (data as any)?.tx ||
-        (data as any)?.transactions?.[0]?.transaction;
-
-      if (!encodedTx || typeof encodedTx !== "string") {
-        throw new Error("Deposit transaction not found in Lulo response.");
-      }
-
-      const signature = await signAndSubmitTransaction(
-        encodedTx,
-        selectedWallet,
-        sponsorship.useGasSponsorship,
-      );
+      const signature = txResult.signature;
 
       setAmount("");
       setSuccessState({
@@ -411,8 +305,8 @@ const SaveProtected = () => {
           console.error("[SaveProtected] Failed to record deposit savings activity:", err);
         });
       }
-    } catch (err: any) {
-      const msg = err?.message ?? "";
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err);
       const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(
         msg,
       );
@@ -473,47 +367,28 @@ const SaveProtected = () => {
       const withdrawAmountStr = amount;
       const withdrawAmount = Number(withdrawAmountStr); // pass raw USDC amount, no 6-decimal conversion
 
-      const sponsorship = await checkGasSponsorship(owner, withdrawAmount);
-      if (sponsorship.blockedReason) {
-        setError(sponsorship.blockedReason);
-        return;
-      }
-
-      const res = await apiFetch("/lulo/generate/withdrawProtected", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const txResult = await signAndSendLuloTransaction({
+        wallet: selectedWallet,
+        signAndSendTransaction,
+        privyUserId: user?.id,
+        amountUSD: withdrawAmount,
+        generatePath: "/lulo/generate/withdrawProtected",
+        buildPayload: (feePayer) => ({
           owner,
-          feePayer: sponsorship.feePayer,
+          feePayer,
           mintAddress: USDC_MINT,
           amount: withdrawAmount,
         }),
+        generateErrorLabel: "withdraw transaction",
+        missingTxErrorMessage: "Withdraw transaction not found in Lulo response.",
       });
 
-      if (!res.ok) {
-        throw new Error(
-          `Failed to generate withdraw transaction: ${res.status}`,
-        );
+      if (txResult.blocked) {
+        setError(txResult.reason);
+        return;
       }
 
-      const data = await res.json();
-
-      const encodedTx: string | undefined =
-        (data as any)?.transaction ||
-        (data as any)?.tx ||
-        (data as any)?.transactions?.[0]?.transaction;
-
-      if (!encodedTx || typeof encodedTx !== "string") {
-        throw new Error("Withdraw transaction not found in Lulo response.");
-      }
-
-      const signature = await signAndSubmitTransaction(
-        encodedTx,
-        selectedWallet,
-        sponsorship.useGasSponsorship,
-      );
+      const signature = txResult.signature;
 
       setAmount("");
       setSuccessState({
@@ -563,8 +438,8 @@ const SaveProtected = () => {
           console.error("[SaveProtected] Failed to record withdrawal savings activity:", err);
         });
       }
-    } catch (err: any) {
-      const msg = err?.message ?? "";
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err);
       const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(
         msg,
       );

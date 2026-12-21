@@ -5,7 +5,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +38,6 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
   ventureId = "nilep-palm-oil",
   initialAmount = "",
 }) => {
-  const { toast } = useToast();
   const { user } = usePrivy();
 
   const [buyDialogOpen, setBuyDialogOpen] = useState(false);
@@ -102,11 +101,7 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
 
   const handleImageUpload = async (file: File) => {
     if (file.size > 2 * 1024 * 1024) {
-      toast({
-        title: "Error",
-        description: "File size must be less than 2MB",
-        variant: "destructive",
-      });
+      toast.error("File size must be less than 2MB");
       return;
     }
 
@@ -135,11 +130,11 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
       }
 
       setUploadedImageUrl(data.secure_url);
-      toast({ title: "Success", description: "Image uploaded successfully." });
+      toast.success("Image uploaded successfully.");
     } catch (error: unknown) {
       console.error(error);
       const msg = error instanceof Error ? error.message : "Upload failed";
-      toast({ title: "Error", description: msg, variant: "destructive" });
+      toast.error(msg);
     } finally {
       setUploadingImage(false);
     }
@@ -170,27 +165,15 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
   const handleSubmitInvestment = async () => {
     const numericAmount = clampNonNegativeNumber(amount);
     if (!amount || numericAmount < MIN_INVESTMENT_NGN) {
-      toast({
-        title: "Error",
-        description: "Minimum amount is 5000 NGN.",
-        variant: "destructive",
-      });
+      toast.error("Minimum amount is 5000 NGN.");
       return;
     }
     if (!uploadedImageUrl) {
-      toast({
-        title: "Error",
-        description: "Please upload your receipt first.",
-        variant: "destructive",
-      });
+      toast.error("Please upload your receipt first.");
       return;
     }
     if (!user?.id) {
-      toast({
-        title: "Error",
-        description: "You must be logged in.",
-        variant: "destructive",
-      });
+      toast.error("You must be logged in.");
       return;
     }
 
@@ -210,11 +193,9 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to submit investment");
 
-      toast({
-        title: "Success",
-        description:
-          "Investment submitted successfully! We will verify and allocate your share.",
-      });
+      toast.success(
+        "Investment submitted successfully! We will verify and allocate your share."
+      );
       setUploadedImageUrl(null);
       setSelectedFile(null);
       setAmount("");
@@ -222,7 +203,7 @@ export const LegacyVentureDetailsView: React.FC<LegacyVentureDetailsViewProps> =
       console.error(error);
       const msg =
         error instanceof Error ? error.message : "Failed to submit investment";
-      toast({ title: "Error", description: msg, variant: "destructive" });
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }

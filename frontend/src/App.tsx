@@ -1,4 +1,3 @@
-import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,8 +6,9 @@ import Index from "./pages/Index";
 import ScrollToTop from "@/components/ScrollToTop";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
-import { usePrivy, useSigners } from "@privy-io/react-auth";
+import { usePrivy } from "@privy-io/react-auth";
 import { Suspense, lazy, useEffect } from "react";
+import { useAgentDelegation } from "@/hooks/useAgentDelegation";
 import { useSessionMonitor } from "@/hooks/useSessionMonitor";
 import { useUserSync } from "@/hooks/useUserSync";
 import { SessionExpiredModal } from "@/components/SessionExpiredModal";
@@ -68,8 +68,8 @@ const ReferralRedirect = () => {
 const queryClient = new QueryClient();
 
 const App = () => {
-  const { ready, authenticated, user, getAccessToken } = usePrivy();
-  const { addSigners } = useSigners();
+  const { ready, authenticated, getAccessToken } = usePrivy();
+  const { solanaAddress, isDelegated } = useAgentDelegation();
   const {
     sessionExpired,
     setSessionExpired,
@@ -86,23 +86,12 @@ const App = () => {
   // Register Privy access token provider synchronously before child effects fire
   setAuthTokenProvider(ready && authenticated ? getAccessToken : null);
 
-  // Auto-provision Privy Signer (Key Quorum) for full in-chat signing
+  // Log if embedded Solana wallet still needs agent delegation
   useEffect(() => {
-    if (!authenticated || !user) return;
-
-    const solWallet = user.linkedAccounts?.find(
-      (a: any) =>
-        (a.type === "wallet" || a.type === "solana") &&
-        (a.chainType === "solana" || a.chain_type === "solana" || (a.address && !a.address.startsWith("0x")))
-    );
-
-    if (solWallet && (solWallet as any).address) {
-      const isAlreadyDelegated = (solWallet as any).delegated === true;
-      if (!isAlreadyDelegated) {
-        console.log("[PrivySigner] Wallet needs delegation, please click 'Authorize Agent' button.");
-      }
+    if (authenticated && solanaAddress && !isDelegated) {
+      console.log("[PrivySigner] Wallet needs delegation, please click 'Authorize Agent' button.");
     }
-  }, [authenticated, user, addSigners]);
+  }, [authenticated, solanaAddress, isDelegated]);
 
   useEffect(() => {
     // Capture referral code from URL
@@ -120,7 +109,6 @@ const App = () => {
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="corre-theme">
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <Toaster />
           <Sonner />
           <ErrorBoundary>
             <BrowserRouter>

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { usePrivy, useSigners } from "@privy-io/react-auth";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePrivy } from "@privy-io/react-auth";
 import { toast } from "sonner";
+import { useAgentDelegation } from "@/hooks/useAgentDelegation";
 import {
   Bot,
   Check,
@@ -25,15 +26,6 @@ const CLAUDE_CONFIG_JSON = `{
     }
   }
 }`;
-
-interface PrivyLinkedAccountLike {
-  type?: string;
-  chainType?: string;
-  chain_type?: string;
-  address?: string;
-  walletClientType?: string;
-  delegated?: boolean;
-}
 
 const CodeBlock = ({ code, label = "Copy" }: { code: string; label?: string }) => {
   const [copied, setCopied] = useState(false);
@@ -89,13 +81,16 @@ const CodeBlock = ({ code, label = "Copy" }: { code: string; label?: string }) =
 };
 
 const AIGuide = () => {
-  const { authenticated, user } = usePrivy();
-  const { addSigners } = useSigners();
+  const { authenticated } = usePrivy();
+  const {
+    solWallet,
+    isDelegated,
+    authorizing,
+    error: authError,
+    authorizeAgent,
+  } = useAgentDelegation();
 
   const [endpointCopied, setEndpointCopied] = useState(false);
-  const [authorizing, setAuthorizing] = useState(false);
-  const [justAuthorized, setJustAuthorized] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
   const endpointTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -106,29 +101,8 @@ const AIGuide = () => {
     };
   }, []);
 
-  const solWallet = useMemo<PrivyLinkedAccountLike | undefined>(() => {
-    const accounts = (user?.linkedAccounts ?? []) as PrivyLinkedAccountLike[];
-    return accounts.find(
-      (a) =>
-        (a.type === "wallet" || a.type === "solana") &&
-        (a.chainType === "solana" ||
-          a.chain_type === "solana" ||
-          (Boolean(a.address) && !a.address?.startsWith("0x"))) &&
-        a.walletClientType === "privy",
-    );
-  }, [user?.linkedAccounts]);
-
-  useEffect(() => {
-    setJustAuthorized(false);
-    setAuthError(null);
-  }, [authenticated, solWallet?.address]);
-
-  const needsDelegation = Boolean(
-    authenticated && solWallet && !solWallet.delegated && !justAuthorized,
-  );
-  const isAuthorized = Boolean(
-    authenticated && solWallet && (solWallet.delegated || justAuthorized),
-  );
+  const needsDelegation = Boolean(authenticated && solWallet && !isDelegated);
+  const isAuthorized = Boolean(authenticated && solWallet && isDelegated);
 
   const handleCopyEndpoint = useCallback(async () => {
     try {
@@ -149,56 +123,8 @@ const AIGuide = () => {
   }, []);
 
   const handleAuthorizeAgent = useCallback(async () => {
-    if (authorizing) return;
-    setAuthError(null);
-
-    if (!solWallet?.address) {
-      const msg = "No embedded Solana wallet found on your account.";
-      setAuthError(msg);
-      toast.error("Authorization unavailable", { description: msg });
-      return;
-    }
-
-    if (typeof addSigners !== "function") {
-      const msg = "Your session does not support signer delegation.";
-      setAuthError(msg);
-      toast.error("Authorization unavailable", { description: msg });
-      return;
-    }
-
-    const signerId = (
-      import.meta.env.VITE_PRIVY_SIGNER_ID as string | undefined
-    )?.trim();
-
-    if (!signerId) {
-      const msg = "Privy signer configuration is missing (VITE_PRIVY_SIGNER_ID).";
-      setAuthError(msg);
-      toast.error("Authorization unavailable", { description: msg });
-      return;
-    }
-
-    setAuthorizing(true);
-    try {
-      await addSigners({
-        address: solWallet.address,
-        signers: [{ signerId }],
-      });
-      setJustAuthorized(true);
-      toast.success("AI Agent authorized", {
-        description:
-          "ChatGPT, Claude, and Cursor can now run transactions you approve in chat.",
-      });
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Please try again.";
-      setAuthError(message);
-      toast.error("Authorization failed", {
-        description: message,
-      });
-    } finally {
-      setAuthorizing(false);
-    }
-  }, [authorizing, solWallet, addSigners]);
+    await authorizeAgent();
+  }, [authorizeAgent]);
 
   const guideContent = (
     <div className="space-y-6">

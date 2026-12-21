@@ -2,7 +2,6 @@ import "./polyfills";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
-import "./i18n";
 
 // Auto-recover from stale dynamic chunk imports when a new build is deployed mid-session
 // Guarded with sessionStorage to prevent infinite reload loops if a chunk persistently fails.

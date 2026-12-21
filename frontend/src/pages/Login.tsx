@@ -1,8 +1,9 @@
-import { usePrivy, useSigners } from "@privy-io/react-auth";
+import { usePrivy } from "@privy-io/react-auth";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { useAgentDelegation } from "@/hooks/useAgentDelegation";
 
 const ALLOWED_REDIRECT_ORIGINS = new Set<string>([
   "https://chatgpt.com",
@@ -62,8 +63,8 @@ function getPostLoginDestination(): string {
  *    without a separate "Authorize Agent" step), then redirect back to ChatGPT
  */
 const Login = () => {
-  const { ready, authenticated, login, getAccessToken, user } = usePrivy();
-  const { addSigners } = useSigners();
+  const { ready, authenticated, login, getAccessToken } = usePrivy();
+  const { ensureAgentDelegated } = useAgentDelegation();
   const navigate = useNavigate();
   const loginTriggered = useRef(false);
   const redirectTriggered = useRef(false);
@@ -115,33 +116,8 @@ const Login = () => {
     // in-chat transactions can be signed without the separate "Authorize Agent" button.
     // Best-effort: never block the OAuth redirect if delegation fails (e.g. user
     // dismisses the prompt) — they can still authorize later from the web app.
-    const ensureAgentDelegated = async () => {
-      try {
-        const signerId = import.meta.env.VITE_PRIVY_SIGNER_ID as string | undefined;
-        if (!signerId || typeof addSigners !== "function") return;
-
-        const solWallet = user?.linkedAccounts?.find(
-          (a: any) =>
-            (a.type === "wallet" || a.type === "solana") &&
-            (a.chainType === "solana" ||
-              a.chain_type === "solana" ||
-              (a.address && !a.address.startsWith("0x"))) &&
-            a.walletClientType === "privy"
-        );
-
-        if (!solWallet || (solWallet as any).delegated === true) return;
-
-        await addSigners({
-          address: (solWallet as any).address,
-          signers: [{ signerId }],
-        });
-      } catch (err) {
-        console.warn("[Login] Agent delegation skipped:", err);
-      }
-    };
-
     const finishRedirect = async () => {
-      await ensureAgentDelegated();
+      await ensureAgentDelegated({ silent: true });
 
       if (validatedRedirectUrl && state) {
         try {
@@ -170,7 +146,7 @@ const Login = () => {
     };
 
     void finishRedirect();
-  }, [ready, authenticated, getAccessToken, addSigners, user, navigate]);
+  }, [ready, authenticated, getAccessToken, ensureAgentDelegated, navigate]);
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-brand-bg text-foreground px-4 py-12">

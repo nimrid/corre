@@ -1,19 +1,18 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { usePrivy, useSigners } from "@privy-io/react-auth";
+import { usePrivy } from "@privy-io/react-auth";
 import { useTheme } from "next-themes";
 import { Menu, Moon, Sun, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useAgentDelegation } from "@/hooks/useAgentDelegation";
 import { cn } from "@/lib/utils";
 
 const Navigation = () => {
   const [isOpen, setIsOpen] = useState(false);
   const { pathname } = useLocation();
-  const { ready, authenticated, login, logout, user } = usePrivy();
-  const { addSigners } = useSigners();
+  const { ready, authenticated, login, logout } = usePrivy();
+  const { solWallet, isDelegated, authorizing, authorizeAgent } = useAgentDelegation();
   const { theme, resolvedTheme, setTheme } = useTheme();
-  const [authorizing, setAuthorizing] = useState(false);
 
   useEffect(() => {
     if (ready && !authenticated) {
@@ -24,42 +23,10 @@ const Navigation = () => {
     }
   }, [ready, authenticated, login]);
 
-  const solWallet = user?.linkedAccounts?.find(
-    (a: any) =>
-      (a.type === "wallet" || a.type === "solana") &&
-      (a.chainType === "solana" || a.chain_type === "solana" || (a.address && !a.address.startsWith("0x"))) &&
-      a.walletClientType === "privy"
-  );
-  const needsDelegation = solWallet && !(solWallet as any).delegated;
+  const needsDelegation = Boolean(solWallet && !isDelegated);
 
-  const handleAuthorize = async () => {
-    if (authorizing) return;
-    if (!solWallet) {
-      toast.error("No Solana wallet found.");
-      return;
-    }
-    if (typeof addSigners !== "function") {
-      toast.error("Your Privy SDK does not support addSigners.");
-      return;
-    }
-
-    setAuthorizing(true);
-    try {
-      await addSigners({
-        address: (solWallet as any).address,
-        signers: [{ signerId: import.meta.env.VITE_PRIVY_SIGNER_ID as string }],
-      });
-      toast.success("Agent Authorized", {
-        description: "You can now send transactions in chat.",
-      });
-    } catch (err: any) {
-      console.error("Failed to authorize agent:", err);
-      toast.error("Authorization Failed", {
-        description: err?.message || JSON.stringify(err),
-      });
-    } finally {
-      setAuthorizing(false);
-    }
+  const handleAuthorize = () => {
+    void authorizeAgent();
   };
 
   const handleSectionAnchor = (

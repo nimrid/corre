@@ -16,7 +16,9 @@ import { PajSessionModal } from "@/components/PajSessionModal";
 import { usePrivy, useWallets as useEvmWallets, getEmbeddedConnectedWallet } from "@privy-io/react-auth";
 import { calculatePlatformFee, MARKUP_PERCENT, MIN_PLATFORM_FEE_USDC } from "@/utils/feeCalculator";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
+import type { TransactionInstruction } from "@solana/web3.js";
 import { apiFetch } from "@/services/apiClient";
+import { getErrorMessage } from "@/services/solanaSponsorship";
 import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
 import { parseEther, formatEther } from "viem";
 import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
@@ -25,6 +27,15 @@ import { computeSafeSendMax, parseRampQueryParams } from "@/utils/moneyMovementH
 
 // USDC mint on Solana
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+interface SolanaWalletMeta {
+  walletClientType?: string;
+  chainType?: string;
+}
+
+function isSolanaWalletMeta(wallet: SolanaWalletMeta): boolean {
+  return wallet.walletClientType === "solana" || wallet.chainType === "solana";
+}
 
 const SendBankAfrica = () => {
   const location = useLocation();
@@ -63,9 +74,8 @@ const SendBankAfrica = () => {
 
   const selectedEvmWallet = getEmbeddedConnectedWallet(evmWallets) || evmWallets[0];
   const selectedSolanaWallet =
-    solanaWallets.find(
-      (w) => (w as any).walletClientType === "solana" || (w as any).chainType === "solana"
-    ) || solanaWallets[0];
+    solanaWallets.find((w) => isSolanaWalletMeta(w as SolanaWalletMeta)) ||
+    solanaWallets[0];
   const evmAddress = selectedEvmWallet?.address ?? null;
   const solanaAddress = selectedSolanaWallet?.address ?? null;
 
@@ -270,7 +280,7 @@ const SendBankAfrica = () => {
     if (!token) {
       try {
         token = await requestSession();
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Session setup required:", err);
         return;
       }
@@ -343,8 +353,8 @@ const SendBankAfrica = () => {
           } else {
             setResolveError("Could not resolve account name.");
           }
-        } catch (err: any) {
-          setResolveError(err?.message || "Failed to resolve account.");
+        } catch (err: unknown) {
+          setResolveError(getErrorMessage(err) || "Failed to resolve account.");
         } finally {
           setResolvingAccount(false);
         }
@@ -392,8 +402,8 @@ const SendBankAfrica = () => {
       setResolvedBankId("");
       setAccountNumber("");
       setSelectedBankId("");
-    } catch (err: any) {
-      setResolveError(err?.message || "Failed to add account");
+    } catch (err: unknown) {
+      setResolveError(getErrorMessage(err) || "Failed to add account");
     } finally {
       setAddingAccount(false);
     }
@@ -421,11 +431,8 @@ const SendBankAfrica = () => {
         : null;
     const activeSolanaWallet =
       network === "solana"
-        ? solanaWallets.find(
-            (w) =>
-              (w as any).walletClientType === "solana" ||
-              (w as any).chainType === "solana"
-          ) || solanaWallets[0]
+        ? solanaWallets.find((w) => isSolanaWalletMeta(w as SolanaWalletMeta)) ||
+          solanaWallets[0]
         : null;
 
     if (network === "arc" && !activeArcWallet?.address) {
@@ -446,8 +453,10 @@ const SendBankAfrica = () => {
       if (!token) {
         try {
           token = await requestSession();
-        } catch (err: any) {
-          setOrderError(err?.message || "Session setup required. Please try again.");
+        } catch (err: unknown) {
+          setOrderError(
+            getErrorMessage(err) || "Session setup required. Please try again.",
+          );
           setCreatingOrder(false);
           return;
         }
@@ -641,7 +650,7 @@ const SendBankAfrica = () => {
           // 6 decimals for USDC on Solana
           const rawAmount = Math.floor(amountNumber * 1_000_000);
 
-          const instructions: any[] = [];
+          const instructions: TransactionInstruction[] = [];
 
           const toAccountInfo = await connection.getAccountInfo(toTokenAccount);
           if (!toAccountInfo) {
@@ -711,7 +720,7 @@ const SendBankAfrica = () => {
             const versionedTransaction = new VersionedTransaction(message);
 
             // User signs (does NOT broadcast)
-            const signedTxResponse = await (selectedWallet as any).signTransaction({
+            const signedTxResponse = await selectedWallet.signTransaction({
               transaction: versionedTransaction.serialize(),
             });
 
@@ -765,7 +774,7 @@ const SendBankAfrica = () => {
               },
               "confirmed"
             );
-          } catch (confirmError: any) {
+          } catch (confirmError: unknown) {
             console.warn("[Offramp] Confirmation wait timed out or failed, checking status manually:", confirmError);
 
             const status = await connection.getSignatureStatus(signature);
@@ -822,9 +831,9 @@ const SendBankAfrica = () => {
             void fetchWalletUsdcBalance(true);
           }
         }
-      } catch (txErr: any) {
+      } catch (txErr: unknown) {
         console.error("[Offramp] Wallet transaction failed:", txErr);
-        const txMsg = txErr?.message ?? "";
+        const txMsg = getErrorMessage(txErr);
         const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(txMsg);
         if (isCancelled) {
           setOrderError(
@@ -844,25 +853,37 @@ const SendBankAfrica = () => {
       }
 
       setOrderSuccess(true);
-    } catch (err: any) {
-      console.error("[Offramp] createOfframpOrder failed:", err?.response?.data ?? err);
+    } catch (err: unknown) {
+      const errObj =
+        typeof err === "object" && err !== null
+          ? (err as { message?: unknown; response?: { data?: unknown } })
+          : null;
+      console.error(
+        "[Offramp] createOfframpOrder failed:",
+        errObj?.response?.data ?? err,
+      );
       let pajMsg = "Failed to create order. Please try again.";
       if (typeof err === "string") {
         pajMsg = err;
       } else if (err instanceof Error) {
         pajMsg = err.message;
-      } else if (typeof err === "object" && err !== null) {
-        const resData = err.response?.data;
+      } else if (errObj !== null) {
+        const resData = errObj.response?.data;
         if (typeof resData === "string") {
           pajMsg = resData;
-        } else if (typeof resData?.message === "string") {
-          pajMsg = resData.message;
-        } else if (Array.isArray(resData?.message)) {
-          pajMsg = resData.message.join(", ");
-        } else if (typeof resData?.error === "string") {
-          pajMsg = resData.error;
-        } else if (typeof err.message === "string") {
-          pajMsg = err.message;
+        } else if (typeof resData === "object" && resData !== null) {
+          const dataObj = resData as { message?: unknown; error?: unknown };
+          if (typeof dataObj.message === "string") {
+            pajMsg = dataObj.message;
+          } else if (Array.isArray(dataObj.message)) {
+            pajMsg = dataObj.message.map(String).join(", ");
+          } else if (typeof dataObj.error === "string") {
+            pajMsg = dataObj.error;
+          } else if (typeof errObj.message === "string") {
+            pajMsg = errObj.message;
+          }
+        } else if (typeof errObj.message === "string") {
+          pajMsg = errObj.message;
         }
       }
       setOrderError(pajMsg);
@@ -1217,7 +1238,7 @@ const SendBankAfrica = () => {
                           {banksLoading
                             ? "Loading banks..."
                             : selectedBankId
-                              ? banks.find((bank: any) => (bank.id || bank.code) === selectedBankId)?.name
+                              ? banks.find((bank) => (bank.id || bank.code) === selectedBankId)?.name
                               : "Search bank..."}
                         </span>
                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -1229,7 +1250,7 @@ const SendBankAfrica = () => {
                         <CommandList>
                           <CommandEmpty>No bank found.</CommandEmpty>
                           <CommandGroup>
-                            {banks.map((bank: any) => {
+                            {banks.map((bank) => {
                               const bankId = bank.id || bank.code;
                               return (
                                 <CommandItem

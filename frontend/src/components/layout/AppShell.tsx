@@ -10,12 +10,11 @@ import {
 import { Link, useLocation } from "react-router-dom";
 import {
   usePrivy,
-  useSigners,
   useWallets as useEvmWallets,
 } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { useTheme } from "next-themes";
-import { toast } from "sonner";
+import { useAgentDelegation } from "@/hooks/useAgentDelegation";
 import {
   ArrowUpRight,
   ExternalLink,
@@ -193,13 +192,12 @@ export function AppShell({
 }: AppShellProps) {
   const { pathname } = useLocation();
   const { ready, authenticated, login, logout, user } = usePrivy();
-  const { addSigners } = useSigners();
+  const { solWallet, isDelegated, authorizing, authorizeAgent } = useAgentDelegation();
   const { wallets: evmWallets } = useEvmWallets();
   const { wallets: solanaWalletsList } = useSolanaWallets();
   const { theme, resolvedTheme, setTheme } = useTheme();
 
   const [walletsOpen, setWalletsOpen] = useState(false);
-  const [authorizing, setAuthorizing] = useState(false);
 
   // Preserve referral autoLogin behavior without redirecting signed-out visitors
   useEffect(() => {
@@ -211,59 +209,12 @@ export function AppShell({
     }
   }, [ready, authenticated, login]);
 
-  const solWallet = useMemo<PrivyLinkedAccountLike | undefined>(() => {
-    const accounts = (user?.linkedAccounts ?? []) as PrivyLinkedAccountLike[];
-    return accounts.find(
-      (a) =>
-        (a.type === "wallet" || a.type === "solana") &&
-        (a.chainType === "solana" ||
-          a.chain_type === "solana" ||
-          (Boolean(a.address) && !a.address?.startsWith("0x"))) &&
-        a.walletClientType === "privy",
-    );
-  }, [user?.linkedAccounts]);
+  const needsDelegation = Boolean(solWallet && !isDelegated);
+  const isAiReady = Boolean(solWallet && isDelegated);
 
-  const needsDelegation = Boolean(solWallet && !solWallet.delegated);
-  const isAiReady = Boolean(solWallet && solWallet.delegated);
-
-  const handleAuthorize = useCallback(async () => {
-    if (authorizing) return;
-    if (!solWallet?.address) {
-      toast.error("No Solana wallet found.");
-      return;
-    }
-    if (typeof addSigners !== "function") {
-      toast.error("Your Privy SDK does not support addSigners.");
-      return;
-    }
-    const signerId = (import.meta.env.VITE_PRIVY_SIGNER_ID as string | undefined)?.trim();
-    if (!signerId) {
-      toast.error("Authorization unavailable", {
-        description: "Privy signer configuration is missing.",
-      });
-      return;
-    }
-
-    setAuthorizing(true);
-    try {
-      await addSigners({
-        address: solWallet.address,
-        signers: [{ signerId }],
-      });
-      toast.success("AI authorized", {
-        description: "Corre AI can now run approved transactions in chat.",
-      });
-    } catch (err: unknown) {
-      console.error("Failed to authorize agent:", err);
-      const message =
-        err instanceof Error ? err.message : "Please try again.";
-      toast.error("Authorization failed", {
-        description: message,
-      });
-    } finally {
-      setAuthorizing(false);
-    }
-  }, [authorizing, solWallet, addSigners]);
+  const handleAuthorize = useCallback(() => {
+    void authorizeAgent();
+  }, [authorizeAgent]);
 
   const { solanaWalletInputs, arcWalletInputs, primarySolanaAddress } =
     useMemo(() => {

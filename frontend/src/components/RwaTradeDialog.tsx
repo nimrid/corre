@@ -8,7 +8,7 @@ import {
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import { ExternalLink, Loader2, CheckCircle2, ArrowRight, AlertCircle } from "lucide-react";
 import { apiFetch } from "@/services/apiClient";
@@ -74,7 +74,6 @@ export default function RwaTradeDialog({
   onTradeSuccess,
   initialAmount,
 }: RwaTradeDialogProps) {
-  const { toast } = useToast();
   const invalidatePortfolioBalances = useInvalidatePortfolioBalances();
   const isBuy = direction === "buy";
   const isCngnSettled = tokenConfig.payoutSymbol === "cNGN";
@@ -552,8 +551,7 @@ export default function RwaTradeDialog({
       }
 
       setTxSignature(txid);
-      toast({
-        title: isBuy ? "Buy Order Completed" : "Sell Order Completed",
+      toast.success(isBuy ? "Buy Order Completed" : "Sell Order Completed", {
         description: isBuy && paymentToken === "USDC"
           ? `Successfully swapped USDC to cNGN and bought ${finalSharesDisplay.toFixed(4)} ${tokenConfig.symbol}!`
           : `Successfully ${isBuy ? "bought" : "sold"} ${finalSharesDisplay.toFixed(4)} ${tokenConfig.symbol}!`,
@@ -602,10 +600,8 @@ export default function RwaTradeDialog({
       }
 
       setErrorMessage(userFriendlyMsg);
-      toast({
-        title: "Trade Failed",
+      toast.error("Trade Failed", {
         description: userFriendlyMsg,
-        variant: "destructive",
       });
     } finally {
       submittingRef.current = false;

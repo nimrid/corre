@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useTranslation } from "react-i18next";
 import { usePrivy, useWallets as useEvmWallets, useFiatOnramp } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
+import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
@@ -25,14 +25,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useToast } from "@/hooks/use-toast";
 
 const BuyUSDC = () => {
-  const { t } = useTranslation();
   const { user } = usePrivy();
   const { wallets: evmWallets } = useEvmWallets();
   const { wallets: solanaWalletsList } = useSolanaWallets();
-  const { toast } = useToast();
   const { fund } = useFiatOnramp();
 
   const [isOnramping, setIsOnramping] = useState(false);
@@ -81,10 +78,8 @@ const BuyUSDC = () => {
   const handleGlobalOnramp = async () => {
     const destinationAddress = activeAddress;
     if (!destinationAddress) {
-      toast({
-        title: "Solana Wallet Not Found",
+      toast.error("Solana Wallet Not Found", {
         description: "Please log in with a valid Solana wallet to perform fiat onramping.",
-        variant: "destructive",
       });
       return;
     }
@@ -107,14 +102,12 @@ const BuyUSDC = () => {
       });
 
       if (result?.status === "confirmed") {
-        toast({
-          title: t("buy_usdc.purchase_confirmed"),
-          description: t("buy_usdc.purchase_confirmed_desc"),
+        toast.success("Purchase Confirmed!", {
+          description: "Your USDC purchase has been successfully processed and delivered to your wallet.",
         });
       } else if (result?.status === "submitted") {
-        toast({
-          title: t("buy_usdc.purchase_submitted"),
-          description: t("buy_usdc.purchase_submitted_desc"),
+        toast.success("Purchase Submitted", {
+          description: "Your transaction has been submitted and is currently being processed by the payment provider.",
         });
       }
     } catch (error: unknown) {
@@ -131,17 +124,13 @@ const BuyUSDC = () => {
           message.toLowerCase().includes("403") ||
           message.toLowerCase().includes("init failed")
         ) {
-          toast({
-            title: "Onramp Provider Init Error",
+          toast.error("Onramp Provider Init Error", {
             description:
               "Stripe/Privy onramp failed to load. Please disable ad blockers (uBlock/Brave) or verify card onramp settings in your Privy Dashboard.",
-            variant: "destructive",
           });
         } else {
-          toast({
-            title: t("buy_usdc.onramp_failed"),
-            description: message || t("buy_usdc.onramp_failed_desc"),
-            variant: "destructive",
+          toast.error("Onramp Failed", {
+            description: message || "Unable to complete fiat onramp. Please try again or choose another payment method.",
           });
         }
       }
@@ -154,8 +143,7 @@ const BuyUSDC = () => {
     const target = addr || primarySolanaAddress;
     if (!target) return;
     navigator.clipboard.writeText(target);
-    toast({
-      title: "Address copied",
+    toast.success("Address copied", {
       description: "Wallet address copied to clipboard",
     });
   };
@@ -172,7 +160,7 @@ const BuyUSDC = () => {
             className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{t("buy_usdc.back")}</span>
+            <span>Back</span>
           </Link>
         </div>
 
@@ -183,10 +171,10 @@ const BuyUSDC = () => {
           </p>
           <div className="space-y-2">
             <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
-              {t("buy_usdc.title")}
+              Buy USDC
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
-              {t("buy_usdc.description")} Select your preferred payment method below to fund your wallet with USDC.
+              Choose how you want to purchase USDC. Select your preferred payment method below to fund your wallet with USDC.
             </p>
           </div>
         </header>
@@ -206,10 +194,10 @@ const BuyUSDC = () => {
                   </div>
                   <div className="space-y-1.5">
                     <h2 className="text-base font-semibold tracking-tight text-foreground">
-                      {t("buy_usdc.buy_with_card")}
+                      Buy with Card (Global)
                     </h2>
                     <p className="text-sm text-muted-foreground leading-relaxed">
-                      {t("buy_usdc.buy_with_card_desc")}
+                      Buy USDC globally using Card, Apple Pay, or Google Pay in USD, EUR, GBP &amp; 45+ currencies.
                     </p>
                   </div>
                 </div>
@@ -237,10 +225,10 @@ const BuyUSDC = () => {
             <DialogContent className="sm:max-w-md bg-card border-border rounded-2xl">
               <DialogHeader>
                 <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground">
-                  {t("buy_usdc.global_onramp_title")}
+                  Global Fiat Onramp
                 </DialogTitle>
                 <DialogDescription className="text-sm text-muted-foreground">
-                  {t("buy_usdc.global_onramp_subtitle")}
+                  Instant purchase via Stripe, MoonPay, Coinbase &amp; Meld
                 </DialogDescription>
               </DialogHeader>
 
@@ -280,12 +268,12 @@ const BuyUSDC = () => {
                   {isOnramping ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>{t("buy_usdc.starting_onramp")}</span>
+                      <span>Launching Onramp...</span>
                     </>
                   ) : (
                     <>
                       <CreditCard className="w-4 h-4" />
-                      <span>{t("buy_usdc.launch_onramp")}</span>
+                      <span>Buy USDC via Card</span>
                     </>
                   )}
                 </Button>
@@ -304,10 +292,10 @@ const BuyUSDC = () => {
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-base font-semibold tracking-tight text-foreground">
-                  {t("buy_usdc.buy_with_naira")}
+                  Buy with Naira
                 </h2>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  {t("buy_usdc.buy_with_naira_desc")}
+                  Purchase USDC directly using your local Naira bank account.
                 </p>
               </div>
             </div>
@@ -347,10 +335,10 @@ const BuyUSDC = () => {
                   </div>
                   <div className="space-y-1.5">
                     <h2 className="text-base font-semibold tracking-tight text-foreground">
-                      {t("buy_usdc.receive_stablecoin")}
+                      Receive Stablecoin
                     </h2>
                     <p className="text-sm text-muted-foreground leading-relaxed">
-                      {t("buy_usdc.receive_stablecoin_desc")}
+                      Send USDC directly to your Solana wallet.
                     </p>
                   </div>
                 </div>
@@ -375,7 +363,7 @@ const BuyUSDC = () => {
             <DialogContent className="sm:max-w-md bg-card border-border rounded-2xl">
               <DialogHeader>
                 <DialogTitle className="font-serif text-2xl font-normal tracking-tight text-foreground">
-                  {t("buy_usdc.receive_stablecoin")}
+                  Receive Stablecoin
                 </DialogTitle>
                 <DialogDescription className="text-sm text-muted-foreground">
                   Scan or copy your wallet address below to receive USDC.
@@ -445,7 +433,7 @@ const BuyUSDC = () => {
                 ) : (
                   <p className="text-center text-sm text-muted-foreground py-6">
                     {receiveNetwork === "solana"
-                      ? t("buy_usdc.no_solana_wallet")
+                      ? "No Solana wallet connected."
                       : "No Arc wallet connected."}
                   </p>
                 )}

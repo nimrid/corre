@@ -7,7 +7,6 @@ import { Link, useParams, useLocation } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTranslation } from "react-i18next";
 import { usePrivy } from "@privy-io/react-auth";
 import {
   useWallets as useSolanaWallets,
@@ -182,7 +181,6 @@ function StockPositionCard({
 }
 
 const InvestStockDetails = () => {
-  const { t } = useTranslation();
   const { mint } = useParams<{ mint: string }>();
   const { user } = usePrivy();
   const { wallets } = useSolanaWallets();
@@ -325,8 +323,8 @@ const InvestStockDetails = () => {
       userShares={userShares}
       liveSharePrice={liveSharePrice}
       usdcBalance={usdcBalance}
-      buyLabel={t("invest_stock_details.buy")}
-      sellLabel={t("invest_stock_details.sell")}
+      buyLabel="Buy"
+      sellLabel="Sell"
       onQuickBuy={(preset) => buyTrade.openDialogWithAmount(preset)}
       onBuy={buyTrade.openDialog}
       onSell={sellTrade.openDialog}
@@ -347,7 +345,7 @@ const InvestStockDetails = () => {
             className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{t("invest_stock_details.back_to_us_stocks")}</span>
+            <span>Back to US stocks</span>
           </Link>
 
           {isSunriseToken && (
@@ -367,7 +365,7 @@ const InvestStockDetails = () => {
         {/* Loading State */}
         {loading && (
           <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
-            <p className="text-sm text-muted-foreground">{t("invest_stock_details.loading")}</p>
+            <p className="text-sm text-muted-foreground">Loading stock details...</p>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-8 space-y-4">
                 <Skeleton className="h-28 w-full rounded-2xl" />

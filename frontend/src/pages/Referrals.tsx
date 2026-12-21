@@ -6,7 +6,7 @@ import { ArrowLeft, CheckCircle2, Copy, Gift, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { apiFetch } from "@/services/apiClient";
 import { formatReferralName } from "@/utils/moneyMovementHelpers";
 
@@ -37,7 +37,6 @@ const ACTION_LABELS: Record<string, string> = {
 
 const Referrals = () => {
   const { ready, authenticated, login, user } = usePrivy();
-  const { toast } = useToast();
 
   const [data, setData] = useState<ReferralData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,7 +66,7 @@ const Referrals = () => {
     if (!data) return;
     const link = `${window.location.origin}/r/${data.referralCode}`;
     navigator.clipboard.writeText(link);
-    toast({ title: "Copied!", description: "Referral link copied to clipboard." });
+    toast.success("Copied!", { description: "Referral link copied to clipboard." });
   };
 
   if (!ready) {

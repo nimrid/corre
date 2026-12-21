@@ -1,6 +1,11 @@
 import { useState, useCallback, useRef, useEffect } from "react";
+import type {
+  ConnectedStandardSolanaWallet,
+  useSignTransaction,
+} from "@privy-io/react-auth/solana";
 import { toast } from "sonner";
 import { apiFetch } from "@/services/apiClient";
+import { getErrorMessage } from "@/services/solanaSponsorship";
 import { useInvalidatePortfolioBalances } from "@/hooks/usePortfolioBalances";
 import {
   executeSunriseOrder,
@@ -50,12 +55,36 @@ export interface TradeDialogState {
   executeSuccess: string | null;
 }
 
+type SignTransactionFn = ReturnType<typeof useSignTransaction>["signTransaction"];
+
+type SolanaWalletCandidate = ConnectedStandardSolanaWallet & {
+  walletClientType?: string;
+  chainType?: string;
+  chain?: string;
+  getAddress?: () => Promise<string>;
+};
+
+interface JupiterOrderResponse {
+  error?: string;
+  message?: string;
+  detail?: string;
+  outAmount?: string;
+  transaction?: string;
+  requestId?: string;
+  lastValidBlockHeight?: number | string | null;
+}
+
+interface JupiterExecuteResponse {
+  signature?: string;
+  txid?: string;
+}
+
 interface UseTradeDialogOptions {
   direction: TradeDirection;
   token: TokenDetails | null;
   isSunriseToken: boolean;
-  wallets: any[];
-  signTransaction: any;
+  wallets: ConnectedStandardSolanaWallet[];
+  signTransaction: SignTransactionFn;
   user: { id: string } | null;
   usdcBalanceRaw: number | null;
   userShares: string | null;
@@ -247,13 +276,22 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
   }, [resetQuoteState]);
 
   // ── Resolve taker address ─────────────────────────────────────────────────
+  const resolveSolanaWallet = useCallback(():
+    | SolanaWalletCandidate
+    | undefined => {
+    const match = wallets.find((w) => {
+      const candidate = w as SolanaWalletCandidate;
+      return (
+        candidate.walletClientType === "solana" ||
+        candidate.chainType === "solana" ||
+        candidate.chain === "solana"
+      );
+    });
+    return (match ?? wallets[0]) as SolanaWalletCandidate | undefined;
+  }, [wallets]);
+
   const resolveTaker = useCallback(async (): Promise<string | undefined> => {
-    const solWallet = (wallets.find(
-      (w: any) =>
-        w.walletClientType === "solana" ||
-        w.chainType === "solana" ||
-        w.chain === "solana",
-    ) ?? wallets[0]) as any;
+    const solWallet = resolveSolanaWallet();
     let takerAddress: string | undefined = solWallet?.address;
     if (!takerAddress && solWallet && typeof solWallet.getAddress === "function") {
       try {
@@ -263,16 +301,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
       }
     }
     return takerAddress;
-  }, [wallets]);
-
-  const resolveSolanaWallet = useCallback(() => {
-    return (wallets.find(
-      (w: any) =>
-        w.walletClientType === "solana" ||
-        w.chainType === "solana" ||
-        w.chain === "solana",
-    ) ?? wallets[0]) as any;
-  }, [wallets]);
+  }, [resolveSolanaWallet]);
 
   // ── Fetch quote (Sunrise RFQ or Legacy Jupiter) ───────────────────────────
   const fetchQuoteForValue = useCallback(
@@ -399,7 +428,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
         const res = await apiFetch(`/market/jup/ultra/order?${params.toString()}`, {
           method: "GET",
         });
-        const data: any = await res.json().catch(() => null);
+        const data = (await res.json().catch(() => null)) as JupiterOrderResponse | null;
         if (seq !== quoteSeqRef.current) return;
 
         if (!res.ok || data?.error || data?.message) {
@@ -408,9 +437,9 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           );
         }
 
-        const rawOutStr = data?.outAmount as string | undefined;
-        const tx = data?.transaction as string | undefined;
-        const reqId = data?.requestId as string | undefined;
+        const rawOutStr = data?.outAmount;
+        const tx = data?.transaction;
+        const reqId = data?.requestId;
         const lvbh = data?.lastValidBlockHeight != null ? String(data.lastValidBlockHeight) : null;
 
         if (!rawOutStr || !tx || !reqId) {
@@ -435,7 +464,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           routeName: "jupiter-legacy",
           lastValidBlockHeight: lvbh,
         }));
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (seq !== quoteSeqRef.current) return;
         console.error(`[InvestStockDetails] ${direction} quote error`, err);
         const isCompliance =
@@ -448,7 +477,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
           complianceBlocked: isCompliance,
           quoteError: isCompliance
             ? mapComplianceMessage(err.code, err.message)
-            : err?.message ?? "Failed to get quote",
+            : getErrorMessage(err) || "Failed to get quote",
         }));
       }
     },
@@ -663,13 +692,13 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
         // CRITICAL: Sunrise rfq-fill returns a Solana v1 transaction.
         // Sign exact wire bytes without rebuilding via VersionedTransaction.deserialize!
         const rawTxBytes = base64ToUint8Array(state.unsignedTx);
-        const signResult: any = await signTransaction({
+        const signResult = await signTransaction({
           transaction: rawTxBytes,
           wallet: solWallet,
         });
         if (isAttemptCancelled()) return;
 
-        const signedBytes: Uint8Array = signResult?.signedTransaction ?? signResult;
+        const signedBytes = signResult.signedTransaction;
         const signedBase64 = uint8ArrayToBase64(signedBytes);
 
         setState((s) => ({
@@ -936,13 +965,13 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
       const transaction = VersionedTransaction.deserialize(txBytes);
       const serializedTx = transaction.serialize();
 
-      const signResult: any = await signTransaction({
+      const signResult = await signTransaction({
         transaction: new Uint8Array(serializedTx),
         wallet: solWallet,
       });
       if (isAttemptCancelled()) return;
 
-      const signedBytes: Uint8Array = signResult?.signedTransaction ?? signResult;
+      const signedBytes = signResult.signedTransaction;
       const signedBase64 = uint8ArrayToBase64(signedBytes);
 
       const res = await apiFetch("/market/jup/ultra/execute", {
@@ -961,7 +990,7 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
       if (!res.ok) {
         throw new Error(`Failed to execute ${direction} order: ${res.status}`);
       }
-      const execData: any = await res.json().catch(() => null);
+      const execData = (await res.json().catch(() => null)) as JupiterExecuteResponse | null;
       if (isAttemptCancelled()) return;
       const signature = execData?.signature ?? execData?.txid ?? null;
 
@@ -981,10 +1010,10 @@ export function useTradeDialog(opts: UseTradeDialogOptions) {
         deliveredSharesOrUsdc: state.outAmountRaw ?? "0",
         sourcePrefix: "invest",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (isAttemptCancelled()) return;
       console.error(`[InvestStockDetails] ${direction} execute error`, err);
-      const msg = err?.message ?? "";
+      const msg = getErrorMessage(err);
       const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(msg);
       setState((s) => ({
         ...s,
