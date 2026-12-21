@@ -112,7 +112,7 @@ export interface PendingTransaction {
 }
 
 // ── Pending Transaction Store (Redis-backed with in-memory fallback) ───────────
-import { redis, redisAvailable } from "../lib/redis.js";
+import { getRedis, isRedisAvailable } from "../lib/redis.js";
 
 const PENDING_TX_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const PENDING_TX_TTL_SEC = Math.floor(PENDING_TX_TTL_MS / 1000);
@@ -122,7 +122,7 @@ const pendingTransactionsMemory = new Map<string, PendingTransaction>();
 
 // Cleanup expired entries every 60s (in-memory only)
 setInterval(() => {
-  if (redisAvailable) return; // Redis handles TTL automatically
+  if (isRedisAvailable()) return; // Redis handles TTL automatically
   const now = Date.now();
   for (const [id, tx] of pendingTransactionsMemory) {
     if (now - tx.createdAt > PENDING_TX_TTL_MS || tx.executed) {
@@ -132,7 +132,8 @@ setInterval(() => {
 }, 60_000).unref();
 
 export async function storePendingTransaction(tx: PendingTransaction): Promise<void> {
-  if (redisAvailable && redis) {
+  const redis = getRedis();
+  if (isRedisAvailable() && redis) {
     try {
       await redis.setex(`pending_tx:${tx.id}`, PENDING_TX_TTL_SEC, JSON.stringify(tx));
       return;
@@ -148,7 +149,8 @@ export async function getPendingTransaction(id: string, _ownerPrivyUserId?: stri
 
   let tx: PendingTransaction | undefined;
 
-  if (redisAvailable && redis) {
+  const redis = getRedis();
+  if (isRedisAvailable() && redis) {
     try {
       const data = await redis.get(`pending_tx:${id}`);
       if (data) tx = JSON.parse(data);
@@ -173,7 +175,8 @@ export async function getPendingTransaction(id: string, _ownerPrivyUserId?: stri
 }
 
 export async function markTransactionExecuted(id: string): Promise<void> {
-  if (redisAvailable && redis) {
+  const redis = getRedis();
+  if (isRedisAvailable() && redis) {
     try {
       const data = await redis.get(`pending_tx:${id}`);
       if (data) {
@@ -191,7 +194,8 @@ export async function markTransactionExecuted(id: string): Promise<void> {
 }
 
 async function deletePendingTransaction(id: string): Promise<void> {
-  if (redisAvailable && redis) {
+  const redis = getRedis();
+  if (isRedisAvailable() && redis) {
     try {
       await redis.del(`pending_tx:${id}`);
     } catch (err) {
@@ -882,8 +886,9 @@ export async function executePendingTransaction(
   let redisLockAcquired = false;
   const lockKey = `pending_tx_lock:${transactionId}`;
 
+  const redis = getRedis();
   try {
-    if (redisAvailable && redis) {
+    if (isRedisAvailable() && redis) {
       const lockResult = await redis.set(lockKey, "1", "EX", 120, "NX");
       if (lockResult === null) {
         return { success: false, error: "Transaction is already executing" };

@@ -9,7 +9,9 @@ const router = Router();
 // Set PAJ_WEBHOOK_SECRET and register the webhook with PAJ as either:
 //   • a custom header  x-paj-webhook-secret: <secret>, OR
 //   • a query string   ?secret=<secret>  appended to the webhook URL.
-const PAJ_WEBHOOK_SECRET = process.env.PAJ_WEBHOOK_SECRET || "";
+function getPajWebhookSecret(): string {
+    return (process.env.PAJ_WEBHOOK_SECRET || "").trim();
+}
 
 const KNOWN_TRANSACTION_TYPES = new Set(["ON_RAMP", "OFF_RAMP"]);
 
@@ -31,7 +33,8 @@ function secretsMatch(provided: string, expected: string): boolean {
  *     integration. Set PAJ_WEBHOOK_SECRET to activate enforcement.
  */
 function verifyPajSecret(req: Request): boolean {
-    if (!PAJ_WEBHOOK_SECRET) {
+    const secret = getPajWebhookSecret();
+    if (!secret) {
         if (process.env.NODE_ENV === "production") {
             console.error("[PAJ Webhook] PAJ_WEBHOOK_SECRET is not set in production — rejecting webhook (fail-closed).");
             return false;
@@ -43,7 +46,7 @@ function verifyPajSecret(req: Request): boolean {
         (req.headers["x-paj-webhook-secret"] as string) ||
         (typeof req.query.secret === "string" ? req.query.secret : "") ||
         "";
-    return secretsMatch(provided, PAJ_WEBHOOK_SECRET);
+    return secretsMatch(provided, secret);
 }
 
 /**

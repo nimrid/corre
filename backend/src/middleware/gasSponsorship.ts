@@ -182,14 +182,18 @@ export async function detectSuspiciousPatterns(
     // Check for repeated failed transactions
     const failedTxResult = await pool.query(
       `SELECT COUNT(*) as count
-       FROM privy_transactions
-       WHERE wallet_id IN (
-         SELECT address FROM wallets w
+       FROM privy_transactions pt
+       WHERE EXISTS (
+         SELECT 1 FROM wallets w
          JOIN users u ON u.id = w.user_id
          WHERE u.privy_user_id = $1
+           AND (
+             (w.privy_wallet_id IS NOT NULL AND pt.wallet_id = w.privy_wallet_id)
+             OR pt.wallet_id = w.address
+           )
        )
-       AND status IN ('failed', 'reverted')
-       AND created_at >= $2`,
+       AND pt.status IN ('failed', 'reverted')
+       AND pt.created_at >= $2`,
       [privyUserId, oneHourAgo]
     );
 

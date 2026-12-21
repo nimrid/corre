@@ -4,6 +4,7 @@ export interface WalletInput {
   address: string;
   chainType: ChainType;
   isLinked?: boolean;
+  privyWalletId?: string | null;
 }
 
 export interface UserInput {

@@ -28,20 +28,25 @@ async function generateReferralCode(): Promise<string> {
  */
 function buildWalletInsert(
   userId: number,
-  wallets: WalletInput[]
+  wallets: WalletInput[],
+  existingPrivyIds?: Map<string, string>,
 ): { text: string; values: unknown[] } | null {
   const valid = wallets.filter((w) => w.address && w.chainType);
   if (!valid.length) return null;
 
   const values: unknown[] = [];
   const placeholders = valid.map((w, i) => {
-    const base = i * 4;
-    values.push(userId, w.chainType, w.address, w.isLinked ?? true);
-    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4})`;
+    const base = i * 5;
+    const lookupKey =
+      w.chainType === "ethereum" ? w.address.toLowerCase() : w.address;
+    const privyWalletId =
+      w.privyWalletId?.trim() || existingPrivyIds?.get(lookupKey) || null;
+    values.push(userId, w.chainType, w.address, w.isLinked ?? true, privyWalletId);
+    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})`;
   });
 
   return {
-    text: `INSERT INTO wallets (user_id, chain_type, address, is_linked) VALUES ${placeholders.join(", ")}`,
+    text: `INSERT INTO wallets (user_id, chain_type, address, is_linked, privy_wallet_id) VALUES ${placeholders.join(", ")}`,
     values,
   };
 }
@@ -108,8 +113,24 @@ export async function upsertUser(req: Request, res: Response) {
     // Only replace wallets when a non-empty list is supplied (never wipe existing wallets on empty hydration)
     if (wallets.length > 0) {
       await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+      const prevWallets = await client.query<{
+        address: string;
+        chain_type: string;
+        privy_wallet_id: string | null;
+      }>(
+        "SELECT address, chain_type, privy_wallet_id FROM wallets WHERE user_id = $1 AND privy_wallet_id IS NOT NULL",
+        [userId],
+      );
+      const existingPrivyIds = new Map<string, string>();
+      for (const row of prevWallets.rows) {
+        if (row.privy_wallet_id) {
+          const key =
+            row.chain_type === "ethereum" ? row.address.toLowerCase() : row.address;
+          existingPrivyIds.set(key, row.privy_wallet_id);
+        }
+      }
       await client.query("DELETE FROM wallets WHERE user_id = $1", [userId]);
-      const walletInsert = buildWalletInsert(userId, wallets);
+      const walletInsert = buildWalletInsert(userId, wallets, existingPrivyIds);
       if (walletInsert) {
         await client.query(walletInsert.text, walletInsert.values);
       }

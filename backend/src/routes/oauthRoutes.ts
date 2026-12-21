@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { redis, redisAvailable } from "../lib/redis.js";
+import { getRedis, isRedisAvailable } from "../lib/redis.js";
 import { requirePrivyAuth } from "../middleware/privyAuth.js";
 
 const OAUTH_CODE_TTL_SEC = 120;
@@ -77,7 +77,8 @@ function getFrontendOrigin(): string {
 }
 
 async function storeAuthCode(code: string, record: OAuthCodeRecord): Promise<void> {
-  if (redisAvailable && redis) {
+  const redis = getRedis();
+  if (isRedisAvailable() && redis) {
     try {
       await redis.set(
         `${REDIS_CODE_PREFIX}${code}`,
@@ -94,7 +95,8 @@ async function storeAuthCode(code: string, record: OAuthCodeRecord): Promise<voi
 }
 
 async function consumeAuthCode(code: string): Promise<OAuthCodeRecord | null> {
-  if (redisAvailable && redis) {
+  const redis = getRedis();
+  if (isRedisAvailable() && redis) {
     try {
       const key = `${REDIS_CODE_PREFIX}${code}`;
       const results = await redis.multi().get(key).del(key).exec();

@@ -6,7 +6,10 @@ import { invalidateCache } from '../lib/responseCache.js';
 const router = Router();
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-const HELIUS_WEBHOOK_SECRET = process.env.HELIUS_WEBHOOK_SECRET || '';
+
+function getHeliusWebhookSecret(): string {
+  return (process.env.HELIUS_WEBHOOK_SECRET || '').trim();
+}
 
 interface TokenTransfer {
   mint: string;
@@ -137,7 +140,7 @@ async function updateUserUSDCBalance(
 router.post('/helius', async (req: Request, res: Response) => {
   try {
     // Verify webhook authenticity (static Authorization header echoed by Helius)
-    if (!verifyHeliusAuth(req, HELIUS_WEBHOOK_SECRET)) {
+    if (!verifyHeliusAuth(req, getHeliusWebhookSecret())) {
       console.error('[Helius Webhook] Invalid or missing Authorization header');
       return res.status(401).json({ error: 'Unauthorized' });
     }

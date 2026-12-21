@@ -17,6 +17,7 @@ const WalletInputSchema = z.object({
     error: 'chainType must be "solana" or "ethereum"',
   }),
   isLinked: z.boolean().optional(),
+  privyWalletId: z.string().max(128).nullable().optional(),
 });
 
 export const UpsertUserSchema = z.object({

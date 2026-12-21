@@ -1,6 +1,5 @@
 import dotenv from "dotenv";
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import type { PoolClient } from "pg";
+import { Pool, neonConfig, type PoolClient } from "@neondatabase/serverless";
 import ws from "ws";
 
 dotenv.config();

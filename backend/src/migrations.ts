@@ -358,11 +358,18 @@ export async function runMigrations(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_spend_invest_rules_category
        ON user_spend_invest_rules(user_id, category, status)`,
 
-    // PAJ onramp fee column
+    // PAJ onramp fee & owner columns
     `ALTER TABLE paj_onramp_orders ADD COLUMN IF NOT EXISTS fee NUMERIC`,
+    `ALTER TABLE paj_onramp_orders ADD COLUMN IF NOT EXISTS privy_user_id TEXT`,
 
     // PAJ offramp owner column (ownership check for MCP get_offramp_order_status)
     `ALTER TABLE paj_offramp_orders ADD COLUMN IF NOT EXISTS privy_user_id TEXT`,
+
+    // Wallets Privy wallet ID column (maps privy_transactions.wallet_id back to users)
+    `ALTER TABLE wallets ADD COLUMN IF NOT EXISTS privy_wallet_id TEXT`,
+
+    `CREATE INDEX IF NOT EXISTS idx_wallets_privy_wallet_id
+       ON wallets(privy_wallet_id) WHERE privy_wallet_id IS NOT NULL`,
 
     // ── Ledger Idempotency & Performance Indexes ─────────────────────────────
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_tx_sig_unique

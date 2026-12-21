@@ -268,6 +268,40 @@ router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Respons
       },
       token,
     );
+
+    const orderAny = order as Record<string, any> | null;
+    if (orderAny?.id && req.privyUserId) {
+      try {
+        await pool.query(
+          `INSERT INTO paj_onramp_orders
+             (id, privy_user_id, account_number, account_name, bank, currency, amount_usdc, amount_fiat,
+              mint, recipient, chain, rate, fee, status, raw_payload, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'INIT', $14, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             privy_user_id = COALESCE(paj_onramp_orders.privy_user_id, EXCLUDED.privy_user_id),
+             updated_at    = NOW()`,
+          [
+            String(orderAny.id),
+            req.privyUserId,
+            String(orderAny.accountNumber ?? ""),
+            String(orderAny.accountName ?? ""),
+            String(orderAny.bank ?? ""),
+            String(orderAny.currency ?? Currency.NGN),
+            Number.isFinite(Number(orderAny.amount)) ? Number(orderAny.amount) : estimatedUsdc,
+            Number.isFinite(Number(orderAny.fiatAmount)) ? Number(orderAny.fiatAmount) : numericFiat,
+            String(mint),
+            String(recipient),
+            String(pajChain),
+            Number.isFinite(Number(orderAny.rate)) ? Number(orderAny.rate) : baseRate,
+            serverFeeUsdc,
+            orderAny,
+          ],
+        );
+      } catch (dbErr) {
+        console.warn("[PAJ Ramp] Failed to pre-insert onramp order:", dbErr);
+      }
+    }
+
     res.json({ ...order, serverFeeUsdc });
   } catch (err: any) {
     res.status(502).json({ error: err?.message || "Failed to create on-ramp order" });
@@ -307,6 +341,36 @@ router.post("/offramp-order", requirePrivyAuth, async (req: Request, res: Respon
       },
       token,
     );
+
+    const orderAny = order as Record<string, any> | null;
+    if (orderAny?.id && req.privyUserId) {
+      try {
+        await pool.query(
+          `INSERT INTO paj_offramp_orders
+             (id, privy_user_id, account_number, bank, currency, amount_usdc, amount_fiat,
+              rate, fee, status, raw_payload, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'INIT', $10, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             privy_user_id = COALESCE(paj_offramp_orders.privy_user_id, EXCLUDED.privy_user_id),
+             updated_at    = NOW()`,
+          [
+            String(orderAny.id),
+            req.privyUserId,
+            String(accountNumber),
+            String(bank),
+            String(orderAny.currency ?? Currency.NGN),
+            numericAmount,
+            Number.isFinite(Number(orderAny.fiatAmount)) ? Number(orderAny.fiatAmount) : null,
+            Number.isFinite(Number(orderAny.rate)) ? Number(orderAny.rate) : null,
+            serverFeeUsdc,
+            orderAny,
+          ],
+        );
+      } catch (dbErr) {
+        console.warn("[PAJ Ramp] Failed to pre-insert offramp order:", dbErr);
+      }
+    }
+
     res.json({ ...order, serverFeeUsdc });
   } catch (err: any) {
     res.status(502).json({ error: err?.message || "Failed to create off-ramp order" });

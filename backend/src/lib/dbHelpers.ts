@@ -4,7 +4,7 @@
  * Shared DB utilities used across controllers.
  */
 
-import type { PoolClient } from "pg";
+import type { PoolClient } from "@neondatabase/serverless";
 import { pool } from "../db.js";
 import { getUserIdFromCache, setUserIdCache } from "./userCache.js";
 

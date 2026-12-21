@@ -7,9 +7,11 @@ interface SyncWalletPayload {
   address: string;
   chainType: "solana" | "ethereum";
   isLinked: boolean;
+  privyWalletId?: string | null;
 }
 
 interface PrivyLinkedAccountLike {
+  id?: string;
   type?: string;
   chainType?: string;
   chain_type?: string;
@@ -75,6 +77,7 @@ export function useUserSync(): void {
           address: account.address,
           chainType: "solana",
           isLinked: true,
+          privyWalletId: typeof account.id === "string" ? account.id : null,
         });
       } else if (
         account.chainType === "ethereum" ||
@@ -85,6 +88,7 @@ export function useUserSync(): void {
           address: account.address,
           chainType: "ethereum",
           isLinked: true,
+          privyWalletId: typeof account.id === "string" ? account.id : null,
         });
       }
     }

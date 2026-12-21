@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import type { PoolClient } from "pg";
+import type { PoolClient } from "@neondatabase/serverless";
 import { pool } from "../db.js";
 import { resolveUserId } from "../lib/dbHelpers.js";
 import { invalidateCache } from "../lib/responseCache.js";

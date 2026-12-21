@@ -6,7 +6,9 @@ const router = Router();
 
 // Set in your backend .env — get the value from the Privy dashboard under Webhooks
 // It looks like: whsec_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-const PRIVY_WEBHOOK_SECRET = process.env.PRIVY_WEBHOOK_SECRET || "";
+function getPrivyWebhookSecret(): string {
+  return (process.env.PRIVY_WEBHOOK_SECRET || "").trim();
+}
 
 /**
  * Middleware: capture raw body for Svix signature verification.
@@ -34,14 +36,15 @@ router.use(
  */
 router.post("/privy/transactions", async (req: Request, res: Response) => {
   // ── Signature Verification ─────────────────────────────────────────────
-  if (!PRIVY_WEBHOOK_SECRET) {
+  const webhookSecret = getPrivyWebhookSecret();
+  if (!webhookSecret) {
     if (process.env.NODE_ENV === "production") {
       console.error("[Privy Webhook] PRIVY_WEBHOOK_SECRET not set in production — rejecting webhook (fail-closed).");
       return res.status(503).json({ error: "Webhook verification not configured" });
     }
     console.warn("[Privy Webhook] PRIVY_WEBHOOK_SECRET not set — skipping signature verification in non-production");
   } else {
-    const wh = new Webhook(PRIVY_WEBHOOK_SECRET);
+    const wh = new Webhook(webhookSecret);
     const headers = {
       "svix-id": req.headers["svix-id"] as string,
       "svix-timestamp": req.headers["svix-timestamp"] as string,
