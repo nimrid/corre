@@ -8,7 +8,7 @@ const FORBIDDEN_WALLET_ERROR = "Forbidden: wallet does not belong to authenticat
  * Allows unauthenticated requests only in non-production when Privy server
  * credentials are not configured (matching `requirePrivyAuth` dev fallback).
  */
-async function assertWalletOwnedByUser(
+export async function assertWalletOwnedByUser(
   privyUserId: string | undefined,
   ownerWallet: string,
 ): Promise<boolean> {

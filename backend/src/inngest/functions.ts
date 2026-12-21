@@ -3,14 +3,30 @@ import { inngest } from "./client.js";
 import { resend } from "../lib/resend.js";
 import { pool } from "../db.js";
 
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+function toFiniteNumber(val: unknown): number {
+  const num = Number(val);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export const sendWeeklyYieldEmails = inngest.createFunction(
   {
     id: "send-weekly-yield-emails",
     triggers: [{ cron: "0 9 * * 1" }], // Every Monday at 9:00 AM UTC
   },
   async ({ step }: GetFunctionInput<typeof inngest>) => {
-    // 1. Fetch current APY from Lulo
-    const apy = await step.run("fetch-lulo-apy", async (): Promise<number> => {
+    // 1. Fetch current APY from Lulo (returned as percentage, e.g. 8.5 for 8.50%)
+    const apyPct = await step.run("fetch-lulo-apy", async (): Promise<number> => {
       try {
         const apiKey = process.env.LULO_API_KEY ?? "";
         const res = await fetch("https://api.lulo.fi/v1/pool.getPools", {
@@ -18,12 +34,22 @@ export const sendWeeklyYieldEmails = inngest.createFunction(
             "x-api-key": apiKey,
             "Content-Type": "application/json",
           },
+          signal: AbortSignal.timeout(10_000),
         });
-        const data = (await res.json()) as { regular?: { apy?: number } };
-        return data?.regular?.apy ?? 0.05;
+        if (!res.ok) {
+          console.error(`Failed to fetch APY from Lulo: HTTP ${res.status}`);
+          return 5; // Fallback APY (5.00%)
+        }
+        const data = (await res.json()) as {
+          pools?: { regular?: { apy?: number } };
+          regular?: { apy?: number };
+        };
+        const raw = Number(data?.pools?.regular?.apy ?? data?.regular?.apy ?? 0.05);
+        if (!Number.isFinite(raw) || raw <= 0) return 5;
+        return raw > 1 ? raw : raw * 100;
       } catch (err) {
         console.error("Failed to fetch APY from Lulo", err);
-        return 0.05; // Fallback APY (5.00%)
+        return 5; // Fallback APY (5.00%)
       }
     });
 
@@ -63,23 +89,40 @@ export const sendWeeklyYieldEmails = inngest.createFunction(
       const batchSentCount = await step.run(`send-email-batch-${i}`, async (): Promise<number> => {
         let count = 0;
         const apiKey = process.env.LULO_API_KEY ?? "";
-        const apyFormatted = (apy * 100).toFixed(2);
+        const apyFormatted = apyPct.toFixed(2);
 
         for (const user of batch) {
           try {
-            const res = await fetch(`https://api.lulo.fi/v1/account.getAccount?owner=${user.solana_address}`, {
-              headers: {
-                "x-api-key": apiKey,
-                "Content-Type": "application/json",
-              },
-            });
-            
-            if (!res.ok) continue;
-            
-            const data = await res.json() as { totalUsdValue?: number, totalInterestEarned?: number };
-            const balance = data.totalUsdValue || 0;
-            const totalInterestEarned = data.totalInterestEarned || 0;
+            const res = await fetch(
+              `https://api.lulo.fi/v1/account.getAccount?owner=${encodeURIComponent(user.solana_address)}`,
+              {
+                headers: {
+                  "x-api-key": apiKey,
+                  "Content-Type": "application/json",
+                },
+                signal: AbortSignal.timeout(10_000),
+              }
+            );
 
+            if (!res.ok) continue;
+
+            const data = (await res.json()) as any;
+            const rawStandard = toFiniteNumber(data?.maxWithdrawable?.regular?.[USDC_MINT] ?? 0);
+            const rawProtected = toFiniteNumber(data?.pusdUsdBalance ?? 0);
+            const balance =
+              rawStandard === 0 && rawProtected === 0
+                ? toFiniteNumber(data?.totalValue ?? data?.depositValue ?? 0)
+                : rawStandard + rawProtected;
+
+            const splitInterest =
+              toFiniteNumber(data?.regularInterestEarned ?? 0) +
+              toFiniteNumber(data?.protectedInterestEarned ?? 0);
+            const totalInterestEarned =
+              splitInterest === 0
+                ? toFiniteNumber(data?.interestEarned ?? 0)
+                : splitInterest;
+
+            const safeName = escapeHtml(user.name ?? "Investor");
             let subject = "";
             let html = "";
 
@@ -96,7 +139,7 @@ export const sendWeeklyYieldEmails = inngest.createFunction(
                         <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 600; letter-spacing: -0.5px;">Your Weekly Yield Is Here 🚀</h1>
                       </div>
                       <div style="padding: 40px; color: #3f3f46; line-height: 1.6;">
-                        <p style="margin: 0 0 16px; font-size: 16px;">Hello ${user.name ?? "Investor"},</p>
+                        <p style="margin: 0 0 16px; font-size: 16px;">Hello ${safeName},</p>
                         <p style="margin: 0 0 24px; font-size: 16px;">Another week, another step closer to your financial goals! Your savings on <strong>Corre</strong> are actively working for you.</p>
                         
                         <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 24px;">
@@ -134,7 +177,7 @@ export const sendWeeklyYieldEmails = inngest.createFunction(
               `;
             } else {
               subject = "Start Earning Yield Today 🚀";
-              const potentialYield1000 = (1000 * apy).toFixed(2);
+              const potentialYield1000 = (1000 * (apyPct / 100)).toFixed(2);
               html = `
                 <!DOCTYPE html>
                 <html>
@@ -146,7 +189,7 @@ export const sendWeeklyYieldEmails = inngest.createFunction(
                         <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 600; letter-spacing: -0.5px;">Don't Miss Out on Yield! 💰</h1>
                       </div>
                       <div style="padding: 40px; color: #3f3f46; line-height: 1.6;">
-                        <p style="margin: 0 0 16px; font-size: 16px;">Hello ${user.name ?? "Investor"},</p>
+                        <p style="margin: 0 0 16px; font-size: 16px;">Hello ${safeName},</p>
                         <p style="margin: 0 0 24px; font-size: 16px;">Your savings could be working harder for you. <strong>Corre</strong> is currently offering an impressive <strong>${apyFormatted}% APY</strong> on deposits.</p>
                         
                         <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 24px; margin-bottom: 24px;">

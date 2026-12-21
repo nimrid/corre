@@ -14,8 +14,18 @@ const router = Router();
 
 // On-chain USDC transfer history (Arc via Alchemy or Solana via Helius) — cache for 30s
 // MUST be before the catch-all /:privyUserId route
-router.get("/onchain/arc/:walletAddress", requirePrivyAuth, cacheResponse(30_000), (req, res) => getArcOnchainTransactions(req.params.walletAddress, res));
-router.get("/onchain/:walletAddress", requirePrivyAuth, cacheResponse(30_000), getOnchainTransactions);
+router.get(
+  "/onchain/arc/:walletAddress",
+  requirePrivyAuth,
+  cacheResponse(30_000, (req) => `${req.privyUserId ?? "anon"}:${req.originalUrl}`),
+  getArcOnchainTransactions,
+);
+router.get(
+  "/onchain/:walletAddress",
+  requirePrivyAuth,
+  cacheResponse(30_000, (req) => `${req.privyUserId ?? "anon"}:${req.originalUrl}`),
+  getOnchainTransactions,
+);
 
 // Cache history for 30s — data only changes when the user makes a new tx
 router.get("/:privyUserId", requirePrivyAuth, requireMatchingParamUser("privyUserId"), cacheResponse(30_000), getTransactions);

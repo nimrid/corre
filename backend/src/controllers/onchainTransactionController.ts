@@ -1,7 +1,12 @@
 import type { Request, Response } from "express";
+import { assertWalletOwnedByUser } from "./withdrawalController.js";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const ARC_USDC_MINT = "0x3600000000000000000000000000000000000000".toLowerCase();
+const ARC_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const FETCH_TIMEOUT_MS = 15_000;
+const FORBIDDEN_WALLET_ERROR = "Forbidden: wallet does not belong to authenticated user";
 
 function getArcRpcUrl(): string {
   const rpc = process.env.ARC_RPC || process.env.VITE_ARC_RPC || "";
@@ -31,15 +36,19 @@ interface AlchemyTransfer {
  * Fetch on-chain USDC transfers on Arc (both native external transfers and ERC-20 transfers)
  * using Alchemy asset transfers API.
  */
-export async function getArcOnchainTransactions(walletAddress: string, res: Response) {
+async function fetchArcOnchainTransactions(walletAddress: string, res: Response) {
   try {
     const rpc = getArcRpcUrl();
+    if (!rpc) {
+      return res.status(503).json({ error: "Arc RPC URL not configured" });
+    }
 
     // Query both incoming and outgoing transfers via Alchemy asset transfers
     const [incomingRes, outgoingRes] = await Promise.all([
       fetch(rpc, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
@@ -59,6 +68,7 @@ export async function getArcOnchainTransactions(walletAddress: string, res: Resp
       fetch(rpc, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 2,
@@ -77,8 +87,23 @@ export async function getArcOnchainTransactions(walletAddress: string, res: Resp
       }),
     ]);
 
-    const inData = incomingRes.ok ? await incomingRes.json() : null;
-    const outData = outgoingRes.ok ? await outgoingRes.json() : null;
+    if (!incomingRes.ok || !outgoingRes.ok) {
+      const [inErr, outErr] = await Promise.all([
+        incomingRes.ok ? Promise.resolve("") : incomingRes.text().catch(() => ""),
+        outgoingRes.ok ? Promise.resolve("") : outgoingRes.text().catch(() => ""),
+      ]);
+      console.error(
+        `[ArcOnchain] Alchemy API error (incoming=${incomingRes.status}, outgoing=${outgoingRes.status}):`,
+        inErr || outErr,
+      );
+      return res.status(502).json({ error: "Failed to fetch Arc on-chain transactions" });
+    }
+
+    const [inData, outData] = await Promise.all([incomingRes.json(), outgoingRes.json()]);
+    if (inData?.error || outData?.error) {
+      console.error("[ArcOnchain] Alchemy JSON-RPC error:", inData?.error ?? outData?.error);
+      return res.status(502).json({ error: "Failed to fetch Arc on-chain transactions" });
+    }
 
     const inTransfers: AlchemyTransfer[] = inData?.result?.transfers ?? [];
     const outTransfers: AlchemyTransfer[] = outData?.result?.transfers ?? [];
@@ -146,12 +171,34 @@ export async function getArcOnchainTransactions(walletAddress: string, res: Resp
 }
 
 /**
+ * GET /transactions/onchain/arc/:walletAddress
+ */
+export async function getArcOnchainTransactions(req: Request, res: Response) {
+  const walletAddress = req.params.walletAddress?.trim() || "";
+  if (!ARC_ADDRESS_RE.test(walletAddress)) {
+    return res.status(400).json({ error: "Invalid Arc wallet address" });
+  }
+
+  try {
+    const owned = await assertWalletOwnedByUser(req.privyUserId, walletAddress);
+    if (!owned) {
+      return res.status(403).json({ error: FORBIDDEN_WALLET_ERROR });
+    }
+  } catch (err) {
+    console.error("Error verifying wallet ownership:", err);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+
+  return fetchArcOnchainTransactions(walletAddress, res);
+}
+
+/**
  * Extract the Helius API key from the RPC URL stored in env vars.
  */
 function getHeliusApiKey(): string | null {
   const rpcUrl =
-    process.env.VITE_HELIUS_RPC_URL ||
     process.env.HELIUS_RPC_URL ||
+    process.env.VITE_HELIUS_RPC_URL ||
     "";
   const match = rpcUrl.match(/api-key=([a-zA-Z0-9-]+)/);
   return match?.[1] ?? null;
@@ -186,19 +233,41 @@ interface HeliusEnhancedTx {
  * and returns only USDC transfers (both incoming and outgoing) formatted for the frontend.
  */
 export async function getOnchainTransactions(req: Request, res: Response) {
-  const { walletAddress } = req.params;
+  const walletAddress = req.params.walletAddress?.trim() || "";
 
   if (!walletAddress) {
     return res.status(400).json({ error: "Invalid wallet address" });
   }
 
   // Branch for Arc / EVM addresses (0x...)
-  if (walletAddress.startsWith("0x") && walletAddress.length === 42) {
-    return getArcOnchainTransactions(walletAddress, res);
+  if (walletAddress.startsWith("0x")) {
+    if (!ARC_ADDRESS_RE.test(walletAddress)) {
+      return res.status(400).json({ error: "Invalid Arc wallet address" });
+    }
+    try {
+      const owned = await assertWalletOwnedByUser(req.privyUserId, walletAddress);
+      if (!owned) {
+        return res.status(403).json({ error: FORBIDDEN_WALLET_ERROR });
+      }
+    } catch (err) {
+      console.error("Error verifying wallet ownership:", err);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+    return fetchArcOnchainTransactions(walletAddress, res);
   }
 
-  if (walletAddress.length < 32) {
+  if (!SOLANA_ADDRESS_RE.test(walletAddress)) {
     return res.status(400).json({ error: "Invalid Solana wallet address" });
+  }
+
+  try {
+    const owned = await assertWalletOwnedByUser(req.privyUserId, walletAddress);
+    if (!owned) {
+      return res.status(403).json({ error: FORBIDDEN_WALLET_ERROR });
+    }
+  } catch (err) {
+    console.error("Error verifying wallet ownership:", err);
+    return res.status(500).json({ error: "Internal server error" });
   }
 
   const apiKey = getHeliusApiKey();
@@ -208,9 +277,9 @@ export async function getOnchainTransactions(req: Request, res: Response) {
 
   try {
     // Helius Enhanced Transactions API — fetches parsed transaction history
-    const url = `https://api.helius.xyz/v0/addresses/${walletAddress}/transactions?api-key=${apiKey}&type=TRANSFER&limit=50`;
+    const url = `https://api.helius.xyz/v0/addresses/${encodeURIComponent(walletAddress)}/transactions?api-key=${encodeURIComponent(apiKey)}&type=TRANSFER&limit=50`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!response.ok) {
       const text = await response.text();
       console.error(`Helius API error (${response.status}):`, text);

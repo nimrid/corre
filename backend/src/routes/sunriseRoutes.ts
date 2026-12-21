@@ -20,11 +20,11 @@ router.get("/tokens/:mint", cacheResponse(60_000), getSunriseTokenDetails);
 
 // RFQ Quote & Execute (never cached)
 router.post("/quotes", requirePrivyAuth, validateBody(SunriseQuoteSchema), createSunriseQuote);
-router.post("/execute", validateBody(SunriseExecuteSchema), executeSunriseOrder);
+router.post("/execute", requirePrivyAuth, validateBody(SunriseExecuteSchema), executeSunriseOrder);
 
 // Order history & status lookup
-router.get("/orders", getSunriseOrders);
-router.get("/orders/:txHash", getSunriseOrder);
+router.get("/orders", requirePrivyAuth, getSunriseOrders);
+router.get("/orders/:txHash", requirePrivyAuth, getSunriseOrder);
 
 export default router;
 

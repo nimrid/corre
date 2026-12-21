@@ -11,7 +11,7 @@ function isFiniteNumericString(value: string, allowZero: boolean): boolean {
 
 // ── User schemas ──────────────────────────────────────────────────────────────
 
-export const WalletInputSchema = z.object({
+const WalletInputSchema = z.object({
   address: z.string().min(1, "Wallet address is required"),
   chainType: z.enum(["solana", "ethereum"] as const, {
     error: 'chainType must be "solana" or "ethereum"',

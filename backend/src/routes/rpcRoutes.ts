@@ -86,8 +86,8 @@ function cleanUrl(raw: string | undefined): string | null {
 function getSolanaRpcCandidates(): string[] {
   const candidates = [
     cleanUrl(process.env.SOLANA_RPC_URL),
-    cleanUrl(process.env.VITE_SOLANA_RPC),
     cleanUrl(process.env.HELIUS_RPC_URL),
+    cleanUrl(process.env.VITE_SOLANA_RPC),
     cleanUrl(process.env.VITE_HELIUS_RPC_URL),
     "https://api.mainnet-beta.solana.com",
   ].filter((u): u is string => Boolean(u));
@@ -98,10 +98,10 @@ function getSolanaRpcCandidates(): string[] {
 function getDasRpcCandidates(): string[] {
   const candidates = [
     cleanUrl(process.env.HELIUS_DAS_URL),
-    cleanUrl(process.env.VITE_HELIUS_DAS_URL),
     cleanUrl(process.env.HELIUS_RPC_URL),
-    cleanUrl(process.env.VITE_HELIUS_RPC_URL),
     cleanUrl(process.env.SOLANA_RPC_URL),
+    cleanUrl(process.env.VITE_HELIUS_DAS_URL),
+    cleanUrl(process.env.VITE_HELIUS_RPC_URL),
     cleanUrl(process.env.VITE_SOLANA_RPC),
   ].filter((u): u is string => Boolean(u));
 
@@ -338,6 +338,14 @@ router.post("/arc", async (req, res) => {
     return;
   }
   const items = Array.isArray(body) ? body : [body];
+  if (items.length === 0 || items.length > 20) {
+    res.status(400).json({
+      jsonrpc: "2.0",
+      id: (body as any)?.id ?? null,
+      error: { code: -32600, message: "Batch size out of bounds" },
+    });
+    return;
+  }
   for (const item of items) {
     if (!item || typeof item.method !== "string" || !ALLOWED_EVM_METHODS.has(item.method)) {
       res.status(403).json({

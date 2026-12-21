@@ -158,6 +158,16 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
+app.get("/health/ready", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.status(200).json({ status: "ready" });
+  } catch (err) {
+    console.error("[health/ready] Database readiness check failed:", err);
+    res.status(503).json({ status: "degraded" });
+  }
+});
+
 // ── MCP Protocol Routes (Claude / ChatGPT Remote MCP) ────────────────────────
 import { handleMcpRequest, handleMcpMessages } from "./mcp/index.js";
 // `/mcp` serves SSE (GET) + Streamable HTTP (POST), covered by mcpLimiter above.
@@ -301,6 +311,53 @@ app.get("/stock-history/:privyUserId", apiLimiter, requirePrivyAuth, requireMatc
 app.get("/stock-holdings/:privyUserId", apiLimiter, requirePrivyAuth, requireMatchingParamUser("privyUserId"), cacheResponse(10_000), getStockHoldings);
 app.post("/stock-purchases", apiLimiter, requirePrivyAuth, validateBody(StockTradeSchema), requireMatchingBodyUser("privyUserId"), createStockPurchase);
 app.post("/stock-sales", apiLimiter, requirePrivyAuth, validateBody(StockTradeSchema), requireMatchingBodyUser("privyUserId"), createStockSale);
+
+// ── Global Error Handler ─────────────────────────────────────────────────────
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+
+    const errObj = err as { status?: number; statusCode?: number; type?: string; message?: string };
+    const message = errObj?.message || "Internal server error";
+
+    if (errObj?.type === "entity.parse.failed") {
+      res.status(400).json({ error: "Malformed JSON request body" });
+      return;
+    }
+
+    if (message.startsWith("CORS:")) {
+      res.status(403).json({ error: message });
+      return;
+    }
+
+    const status =
+      typeof errObj?.status === "number" && errObj.status >= 400 && errObj.status < 600
+        ? errObj.status
+        : typeof errObj?.statusCode === "number" && errObj.statusCode >= 400 && errObj.statusCode < 600
+          ? errObj.statusCode
+          : 500;
+
+    console.error("[server] Unhandled Express error:", err);
+    res.status(status).json({
+      error: status >= 500 ? "Internal server error" : message,
+    });
+  },
+);
+
+process.on("unhandledRejection", (reason) => {
+  console.error("[server] Unhandled Promise Rejection:", reason);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[server] Uncaught Exception:", err);
+});
 
 import { processAutomatedBackgroundWithdrawalClaims } from "./services/privyWalletService.js";
 

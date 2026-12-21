@@ -150,6 +150,7 @@ router.post('/helius', async (req: Request, res: Response) => {
     }
 
     let processedCount = 0;
+    let failedCount = 0;
 
     for (const tx of payload.transactions) {
       // Only process token transfers
@@ -175,10 +176,21 @@ router.post('/helius', async (req: Request, res: Response) => {
 
           processedCount++;
         } catch (error) {
+          failedCount++;
           console.error(`Error processing USDC transfer to ${transfer.toUserAccount}:`, error);
           // Continue processing other transfers
         }
       }
+    }
+
+    if (failedCount > 0) {
+      console.error(`[Helius Webhook] ${failedCount} transfer(s) failed to persist (processed: ${processedCount})`);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to persist one or more transfers',
+        processed: processedCount,
+        failed: failedCount,
+      });
     }
 
     console.log(`Helius webhook processed ${processedCount} USDC deposits`);

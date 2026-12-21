@@ -1,11 +1,32 @@
 import { Router, type Request, type Response } from "express";
 import { cacheResponse } from "../lib/responseCache.js";
 import { requirePrivyAuth } from "../middleware/privyAuth.js";
+import { assertWalletOwnedByUser } from "../controllers/withdrawalController.js";
 
 const router = Router();
 
 const LULO_BASE_URL = "https://api.lulo.fi";
 const LULO_TIMEOUT_MS = 10_000;
+const MAX_PRIORITY_FEE = 5_000_000;
+
+async function ensureWalletOwned(
+  req: Request,
+  res: Response,
+  owner: string,
+): Promise<boolean> {
+  try {
+    const owned = await assertWalletOwnedByUser(req.privyUserId, owner);
+    if (!owned) {
+      res.status(403).json({ error: "Forbidden: wallet does not belong to authenticated user" });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("[LuloProxy] Ownership check failed:", err);
+    res.status(500).json({ error: "Internal server error" });
+    return false;
+  }
+}
 
 let lastKnownPoolsJson: string | null = null;
 let lastKnownPoolsAt = 0;
@@ -95,6 +116,7 @@ router.get("/account", requirePrivyAuth, async (req: Request, res: Response) => 
     res.status(400).json({ error: "owner query parameter is required" });
     return;
   }
+  if (!(await ensureWalletOwned(req, res, owner))) return;
   await proxyLulo(
     `${LULO_BASE_URL}/v1/account.getAccount?owner=${encodeURIComponent(owner)}`,
     { method: "GET" },
@@ -109,6 +131,7 @@ router.get("/pending-withdrawals", requirePrivyAuth, async (req: Request, res: R
     res.status(400).json({ error: "owner query parameter is required" });
     return;
   }
+  if (!(await ensureWalletOwned(req, res, owner))) return;
   await proxyLulo(
     `${LULO_BASE_URL}/v1/account.withdrawals.listPendingWithdrawals?owner=${encodeURIComponent(owner)}`,
     { method: "GET" },
@@ -124,10 +147,28 @@ router.post("/generate/:action", requirePrivyAuth, async (req: Request, res: Res
     return;
   }
 
-  const priorityFee =
-    typeof req.query.priorityFee === "string" && req.query.priorityFee.trim()
-      ? `?priorityFee=${encodeURIComponent(req.query.priorityFee.trim())}`
-      : "";
+  const owner = typeof req.body?.owner === "string" ? req.body.owner.trim() : "";
+  if (!owner) {
+    res.status(400).json({ error: "owner is required in request body" });
+    return;
+  }
+  if (!(await ensureWalletOwned(req, res, owner))) return;
+
+  let priorityFee = "";
+  if (req.query.priorityFee !== undefined) {
+    const rawFee =
+      typeof req.query.priorityFee === "string" ? req.query.priorityFee.trim() : "";
+    if (!/^\d+$/.test(rawFee)) {
+      res.status(400).json({ error: `priorityFee must be an integer between 0 and ${MAX_PRIORITY_FEE}` });
+      return;
+    }
+    const parsedFee = Number(rawFee);
+    if (!Number.isSafeInteger(parsedFee) || parsedFee < 0 || parsedFee > MAX_PRIORITY_FEE) {
+      res.status(400).json({ error: `priorityFee must be an integer between 0 and ${MAX_PRIORITY_FEE}` });
+      return;
+    }
+    priorityFee = `?priorityFee=${parsedFee}`;
+  }
 
   await proxyLulo(
     `${LULO_BASE_URL}/v1/generate.transactions.${action}${priorityFee}`,

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import type { Request, Response } from "express";
 import { pool } from "../db.js";
 import { setUserIdCache } from "../lib/userCache.js";
@@ -5,22 +6,20 @@ import { recordReferralAction, REFERRAL_POINTS } from "../lib/referral.js";
 import type { UserInput, WalletInput } from "../models/user.js";
 
 /**
- * Generate a unique referral code (collision-resistant at small scale).
+ * Generate a unique referral code (capped at 10 attempts using CSPRNG).
  */
 async function generateReferralCode(): Promise<string> {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  let isUnique = false;
 
-  while (!isUnique) {
-    code = Array.from({ length: 8 }, () =>
-      chars.charAt(Math.floor(Math.random() * chars.length))
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = Array.from({ length: 8 }, () =>
+      chars.charAt(crypto.randomInt(chars.length))
     ).join("");
     const { rows } = await pool.query("SELECT 1 FROM users WHERE referral_code = $1", [code]);
-    if (rows.length === 0) isUnique = true;
+    if (rows.length === 0) return code;
   }
 
-  return code;
+  throw new Error("Failed to generate a unique referral code after 10 attempts");
 }
 
 /**
@@ -45,22 +44,6 @@ function buildWalletInsert(
     text: `INSERT INTO wallets (user_id, chain_type, address, is_linked) VALUES ${placeholders.join(", ")}`,
     values,
   };
-}
-
-/**
- * GET /users
- * List most recent 50 users (admin/debug).
- */
-export async function listUsers(_req: Request, res: Response) {
-  try {
-    const result = await pool.query(
-      "SELECT id, email, created_at FROM users ORDER BY created_at DESC LIMIT 50"
-    );
-    res.json(result.rows);
-  } catch (err) {
-    console.error("Error querying users", err);
-    res.status(500).json({ error: "Internal server error" });
-  }
 }
 
 /**
@@ -110,8 +93,8 @@ export async function upsertUser(req: Request, res: Response) {
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (privy_user_id)
        DO UPDATE SET
-         email         = EXCLUDED.email,
-         name          = EXCLUDED.name,
+         email         = COALESCE(EXCLUDED.email, users.email),
+         name          = COALESCE(EXCLUDED.name, users.name),
          referral_code = COALESCE(users.referral_code, EXCLUDED.referral_code)
        RETURNING id`,
       [body.privyUserId, body.email ?? null, body.name ?? null, referralCode, referredById]
@@ -181,8 +164,6 @@ export async function getUserReferral(req: Request, res: Response) {
     const frens: any[] = [];
 
     if (referredUsers.length > 0) {
-      const referredIds = referredUsers.map((u) => u.id);
-      
       // Fetch all actions for these referred users
       const actionsResult = await pool.query(
         `SELECT referred_id, action_type, points
@@ -231,8 +212,15 @@ export async function updateUserReferralCode(req: Request, res: Response) {
   const { privyUserId } = req.params;
   const { referralCode } = req.body;
 
-  if (!referralCode || typeof referralCode !== "string" || referralCode.length < 3) {
-    return res.status(400).json({ error: "Invalid referral code. Must be at least 3 characters." });
+  if (
+    !referralCode ||
+    typeof referralCode !== "string" ||
+    referralCode.length < 3 ||
+    referralCode.length > 20
+  ) {
+    return res
+      .status(400)
+      .json({ error: "Invalid referral code. Must be between 3 and 20 characters." });
   }
 
   // Basic slug validation (alphanumeric and dashes)
@@ -257,7 +245,10 @@ export async function updateUserReferralCode(req: Request, res: Response) {
     }
 
     return res.json({ success: true, referralCode });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.code === "23505") {
+      return res.status(409).json({ error: "This referral code is already taken." });
+    }
     console.error("Error updating referral code:", err);
     return res.status(500).json({ error: "Internal server error" });
   }

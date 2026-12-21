@@ -63,7 +63,7 @@ router.post("/privy/transactions", async (req: Request, res: Response) => {
   }
 
   // ── Parse Body ─────────────────────────────────────────────────────────
-  let event: { type: string; data: any };
+  let event: { type?: unknown; data?: any };
   try {
     event = JSON.parse(
       Buffer.isBuffer(req.body) ? req.body.toString("utf8") : JSON.stringify(req.body)
@@ -72,8 +72,25 @@ router.post("/privy/transactions", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "Invalid JSON body" });
   }
 
+  if (
+    !event ||
+    typeof event !== "object" ||
+    typeof event.type !== "string" ||
+    !event.type.trim() ||
+    !event.data ||
+    typeof event.data !== "object"
+  ) {
+    return res.status(400).json({ error: "Invalid webhook payload: missing event type or data" });
+  }
+
   const { type, data } = event;
-  console.log(`[Privy Webhook] Received event: ${type} (tx: ${data?.transaction_id ?? data?.id ?? "unknown"})`);
+  const transactionId =
+    typeof data.transaction_id === "string" ? data.transaction_id.trim() : "";
+  if (!transactionId) {
+    return res.status(400).json({ error: "Invalid webhook payload: missing transaction_id" });
+  }
+
+  console.log(`[Privy Webhook] Received event: ${type} (tx: ${transactionId})`);
 
   // ── Route to handler ───────────────────────────────────────────────────
   try {
@@ -98,8 +115,7 @@ router.post("/privy/transactions", async (req: Request, res: Response) => {
     }
   } catch (err) {
     console.error("[Privy Webhook] Handler error:", err);
-    // Still 200 — Svix will otherwise retry indefinitely
-    return res.status(200).json({ success: false, error: "Handler error" });
+    return res.status(500).json({ error: "Internal server error" });
   }
 
   return res.status(200).json({ success: true });
@@ -121,7 +137,12 @@ async function handleTransactionBroadcasted(data: any) {
            status              = 'broadcasted',
            user_operation_hash = COALESCE(EXCLUDED.user_operation_hash, privy_transactions.user_operation_hash),
            updated_at          = NOW()`,
-    [transaction_id, wallet_id, caip2, user_operation_hash ?? null],
+    [
+      transaction_id,
+      wallet_id || "unknown",
+      caip2 || "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      user_operation_hash ?? null,
+    ],
   );
 }
 
@@ -140,7 +161,13 @@ async function handleTransactionConfirmed(data: any) {
            transaction_hash = COALESCE(EXCLUDED.transaction_hash, privy_transactions.transaction_hash),
            confirmed_at     = NOW(),
            updated_at       = NOW()`,
-    [transaction_id, wallet_id ?? null, caip2 ?? null, transaction_hash ?? null, user_operation_hash ?? null],
+    [
+      transaction_id,
+      wallet_id || "unknown",
+      caip2 || "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      transaction_hash ?? null,
+      user_operation_hash ?? null,
+    ],
   );
 }
 

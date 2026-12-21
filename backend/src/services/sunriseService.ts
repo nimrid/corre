@@ -275,7 +275,7 @@ interface JupPriceEntry {
 }
 
 async function fetchJupPrices(mints: string[]): Promise<Record<string, JupPriceEntry>> {
-  const jupKey = process.env.VITE_JUP_API_KEY?.trim() || process.env.JUP_API_KEY?.trim();
+  const jupKey = process.env.JUP_API_KEY?.trim() || process.env.VITE_JUP_API_KEY?.trim();
   if (!jupKey || mints.length === 0) return {};
 
   const chunks: string[][] = [];
@@ -287,6 +287,7 @@ async function fetchJupPrices(mints: string[]): Promise<Record<string, JupPriceE
     chunks.map(async (chunk) => {
       const res = await fetch(`${JUP_PRICE_V3_BASE}?ids=${encodeURIComponent(chunk.join(","))}`, {
         headers: { "x-api-key": jupKey },
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) return {};
       return (await res.json()) as Record<string, JupPriceEntry>;
@@ -331,7 +332,10 @@ export async function listSunriseStocks(forceRefresh = false): Promise<EnrichedS
     url.searchParams.set("issuer", "backpack_securities");
     if (cursor) url.searchParams.set("cursor", cursor);
 
-    const res = await fetch(url.toString(), { headers });
+    const res = await fetch(url.toString(), {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
     const payload: any = await res.json().catch(() => null);
 
     if (!res.ok || !payload?.success) {
@@ -421,7 +425,10 @@ export async function getSunriseStockByMint(
 
   const headers = getHeaders();
   const [tokenRes, priceMap] = await Promise.all([
-    fetch(`${SUNRISE_API_BASE}/v1/tokens/${encodeURIComponent(mint)}`, { headers }),
+    fetch(`${SUNRISE_API_BASE}/v1/tokens/${encodeURIComponent(mint)}`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    }),
     fetchJupPrices([mint]),
   ]);
 
@@ -539,6 +546,7 @@ export async function getSunriseQuote(
     method: "POST",
     headers,
     body: JSON.stringify(buildBody(tryFee, canSponsor)),
+    signal: AbortSignal.timeout(15_000),
   });
   let payload: any = await res.json().catch(() => null);
 
@@ -555,6 +563,7 @@ export async function getSunriseQuote(
       method: "POST",
       headers,
       body: JSON.stringify(buildBody(false, canSponsor)),
+      signal: AbortSignal.timeout(15_000),
     });
     payload = await res.json().catch(() => null);
   }
@@ -640,6 +649,7 @@ export async function executeSunriseQuote(req: SunriseExecuteRequest): Promise<{
     method: "POST",
     headers,
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
   });
   const payload: any = await res.json().catch(() => ({
     success: false,
@@ -667,7 +677,10 @@ export async function listSunriseOrders(params: {
   if (params.status) url.searchParams.set("status", params.status);
   if (params.cursor) url.searchParams.set("cursor", params.cursor);
 
-  const res = await fetch(url.toString(), { headers });
+  const res = await fetch(url.toString(), {
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
   const payload: any = await res.json().catch(() => null);
 
   if (!res.ok || !payload?.success) {
@@ -690,6 +703,7 @@ export async function getSunriseOrderByTx(txHash: string): Promise<any> {
   const headers = getHeaders();
   const res = await fetch(`${SUNRISE_API_BASE}/v1/orders/${encodeURIComponent(txHash)}`, {
     headers,
+    signal: AbortSignal.timeout(15_000),
   });
   const payload: any = await res.json().catch(() => null);
 

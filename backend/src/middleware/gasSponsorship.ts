@@ -232,11 +232,13 @@ export async function checkCircuitBreaker(): Promise<{
   reason?: string;
 }> {
   try {
-    // Check if circuit breaker is active
+    // Check if an active (enabled = FALSE, unexpired) circuit breaker row exists
     const result = await pool.query(
-      `SELECT enabled, reason, expires_at
+      `SELECT reason
        FROM circuit_breaker
        WHERE name = 'gas_sponsorship'
+         AND enabled = FALSE
+         AND (expires_at IS NULL OR expires_at > NOW())
        ORDER BY created_at DESC
        LIMIT 1`
     );
@@ -245,46 +247,13 @@ export async function checkCircuitBreaker(): Promise<{
       return { enabled: true };
     }
 
-    const breaker = result.rows[0];
-    const now = new Date();
-    const expiresAt = new Date(breaker.expires_at);
-
-    // Check if breaker has expired
-    if (now > expiresAt) {
-      return { enabled: true };
-    }
-
-    // Circuit breaker is active
     return {
       enabled: false,
-      reason: breaker.reason || "Gas sponsorship temporarily disabled",
+      reason: result.rows[0].reason || "Gas sponsorship temporarily disabled",
     };
   } catch (err) {
     console.error("Error checking circuit breaker:", err);
     // Fail closed - disable gas sponsorship if we can't verify circuit breaker state
     return { enabled: false, reason: "Circuit breaker check failed" };
-  }
-}
-
-/**
- * Activate circuit breaker
- */
-export async function activateCircuitBreaker(
-  reason: string,
-  durationMinutes: number = 60
-): Promise<void> {
-  try {
-    const expiresAt = new Date(Date.now() + durationMinutes * 60 * 1000);
-
-    await pool.query(
-      `INSERT INTO circuit_breaker (name, enabled, reason, expires_at, created_at)
-       VALUES ('gas_sponsorship', false, $1, $2, NOW())`,
-      [reason, expiresAt]
-    );
-
-    console.error(`[SECURITY] Circuit breaker activated: ${reason}`);
-    // TODO: Send critical alert to team
-  } catch (err) {
-    console.error("Error activating circuit breaker:", err);
   }
 }

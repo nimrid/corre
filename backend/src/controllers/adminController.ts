@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { pool } from "../db.js";
 
-export async function getDashboardStats(req: Request, res: Response) {
+export async function getDashboardStats(_req: Request, res: Response) {
   try {
     const [
       statsResult,
@@ -128,17 +128,22 @@ export async function getDashboardStats(req: Request, res: Response) {
   }
 }
 
-export async function getUsersList(req: Request, res: Response) {
+export async function getUsersList(_req: Request, res: Response) {
   try {
     const query = `
-      SELECT 
-        u.id, 
-        u.email, 
-        u.created_at as joined_at,
-        w.address as solana_wallet
-      FROM users u
-      LEFT JOIN wallets w ON u.id = w.user_id AND w.chain_type = 'solana'
-      ORDER BY u.created_at DESC
+      SELECT id, email, created_at AS joined_at, solana_wallet
+      FROM (
+        SELECT DISTINCT ON (u.id)
+          u.id,
+          u.email,
+          u.created_at,
+          w.address AS solana_wallet
+        FROM users u
+        LEFT JOIN wallets w ON u.id = w.user_id AND w.chain_type = 'solana'
+        ORDER BY u.id, w.is_linked DESC NULLS LAST, w.id ASC NULLS LAST
+      ) sub
+      ORDER BY created_at DESC
+      LIMIT 500
     `;
     const result = await pool.query(query);
     return res.json(result.rows);

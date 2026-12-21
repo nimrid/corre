@@ -172,8 +172,13 @@ export async function sponsorTransaction(req: Request, res: Response) {
     const feePayerWallet = Keypair.fromSecretKey(bs58.decode(FEE_PAYER_PRIVATE_KEY));
     const FEE_PAYER_ADDRESS = feePayerWallet.publicKey.toBase58();
 
-    // Use VITE_SOLANA_RPC or VITE_HELIUS_RPC_URL from .env, falling back to a public node if neither exists
-    let SOLANA_RPC = process.env.VITE_SOLANA_RPC || process.env.VITE_HELIUS_RPC_URL || "https://api.mainnet-beta.solana.com";
+    // Prefer server-side RPC env vars before legacy VITE_* fallbacks, falling back to public mainnet
+    let SOLANA_RPC =
+      process.env.SOLANA_RPC_URL ||
+      process.env.HELIUS_RPC_URL ||
+      process.env.VITE_SOLANA_RPC ||
+      process.env.VITE_HELIUS_RPC_URL ||
+      "https://api.mainnet-beta.solana.com";
     // Strip possible quotes if dotenv parsed them entirely
     SOLANA_RPC = SOLANA_RPC.replace(/^['"]|['"]$/g, "").trim();
 

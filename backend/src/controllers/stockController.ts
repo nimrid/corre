@@ -222,6 +222,8 @@ export async function createStockPurchase(req: Request, res: Response) {
 
     invalidateCache(`/stocks/history/${body.privyUserId}`);
     invalidateCache(`/stock-history/${body.privyUserId}`);
+    invalidateCache(`/stocks/holdings/${body.privyUserId}`);
+    invalidateCache(`/stock-holdings/${body.privyUserId}`);
     return res.json({ success: true });
   } catch (err) {
     await client.query("ROLLBACK");
@@ -275,6 +277,8 @@ export async function createStockSale(req: Request, res: Response) {
     await client.query("COMMIT");
     invalidateCache(`/stocks/history/${body.privyUserId}`);
     invalidateCache(`/stock-history/${body.privyUserId}`);
+    invalidateCache(`/stocks/holdings/${body.privyUserId}`);
+    invalidateCache(`/stock-holdings/${body.privyUserId}`);
     return res.json({ success: true });
   } catch (err) {
     await client.query("ROLLBACK");
