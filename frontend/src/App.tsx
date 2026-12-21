@@ -1,9 +1,8 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Button } from "@/components/ui/button";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useNavigate, useParams } from "react-router-dom";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import Home from "./pages/Home";
@@ -29,10 +28,9 @@ import Referrals from "./pages/Referrals";
 import Login from "./pages/Login";
 import AIGuide from "./pages/AIGuide";
 import ScrollToTop from "@/components/ScrollToTop";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { usePrivy, useSigners } from "@privy-io/react-auth";
-import { Loader2, WifiOff, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect } from "react";
 import { useSessionMonitor } from "@/hooks/useSessionMonitor";
 import { SessionExpiredModal } from "@/components/SessionExpiredModal";
 import { setAuthTokenProvider } from "@/services/apiClient";
@@ -75,11 +73,6 @@ const App = () => {
   // Register Privy access token provider synchronously before child effects fire
   setAuthTokenProvider(ready && authenticated ? getAccessToken : null);
 
-  // Hooks must be at the top, not inside conditionals
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== "undefined" ? navigator.onLine : true,
-  );
-
   // Auto-provision Privy Signer (Key Quorum) for full in-chat signing
   useEffect(() => {
     if (!authenticated || !user) return;
@@ -99,127 +92,65 @@ const App = () => {
   }, [authenticated, user, addSigners]);
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-
     // Capture referral code from URL
     const params = new URLSearchParams(window.location.search);
     const ref = params.get("ref");
     if (ref) {
       localStorage.setItem("referredByCode", ref);
     }
-
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
   }, []);
 
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="corre-theme">
-      {!ready ? (
-        <main className="min-h-screen flex items-center justify-center bg-brand-bg text-foreground px-4">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 space-y-5 text-center">
-            {isOnline ? (
-              <img
-                src="/corre_logo.png"
-                alt="Corre"
-                className="h-10 w-10 mx-auto rounded-lg object-contain"
-              />
-            ) : (
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-border bg-muted text-foreground">
-                <WifiOff className="h-5 w-5" aria-hidden="true" />
-              </div>
-            )}
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <Toaster />
+          <Sonner />
+          <BrowserRouter>
+            <ScrollToTop />
+            <SessionExpiredModal
+              open={sessionExpired}
+              onOpenChange={setSessionExpired}
+              lockReason={lockReason}
+              warningSecondsLeft={warningSecondsLeft}
+              onStaySignedIn={staySignedIn}
+              onSignOutNow={signOutNow}
+            />
+            <Routes>
+              {/* Public routes — render immediately with zero auth blocking */}
+              <Route path="/" element={<Index />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/disclaimer" element={<Disclaimer />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/ai-guide" element={<AIGuide />} />
+              <Route path="/r/:slug" element={<ReferralRedirect />} />
 
-            <div className="space-y-1.5">
-              <h1 className="font-serif text-3xl font-normal tracking-tight text-foreground">
-                {isOnline ? "Securing your session" : "You're offline"}
-              </h1>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {isOnline
-                  ? "Connecting to your Privy wallet and syncing balances. This usually takes just a moment."
-                  : "We couldn't reach our authentication service. Your funds remain safe on-chain — check your connection and try again."}
-              </p>
-            </div>
+              {/* Authenticated fintech routes — progressive skeleton & 8s stall fallback */}
+              <Route path="/home" element={<ProtectedRoute><Home /></ProtectedRoute>} />
+              <Route path="/send" element={<ProtectedRoute><Send /></ProtectedRoute>} />
+              <Route path="/send/wallet" element={<ProtectedRoute><SendWallet /></ProtectedRoute>} />
+              <Route path="/send/bank" element={<ProtectedRoute><SendBank /></ProtectedRoute>} />
+              <Route path="/send/bank/africa" element={<ProtectedRoute><SendBankAfrica /></ProtectedRoute>} />
+              <Route path="/save" element={<ProtectedRoute><Save /></ProtectedRoute>} />
+              <Route path="/save/regular" element={<ProtectedRoute><SaveRegular /></ProtectedRoute>} />
+              <Route path="/save/protected" element={<ProtectedRoute><SaveProtected /></ProtectedRoute>} />
+              <Route path="/invest" element={<ProtectedRoute><Invest /></ProtectedRoute>} />
+              <Route path="/invest/us-stocks" element={<ProtectedRoute><InvestUSStocks /></ProtectedRoute>} />
+              <Route path="/invest/us-stocks/:mint" element={<ProtectedRoute><InvestStockDetails /></ProtectedRoute>} />
+              <Route path="/invest/private-market" element={<ProtectedRoute><InvestPrivateMarket /></ProtectedRoute>} />
+              <Route path="/invest/private-market/:id" element={<ProtectedRoute><InvestPrivateMarketDetails /></ProtectedRoute>} />
+              <Route path="/buy-usdc" element={<ProtectedRoute><BuyUSDC /></ProtectedRoute>} />
+              <Route path="/buy-usdc/naira" element={<ProtectedRoute><BuyUSDCNaira /></ProtectedRoute>} />
+              <Route path="/referrals" element={<ProtectedRoute><Referrals /></ProtectedRoute>} />
 
-            <div className="flex flex-col items-center gap-4 pt-1">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                {isOnline ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" aria-hidden="true" />
-                ) : (
-                  <span className="inline-block h-2 w-2 rounded-full bg-amber-600 dark:bg-amber-400" aria-hidden="true" />
-                )}
-                <span>
-                  {isOnline
-                    ? "Connecting automatically..."
-                    : "Waiting for internet connection"}
-                </span>
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-full px-5 inline-flex items-center gap-1.5"
-                onClick={() => window.location.reload()}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Refresh app
-              </Button>
-            </div>
-          </div>
-        </main>
-      ) : (
-        <QueryClientProvider client={queryClient}>
-          <TooltipProvider>
-            <Toaster />
-            <Sonner />
-            <BrowserRouter>
-              <ScrollToTop />
-              <SessionExpiredModal
-                open={sessionExpired}
-                onOpenChange={setSessionExpired}
-                lockReason={lockReason}
-                warningSecondsLeft={warningSecondsLeft}
-                onStaySignedIn={staySignedIn}
-                onSignOutNow={signOutNow}
-              />
-              <Routes>
-                <Route path="/" element={<Index />} />
-                <Route path="/login" element={<Login />} />
-                <Route path="/home" element={<Home />} />
-                <Route path="/send" element={<Send />} />
-                <Route path="/send/wallet" element={<SendWallet />} />
-                <Route path="/send/bank" element={<SendBank />} />
-                <Route path="/save" element={<Save />} />
-                <Route path="/save/regular" element={<SaveRegular />} />
-                <Route path="/save/protected" element={<SaveProtected />} />
-                <Route path="/invest" element={<Invest />} />
-                <Route path="/invest/us-stocks" element={<InvestUSStocks />} />
-                <Route path="/invest/us-stocks/:mint" element={<InvestStockDetails />} />
-                <Route path="/invest/private-market" element={<InvestPrivateMarket />} />
-                <Route path="/invest/private-market/:id" element={<InvestPrivateMarketDetails />} />
-                <Route path="/send/bank/africa" element={<SendBankAfrica />} />
-                <Route path="/buy-usdc" element={<BuyUSDC />} />
-                <Route path="/buy-usdc/naira" element={<BuyUSDCNaira />} />
-                <Route path="/terms" element={<Terms />} />
-                <Route path="/privacy" element={<Privacy />} />
-                <Route path="/disclaimer" element={<Disclaimer />} />
-                <Route path="/about" element={<About />} />
-                <Route path="/referrals" element={<Referrals />} />
-                <Route path="/ai-guide" element={<AIGuide />} />
-                <Route path="/r/:slug" element={<ReferralRedirect />} />
-                {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </BrowserRouter>
-          </TooltipProvider>
-        </QueryClientProvider>
-      )}
+              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </TooltipProvider>
+      </QueryClientProvider>
     </ThemeProvider>
   );
 };
