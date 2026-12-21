@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useState, useEffect, useId, useMemo } from "react";
+import { useState, useEffect, useId, useMemo, useCallback, useRef } from "react";
 import {
   getRateByType,
   RateType,
@@ -133,60 +133,77 @@ const SendBankAfrica = () => {
     txHash?: string;
   } | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchWalletUsdcBalance = async () => {
-      setBalanceLoading(true);
+  const balanceRequestIdRef = useRef(0);
 
-      if (network === "arc") {
-        if (!evmAddress) {
-          if (isMounted) setWalletUsdcBalance(null);
-          if (isMounted) setBalanceLoading(false);
-          return;
+  const fetchWalletUsdcBalance = useCallback(async (forceRefresh = false) => {
+    const requestId = ++balanceRequestIdRef.current;
+    setBalanceLoading(true);
+    if (!forceRefresh) {
+      setWalletUsdcBalance(null);
+    }
+
+    if (network === "arc") {
+      if (!evmAddress) {
+        if (requestId === balanceRequestIdRef.current) {
+          setWalletUsdcBalance(null);
+          setBalanceLoading(false);
         }
-
-        try {
-          const client = getArcPublicClient();
-          const raw = await client.getBalance({
-            address: evmAddress as `0x${string}`,
-          });
-          if (isMounted) {
-            setWalletUsdcBalance(Number(formatEther(raw)));
-          }
-        } catch (err) {
-          console.error("[Offramp] Failed to fetch Arc USDC balance:", err);
-          if (isMounted) setWalletUsdcBalance(null);
-        } finally {
-          if (isMounted) setBalanceLoading(false);
-        }
-        return;
-      }
-
-      if (!solanaAddress) {
-        if (isMounted) setWalletUsdcBalance(null);
-        if (isMounted) setBalanceLoading(false);
         return;
       }
 
       try {
-        const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
-        const totalBalance = await fetchSolanaUsdcBalance(solanaAddress);
-        if (isMounted) {
-          setWalletUsdcBalance(totalBalance);
+        const client = getArcPublicClient();
+        const raw = await client.getBalance({
+          address: evmAddress as `0x${string}`,
+        });
+        if (requestId === balanceRequestIdRef.current) {
+          setWalletUsdcBalance(Number(formatEther(raw)));
         }
       } catch (err) {
-        console.error("[Offramp] Failed to fetch Solana wallet USDC balance:", err);
-        if (isMounted) setWalletUsdcBalance(null);
+        console.error("[Offramp] Failed to fetch Arc USDC balance:", err);
+        if (requestId === balanceRequestIdRef.current) {
+          setWalletUsdcBalance(null);
+        }
       } finally {
-        if (isMounted) setBalanceLoading(false);
+        if (requestId === balanceRequestIdRef.current) {
+          setBalanceLoading(false);
+        }
       }
-    };
+      return;
+    }
 
-    void fetchWalletUsdcBalance();
-    return () => {
-      isMounted = false;
-    };
+    if (!solanaAddress) {
+      if (requestId === balanceRequestIdRef.current) {
+        setWalletUsdcBalance(null);
+        setBalanceLoading(false);
+      }
+      return;
+    }
+
+    try {
+      const { fetchSolanaUsdcBalance } = await import("@/services/solanaRpc");
+      const totalBalance = await fetchSolanaUsdcBalance(solanaAddress, forceRefresh);
+      if (requestId === balanceRequestIdRef.current) {
+        setWalletUsdcBalance(totalBalance);
+      }
+    } catch (err) {
+      console.error("[Offramp] Failed to fetch Solana wallet USDC balance:", err);
+      if (requestId === balanceRequestIdRef.current) {
+        setWalletUsdcBalance(null);
+      }
+    } finally {
+      if (requestId === balanceRequestIdRef.current) {
+        setBalanceLoading(false);
+      }
+    }
   }, [network, solanaAddress, evmAddress]);
+
+  useEffect(() => {
+    void fetchWalletUsdcBalance(false);
+    return () => {
+      balanceRequestIdRef.current += 1;
+    };
+  }, [fetchWalletUsdcBalance]);
 
   useEffect(() => {
     const fetchBaseRate = async () => {
@@ -514,10 +531,12 @@ const SendBankAfrica = () => {
               }).finally(() => {
                 void invalidateTxHistory();
                 void invalidatePortfolioBalances();
+                void fetchWalletUsdcBalance(true);
               });
             } else {
               void invalidateTxHistory();
               void invalidatePortfolioBalances();
+              void fetchWalletUsdcBalance(true);
             }
           }
         } else {
@@ -718,10 +737,12 @@ const SendBankAfrica = () => {
               }).finally(() => {
                 void invalidateTxHistory();
                 void invalidatePortfolioBalances();
+                void fetchWalletUsdcBalance(true);
               });
             } else {
               void invalidateTxHistory();
               void invalidatePortfolioBalances();
+              void fetchWalletUsdcBalance(true);
             }
           }
         }

@@ -30,7 +30,7 @@ import Login from "./pages/Login";
 import AIGuide from "./pages/AIGuide";
 import ScrollToTop from "@/components/ScrollToTop";
 import { usePrivy, useSigners } from "@privy-io/react-auth";
-import { ShieldCheck, WifiOff, RefreshCw } from "lucide-react";
+import { Loader2, WifiOff, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSessionMonitor } from "@/hooks/useSessionMonitor";
@@ -106,36 +106,41 @@ const App = () => {
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="corre-theme">
       {!ready ? (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background via-background to-muted text-foreground px-4">
-          <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card/80 shadow-sm px-6 py-8 space-y-4 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mb-1">
-              {isOnline ? (
-                <ShieldCheck className="h-6 w-6" />
-              ) : (
-                <WifiOff className="h-6 w-6" />
-              )}
-            </div>
+        <main className="min-h-screen flex items-center justify-center bg-brand-bg text-foreground px-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 space-y-5 text-center">
+            {isOnline ? (
+              <img
+                src="/corre_logo.png"
+                alt="Corre"
+                className="h-10 w-10 mx-auto rounded-lg object-contain"
+              />
+            ) : (
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-border bg-muted text-foreground">
+                <WifiOff className="h-5 w-5" aria-hidden="true" />
+              </div>
+            )}
 
-            <div className="space-y-1">
-              <h1 className="text-lg font-semibold tracking-tight">
+            <div className="space-y-1.5">
+              <h1 className="font-serif text-3xl font-normal tracking-tight text-foreground">
                 {isOnline ? "Securing your session" : "You're offline"}
               </h1>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground leading-relaxed">
                 {isOnline
-                  ? "We're connecting to your Privy wallet and syncing balances. This usually takes just a moment."
-                  : "We couldn't reach our authentication service. Your funds remain safe on-chain – check your connection and try again."}
+                  ? "Connecting to your Privy wallet and syncing balances. This usually takes just a moment."
+                  : "We couldn't reach our authentication service. Your funds remain safe on-chain — check your connection and try again."}
               </p>
             </div>
 
-            <div className="flex flex-col items-center gap-3 pt-2">
+            <div className="flex flex-col items-center gap-4 pt-1">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="relative inline-flex h-3 w-3">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40 opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-primary" />
-                </span>
+                {isOnline ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" aria-hidden="true" />
+                ) : (
+                  <span className="inline-block h-2 w-2 rounded-full bg-amber-600 dark:bg-amber-400" aria-hidden="true" />
+                )}
                 <span>
                   {isOnline
-                    ? "Auto-retrying connection"
+                    ? "Connecting automatically..."
                     : "Waiting for internet connection"}
                 </span>
               </div>
@@ -144,15 +149,15 @@ const App = () => {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="inline-flex items-center gap-1.5"
+                className="rounded-full px-5 inline-flex items-center gap-1.5"
                 onClick={() => window.location.reload()}
               >
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 Refresh app
               </Button>
             </div>
           </div>
-        </div>
+        </main>
       ) : (
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>

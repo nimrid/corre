@@ -46,28 +46,32 @@ export function SessionExpiredModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mb-2">
-            <span className="text-2xl font-bold">C</span>
-          </div>
-          <DialogTitle className="text-center">Session Timed Out</DialogTitle>
-          <DialogDescription className="text-center">
-            For your security, you were automatically logged out after 1 hour of inactivity. Log back in to continue.
+      <DialogContent className="sm:max-w-md rounded-2xl border-border bg-card p-6 sm:p-7">
+        <DialogHeader className="space-y-3">
+          <img
+            src="/corre_logo.png"
+            alt="Corre"
+            className="h-10 w-10 mx-auto rounded-lg object-contain"
+          />
+          <DialogTitle className="text-center font-serif text-2xl font-normal tracking-tight text-foreground">
+            Session timed out
+          </DialogTitle>
+          <DialogDescription className="text-center text-sm text-muted-foreground leading-relaxed">
+            For your security, you were signed out after 1 hour of inactivity. Reconnect to continue.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex gap-3 mt-4">
+        <div className="flex gap-3 mt-5">
           <Button
             type="button"
             variant="outline"
-            className="flex-1"
+            className="flex-1 rounded-full"
             onClick={() => onOpenChange(false)}
           >
             Not now
           </Button>
           <Button
             type="button"
-            className="flex-1"
+            className="flex-1 rounded-full"
             onClick={handleReconnect}
           >
             Reconnect
