@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WalletQRDialog } from "@/components/dashboard/WalletComponents";
 import type { WalletWithBalance } from "@/hooks/usePortfolioBalances";
 import type { WalletNetwork } from "@/utils/portfolioMath";
+import { truncateAddress } from "@/utils/moneyMovementHelpers";
 import { cn } from "@/lib/utils";
 
 export interface WalletsDrawerProps {
@@ -29,12 +30,6 @@ const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-function truncateAddress(address: string): string {
-  if (!address) return "";
-  if (address.length <= 14) return address;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
-}
 
 function formatWalletOrigin(wallet: WalletWithBalance): string {
   const networkName = wallet.network === "arc" ? "Arc" : "Solana";

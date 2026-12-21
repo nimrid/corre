@@ -422,11 +422,6 @@ const SendWallet = () => {
       return;
     }
 
-    console.log("Using wallet:", {
-      address: selectedSolanaWallet.address,
-      walletClientType: selectedSolanaWallet.walletClientType,
-    });
-
     try {
       setLoading(true);
 

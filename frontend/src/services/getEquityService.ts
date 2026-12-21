@@ -1221,8 +1221,7 @@ export interface JupiterSwapInstructionsResponse {
 }
 
 export function getJupiterApiKey(): string {
-  const envKey = (import.meta.env.VITE_JUP_API_KEY as string | undefined)?.trim();
-  return envKey || "7533d7b5-93c3-43ed-942e-08a8142c2dd4";
+  return (import.meta.env.VITE_JUP_API_KEY as string | undefined)?.trim() || "";
 }
 
 export function deserializeJupiterInstruction(ix: JupiterInstruction): TransactionInstruction {

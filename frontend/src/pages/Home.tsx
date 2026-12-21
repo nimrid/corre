@@ -23,6 +23,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { US_STOCK_TOKENS } from "@/config/usStockTokens";
 import { RWA_TOKENS } from "@/config/rwaTokens";
+import { truncateAddress } from "@/utils/moneyMovementHelpers";
 import {
   usePortfolioBalances,
   type WalletBalanceInput,
@@ -109,12 +110,6 @@ function formatShares(amount: number): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   });
-}
-
-function truncateAddress(address: string): string {
-  if (!address) return "";
-  if (address.length <= 14) return address;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
 function getSolanaWalletLabel(wallet: PrivyWalletLike): string {

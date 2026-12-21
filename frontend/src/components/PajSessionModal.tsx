@@ -61,7 +61,7 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
         return () => {
             cancelled = true;
         };
-    }, [isOpen]);
+    }, [isOpen, privyUserId, userEmail]);
 
     useEffect(() => {
         if (!isOpen) return;

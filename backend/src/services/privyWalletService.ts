@@ -555,8 +555,6 @@ function signPrivyRpcRequest(
     const serializedPayload = canonicalize(payloadToSign) as string;
     const payloadBuffer = Buffer.from(serializedPayload);
 
-    console.log(`[PrivyWallet] Signing payload for Privy RPC (expiry: ${expiryTimestamp}):`, serializedPayload.slice(0, 200));
-
     // Sign using crypto.sign() — produces DER-encoded ECDSA signature in base64
     const signatureBuffer = crypto.sign("sha256", payloadBuffer, privateKey);
     return signatureBuffer.toString("base64");

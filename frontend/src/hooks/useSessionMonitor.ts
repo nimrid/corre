@@ -25,7 +25,9 @@ export function useSessionMonitor() {
       lastWriteRef.current = now;
       try {
         localStorage.setItem(STORAGE_KEY, now.toString());
-      } catch {}
+      } catch {
+        // Ignore storage quota or private-mode errors
+      }
     }
   }, [authenticated]);
 
@@ -95,7 +97,9 @@ export function useSessionMonitor() {
       if (!localStorage.getItem(STORAGE_KEY)) {
         localStorage.setItem(STORAGE_KEY, now.toString());
       }
-    } catch {}
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
 
     // Track user input events
     const events = ["mousedown", "keydown", "touchstart", "scroll", "click"];

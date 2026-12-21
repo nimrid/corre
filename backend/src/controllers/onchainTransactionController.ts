@@ -4,8 +4,8 @@ const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const ARC_USDC_MINT = "0x3600000000000000000000000000000000000000".toLowerCase();
 
 function getArcRpcUrl(): string {
-  const rpc = process.env.VITE_ARC_RPC || process.env.ARC_RPC || "";
-  return rpc.replace(/^['"]|['"]$/g, "").trim() || "https://arc-mainnet.g.alchemy.com/v2/C5-LCLXSwlCEtsquSDPIj";
+  const rpc = process.env.ARC_RPC || process.env.VITE_ARC_RPC || "";
+  return rpc.replace(/^['"]|['"]$/g, "").trim();
 }
 
 interface AlchemyTransfer {

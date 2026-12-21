@@ -175,7 +175,7 @@ export function useTokenDetails(mint: string | undefined) {
       try {
         const [assetData, chartData] = await Promise.allSettled([
           fetchTokensAsset(mint),
-          fetchTokensPriceChart(mint, "1m", "24h"),
+          fetchTokensPriceChart(mint, { interval: "1m" }),
         ]);
 
         if (cancelled) return;
@@ -200,7 +200,7 @@ export function useTokenDetails(mint: string | undefined) {
       try {
         const [assetData, chartData] = await Promise.allSettled([
           fetchTokensAsset(mint),
-          fetchTokensPriceChart(mint, "1m", "24h"),
+          fetchTokensPriceChart(mint, { interval: "1m" }),
         ]);
         if (cancelled) return;
         if (assetData.status === "fulfilled" && assetData.value) {

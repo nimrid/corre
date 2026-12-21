@@ -552,7 +552,7 @@ export default function RwaTradeDialog({
       onTradeSuccess();
     } catch (err: unknown) {
       console.error("[RwaTradeDialog] Trade error:", err);
-      let rawMsg = err instanceof Error ? err.message : "Failed to execute transaction on Solana";
+      const rawMsg = err instanceof Error ? err.message : "Failed to execute transaction on Solana";
       let userFriendlyMsg = rawMsg;
 
       // Extract simulation logs if available

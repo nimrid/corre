@@ -15,7 +15,6 @@ import sunriseRoutes from "./routes/sunriseRoutes.js";
 import withdrawalRoutes from "./routes/withdrawalRoutes.js";
 import gasSponsorshipRoutes from "./routes/gasSponsorshipRoutes.js";
 import pajSessionRoutes from "./routes/pajSessionRoutes.js";
-import aiRoutes from "./routes/aiRoutes.js";
 import heliusWebhookRoutes from "./routes/heliusWebhook.js";
 import privyWebhookRoutes from "./routes/privyWebhook.js";
 import pajWebhookRoutes from "./routes/pajWebhook.js";
@@ -347,7 +346,6 @@ app.use("/sunrise", sunriseRoutes);
 app.use("/withdrawals", withdrawalRoutes);
 app.use("/gas-sponsorship", gasSponsorshipRoutes);
 app.use("/paj-session", pajSessionRoutes);
-app.use("/ai", aiRoutes);
 app.use("/admin", adminRoutes);
 app.use("/rpc", rpcRoutes);
 

@@ -8,6 +8,7 @@ import {
   type ActivityFilter,
   filterActivityCategory,
 } from "@/utils/portfolioMath";
+import { truncateAddress } from "@/utils/moneyMovementHelpers";
 
 export interface TransactionRow {
   id: number | string;
@@ -96,16 +97,10 @@ const formatVaultLabel = (value: string): string => {
   return value;
 };
 
-const shortenAddress = (addr: string): string => {
-  if (!addr) return "";
-  if (addr.length <= 16) return addr;
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-};
-
 const formatCounterparty = (address: string): string => {
   const labeled = formatVaultLabel(address);
   if (labeled.startsWith("0x") || labeled.length > 20) {
-    return shortenAddress(labeled);
+    return truncateAddress(labeled);
   }
   return labeled;
 };

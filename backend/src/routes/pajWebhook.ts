@@ -76,7 +76,6 @@ router.post("/", async (req: Request, res: Response) => {
     }
 
     console.log(`[PAJ Webhook] Received ${transactionType} update for order ${id}: ${status}`);
-    console.log("[PAJ Webhook] Payload:", JSON.stringify(payload, null, 2));
 
     try {
         if (transactionType === "ON_RAMP") {

@@ -45,7 +45,6 @@ const Navigation = () => {
 
     setAuthorizing(true);
     try {
-      console.log("Authorizing agent with signer ID:", import.meta.env.VITE_PRIVY_SIGNER_ID);
       await addSigners({
         address: (solWallet as any).address,
         signers: [{ signerId: import.meta.env.VITE_PRIVY_SIGNER_ID as string }],

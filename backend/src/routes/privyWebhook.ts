@@ -69,7 +69,7 @@ router.post("/privy/transactions", async (req: Request, res: Response) => {
   }
 
   const { type, data } = event;
-  console.log(`[Privy Webhook] Received event: ${type}`, data);
+  console.log(`[Privy Webhook] Received event: ${type} (tx: ${data?.transaction_id ?? data?.id ?? "unknown"})`);
 
   // ── Route to handler ───────────────────────────────────────────────────
   try {
