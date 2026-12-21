@@ -23,6 +23,8 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
   const getAccessTokenRef = useRef(getAccessToken);
   const onSessionLockedRef = useRef(options?.onSessionLocked);
   const lockingRef = useRef(false);
+  const warningOpenRef = useRef(false);
+  const prevAuthenticatedRef = useRef(authenticated);
 
   useEffect(() => {
     logoutRef.current = logout;
@@ -30,10 +32,15 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     onSessionLockedRef.current = options?.onSessionLocked;
   });
 
+  useEffect(() => {
+    warningOpenRef.current = warningSecondsLeft !== null;
+  }, [warningSecondsLeft]);
+
   const lockSession = useCallback(async (reason: SessionLockReason, broadcast = true) => {
     if (lockingRef.current) return;
     lockingRef.current = true;
 
+    warningOpenRef.current = false;
     setWarningSecondsLeft(null);
     setLockReason(reason);
     setSessionExpired(true);
@@ -71,11 +78,12 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     }
   }, []);
 
-  // Reset activity timestamp (used by user interaction and "Stay signed in" button)
+  // Explicit reset when user clicks "Stay signed in"
   const staySignedIn = useCallback(() => {
     if (!authenticated) return;
     const now = Date.now();
     lastWriteRef.current = now;
+    warningOpenRef.current = false;
     setWarningSecondsLeft(null);
     try {
       localStorage.setItem(STORAGE_ACTIVITY_KEY, now.toString());
@@ -84,10 +92,10 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     }
   }, [authenticated]);
 
-  // Record passive user activity (throttled) — ignored once pre-expiry warning is open
-  // so accidental mouse drift does not silently dismiss the security prompt
+  // Passive user activity (throttled) — ignored once pre-expiry warning is open
+  // so accidental mouse drift or clicks do not silently dismiss the security prompt
   const updateActivity = useCallback(() => {
-    if (!authenticated) return;
+    if (!authenticated || warningOpenRef.current) return;
     const now = Date.now();
     if (now - lastWriteRef.current > THROTTLE_MS) {
       lastWriteRef.current = now;
@@ -101,7 +109,7 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
 
   // Evaluate inactivity window & countdown
   const evaluateInactivity = useCallback(() => {
-    if (!authenticated) {
+    if (!authenticated || lockingRef.current) {
       setWarningSecondsLeft(null);
       return;
     }
@@ -130,10 +138,14 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     }
   }, [authenticated, lockSession]);
 
-  // Clear lock state automatically when user re-authenticates
+  // Clear lock state ONLY on a genuine false -> true re-authentication transition
   useEffect(() => {
-    if (authenticated && sessionExpired) {
+    const wasAuthenticated = prevAuthenticatedRef.current;
+    prevAuthenticatedRef.current = authenticated;
+
+    if (!wasAuthenticated && authenticated && sessionExpired && !lockingRef.current) {
       setSessionExpired(false);
+      warningOpenRef.current = false;
       setWarningSecondsLeft(null);
       const now = Date.now();
       lastWriteRef.current = now;
@@ -183,7 +195,7 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     return () => clearInterval(interval);
   }, [authenticated, lockSession]);
 
-  // 3. User inactivity tracking, cross-tab sync & wake-from-sleep check
+  // 3. User inactivity listeners, cross-tab sync & wake-from-sleep check (stable deps — no 1s churn)
   useEffect(() => {
     if (!authenticated) return;
 
@@ -212,6 +224,7 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
         const parsed = Number(e.newValue);
         if (Number.isFinite(parsed) && parsed > lastWriteRef.current) {
           lastWriteRef.current = parsed;
+          warningOpenRef.current = false;
           setWarningSecondsLeft(null);
         }
       }
@@ -221,18 +234,21 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     window.addEventListener("focus", evaluateInactivity);
     window.addEventListener("storage", handleStorage);
 
-    // Poll every 1s when warning countdown is active, every 15s otherwise
-    const tickMs = warningSecondsLeft !== null ? 1_000 : 15_000;
-    const interval = setInterval(evaluateInactivity, tickMs);
-
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, updateActivity));
       window.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", evaluateInactivity);
       window.removeEventListener("storage", handleStorage);
-      clearInterval(interval);
     };
-  }, [authenticated, updateActivity, evaluateInactivity, lockSession, warningSecondsLeft]);
+  }, [authenticated, updateActivity, evaluateInactivity, lockSession]);
+
+  // 4. Separate polling timer: 1s during active countdown, 15s otherwise
+  const isWarningOpen = warningSecondsLeft !== null;
+  useEffect(() => {
+    if (!authenticated) return;
+    const interval = setInterval(evaluateInactivity, isWarningOpen ? 1_000 : 15_000);
+    return () => clearInterval(interval);
+  }, [authenticated, isWarningOpen, evaluateInactivity]);
 
   return {
     sessionExpired,

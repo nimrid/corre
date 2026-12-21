@@ -127,20 +127,3 @@ All colors MUST be HSL.
   }
 }
 
-@layer utilities {
-  .gradient-text {
-    background: var(--gradient-primary);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-  
-  .glass-card {
-    @apply bg-card border border-border shadow-sm;
-  }
-  
-  .glow-effect {
-    box-shadow: var(--shadow-glow);
-  }
-}
-

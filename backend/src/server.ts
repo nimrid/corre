@@ -80,6 +80,8 @@ const corsOptions: cors.CorsOptions = {
     "Authorization",
     "x-privy-token",
     "x-user-token",
+    // PAJ Ramp session token for proxied /paj-ramp/* routes
+    "x-paj-token",
     // Solana web3.js RPC client header (sent by Connection on /rpc/solana)
     "solana-client",
     // Admin dashboard authentication

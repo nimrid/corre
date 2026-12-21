@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import { Lock, LogOut } from "lucide-react";
@@ -37,7 +36,7 @@ export function SessionExpiredModal({
   onSignOutNow,
   onReconnect,
 }: SessionExpiredModalProps) {
-  const { login, authenticated } = usePrivy();
+  const { login } = usePrivy();
   const navigate = useNavigate();
 
   const handleReconnect = () => {
@@ -53,13 +52,6 @@ export function SessionExpiredModal({
     onOpenChange(false);
     navigate("/", { replace: true });
   };
-
-  // Auto-dismiss once re-authenticated
-  useEffect(() => {
-    if (authenticated && open) {
-      onOpenChange(false);
-    }
-  }, [authenticated, open, onOpenChange]);
 
   // 1. Hard Lock Screen — completely obscures portfolio data; cannot be dismissed by clicking outside or pressing Escape
   if (open) {
