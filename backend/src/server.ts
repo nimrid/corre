@@ -4,7 +4,6 @@ import compression from "compression";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import dotenv from "dotenv";
-import { randomUUID } from "node:crypto";
 
 // Route modules
 import userRoutes from "./routes/userRoutes.js";
@@ -24,6 +23,7 @@ import privyWebhookRoutes from "./routes/privyWebhook.js";
 import pajWebhookRoutes from "./routes/pajWebhook.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import rpcRoutes from "./routes/rpcRoutes.js";
+import oauthRoutes, { handleOAuthRegister } from "./routes/oauthRoutes.js";
 
 // ── Schema bootstrap & DB pool
 import { runMigrations } from "./migrations.js";
@@ -254,92 +254,9 @@ app.get(authServerPaths, (req, res) => res.json(getAuthServerMetadata(req)));
 app.get(openIdPaths, (req, res) => res.json(getOpenIdMetadata(req)));
 app.get(protectedResourcePaths, (req, res) => res.json(getProtectedResourceMetadata(req)));
 
-// ── OAuth 2.0 Dynamic Client Registration (RFC 7591) ──────────────────────────
-// Claude (Desktop/web/Code) and ChatGPT/Codex are "DCR-only": on connect they
-// POST here to self-register and obtain a client_id. If this endpoint is missing
-// they hard-fail with "Automatic client registration isn't supported by … Edit
-// the connector and add an OAuth Client ID." There is no fallback in those
-// clients, so we must accept the registration.
-//
-// This is a stateless stub: we mint a client_id (and echo back the requested
-// metadata) without persisting it. Security does NOT rely on client_id here —
-// it relies on PKCE (S256) + the Privy token verification performed at
-// /oauth/token. Registration is deliberately open per the MCP OAuth model.
-const registrationPaths = [
-  "/oauth/register",
-  "/oauth/register/mcp",
-  "/mcp/oauth/register",
-];
-
-app.post(registrationPaths, (req, res) => {
-  const body = (req.body ?? {}) as Record<string, unknown>;
-
-  // RFC 7591: redirect_uris is REQUIRED for authorization_code clients. Echo the
-  // client's requested values back so the host binds to exactly what it sent
-  // (Claude/Codex use ephemeral http://localhost:<port>/callback URIs).
-  const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
-
-  const clientId = `mcp_${randomUUID().replace(/-/g, "")}`;
-  const nowSeconds = Math.floor(Date.now() / 1000);
-
-  res.status(201).json({
-    client_id: clientId,
-    // Public client (PKCE), no secret issued → omit client_secret entirely.
-    client_id_issued_at: nowSeconds,
-    redirect_uris: redirectUris,
-    grant_types: Array.isArray(body.grant_types) ? body.grant_types : ["authorization_code"],
-    response_types: Array.isArray(body.response_types) ? body.response_types : ["code"],
-    token_endpoint_auth_method: "none",
-    client_name: typeof body.client_name === "string" ? body.client_name : "MCP Client",
-    scope: typeof body.scope === "string" ? body.scope : "openid profile email",
-  });
-});
-
-// ── OAuth 2.0 Token Exchange Endpoint ─────────────────────────────────────────
-import { PrivyClient } from "@privy-io/server-auth";
-
-const privyTokenClient = (process.env.PRIVY_APP_ID && process.env.PRIVY_APP_SECRET)
-  ? new PrivyClient(process.env.PRIVY_APP_ID, process.env.PRIVY_APP_SECRET)
-  : null;
-
-app.post("/oauth/token", async (req, res) => {
-  const code = req.body?.code || req.body?.access_token;
-
-  if (!code || typeof code !== "string" || code.length < 10) {
-    res.status(400).json({ error: "Missing or invalid authorization code" });
-    return;
-  }
-
-  // Validate the token against Privy before issuing an access token.
-  if (privyTokenClient) {
-    try {
-      const claims = await privyTokenClient.verifyAuthToken(code);
-      if (!claims?.userId) {
-        res.status(401).json({ error: "Invalid or expired authorization token" });
-        return;
-      }
-    } catch (err) {
-      // Outside production, allow the dev API key through for local testing.
-      // In production the dev key is never accepted (no impersonation backdoor).
-      const devKey = process.env.MCP_DEV_API_KEY;
-      if (!(process.env.NODE_ENV !== "production" && devKey && code === devKey)) {
-        res.status(401).json({ error: "Token verification failed" });
-        return;
-      }
-    }
-  } else if (process.env.NODE_ENV === "production") {
-    // Fail closed: never issue tokens in production without a configured verifier.
-    console.error("[OAuth] PRIVY_APP_ID/PRIVY_APP_SECRET not configured — refusing to issue token in production.");
-    res.status(503).json({ error: "Authorization service unavailable" });
-    return;
-  }
-
-  res.json({
-    access_token: code,
-    token_type: "Bearer",
-    expires_in: 86400,
-  });
-});
+// ── OAuth 2.0 Routes (/oauth/authorize, /oauth/register, /oauth/code, /oauth/token) ─
+app.use("/oauth", oauthRoutes);
+app.post("/mcp/oauth/register", oauthLimiter, handleOAuthRegister);
 
 // ── Application routes ───────────────────────────────────────────────────────
 app.use("/users", apiLimiter, userRoutes);

@@ -1,4 +1,4 @@
-import { findStockToken, getStockDecimals } from "../../config/usStockTokens.js";
+import { findStockToken } from "../../config/usStockTokens.js";
 
 export interface LiveStockHolding {
   symbol: string;
@@ -30,7 +30,12 @@ export async function fetchLiveSolanaBalances(walletAddress: string): Promise<Li
 
   try {
     const { Connection, PublicKey } = await import("@solana/web3.js");
-    const rawRpc = process.env.VITE_SOLANA_RPC || process.env.VITE_HELIUS_RPC_URL || "https://api.mainnet-beta.solana.com";
+    const rawRpc =
+      process.env.SOLANA_RPC_URL ||
+      process.env.HELIUS_RPC_URL ||
+      process.env.VITE_SOLANA_RPC ||
+      process.env.VITE_HELIUS_RPC_URL ||
+      "https://api.mainnet-beta.solana.com";
     const rpcUrl = rawRpc.replace(/^['"]|['"]$/g, "").trim();
     const connection = new Connection(rpcUrl, "confirmed");
     const ownerPk = new PublicKey(walletAddress);
@@ -81,14 +86,14 @@ export async function fetchLiveSolanaBalances(walletAddress: string): Promise<Li
       rawStockHoldings.map(async (holding) => {
         try {
           const url = `https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(holding.mint)}`;
-          const res = await fetch(url, { headers });
+          const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
           if (res.ok) {
             const data: any = await res.json();
             const tokenData = Array.isArray(data) && data.length > 0 ? data[0] : null;
-            const usdPrice = typeof tokenData?.usdPrice === "number" ? tokenData.usdPrice : null;
-            if (usdPrice && usdPrice > 0) {
-              const pricePerShare = Number(usdPrice.toFixed(2));
-              const valueUsd = Number((holding.shares * pricePerShare).toFixed(2));
+            const rawPrice = typeof tokenData?.usdPrice === "number" ? tokenData.usdPrice : null;
+            if (rawPrice && rawPrice > 0) {
+              const valueUsd = Number((holding.shares * rawPrice).toFixed(2));
+              const pricePerShare = Number(rawPrice.toFixed(2));
               return {
                 symbol: holding.symbol,
                 name: holding.name,
