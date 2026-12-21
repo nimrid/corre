@@ -36,7 +36,7 @@ async function updateHoldingsSummary(
      VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
      ON CONFLICT (user_id, stock_mint)
      DO UPDATE SET
-       shares     = GREATEST(stock_holdings_summary.shares + EXCLUDED.shares, 0::numeric),
+       shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
        updated_at = NOW()`,
     [userId, stockMint, sharesDelta]
   );
@@ -188,22 +188,20 @@ export async function createStockPurchase(req: Request, res: Response) {
 
     const sharesDelta = body.sharesAmount ? parseFloat(body.sharesAmount) : 0;
 
-    // Insert trade record + update running holding total in parallel
-    await Promise.all([
-      client.query(
-        `INSERT INTO stock_purchases
-         (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
-          wallet_address, tx_signature, jupiter_request_id, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          userId, body.stockMint, body.stockSymbol ?? null, body.stockName ?? null,
-          body.usdcAmount, body.sharesAmount ?? null, body.walletAddress ?? null,
-          body.txSignature ?? null, body.jupiterRequestId ?? null,
-          body.source ?? "invest_buy",
-        ]
-      ),
-      updateHoldingsSummary(client, userId, body.stockMint, sharesDelta),
-    ]);
+    // Insert trade record + update running holding total sequentially on the same client
+    await client.query(
+      `INSERT INTO stock_purchases
+       (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
+        wallet_address, tx_signature, jupiter_request_id, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        userId, body.stockMint, body.stockSymbol ?? null, body.stockName ?? null,
+        body.usdcAmount, body.sharesAmount ?? null, body.walletAddress ?? null,
+        body.txSignature ?? null, body.jupiterRequestId ?? null,
+        body.source ?? "invest_buy",
+      ]
+    );
+    await updateHoldingsSummary(client, userId, body.stockMint, sharesDelta);
 
     await client.query("COMMIT");
 
@@ -244,21 +242,19 @@ export async function createStockSale(req: Request, res: Response) {
 
     const sharesDelta = body.sharesAmount ? -parseFloat(body.sharesAmount) : 0;
 
-    await Promise.all([
-      client.query(
-        `INSERT INTO stock_sales
-         (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
-          wallet_address, tx_signature, jupiter_request_id, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          userId, body.stockMint, body.stockSymbol ?? null, body.stockName ?? null,
-          body.usdcAmount, body.sharesAmount ?? null, body.walletAddress ?? null,
-          body.txSignature ?? null, body.jupiterRequestId ?? null,
-          body.source ?? "invest_sell",
-        ]
-      ),
-      updateHoldingsSummary(client, userId, body.stockMint, sharesDelta),
-    ]);
+    await client.query(
+      `INSERT INTO stock_sales
+       (user_id, stock_mint, stock_symbol, stock_name, usdc_amount, shares_amount,
+        wallet_address, tx_signature, jupiter_request_id, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        userId, body.stockMint, body.stockSymbol ?? null, body.stockName ?? null,
+        body.usdcAmount, body.sharesAmount ?? null, body.walletAddress ?? null,
+        body.txSignature ?? null, body.jupiterRequestId ?? null,
+        body.source ?? "invest_sell",
+      ]
+    );
+    await updateHoldingsSummary(client, userId, body.stockMint, sharesDelta);
 
     await client.query("COMMIT");
     invalidateCache(`/stocks/history/${body.privyUserId}`);

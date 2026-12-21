@@ -126,53 +126,33 @@ export async function storePendingTransaction(tx: PendingTransaction): Promise<v
   pendingTransactionsMemory.set(tx.id, tx);
 }
 
-export async function getPendingTransaction(id: string, ownerPrivyUserId?: string): Promise<PendingTransaction | undefined> {
-  if (id) {
-    let tx: PendingTransaction | undefined;
+export async function getPendingTransaction(id: string, _ownerPrivyUserId?: string): Promise<PendingTransaction | null> {
+  if (!id) return null;
 
-    if (redisAvailable && redis) {
-      try {
-        const data = await redis.get(`pending_tx:${id}`);
-        if (data) tx = JSON.parse(data);
-      } catch (err) {
-        console.error("[PendingTx] Redis get failed, falling back to memory:", err);
-      }
-    }
+  let tx: PendingTransaction | undefined;
 
-    if (!tx) {
-      tx = pendingTransactionsMemory.get(id);
-    }
-
-    if (tx) {
-      if (Date.now() - tx.createdAt > PENDING_TX_TTL_MS) {
-        await deletePendingTransaction(id);
-        return undefined;
-      }
-      return tx;
+  if (redisAvailable && redis) {
+    try {
+      const data = await redis.get(`pending_tx:${id}`);
+      if (data) tx = JSON.parse(data);
+    } catch (err) {
+      console.error("[PendingTx] Redis get failed, falling back to memory:", err);
     }
   }
 
-  // Fallback: return the latest unexecuted pending tx within TTL for the owner.
-  // Redis fallback requires scanning; for performance, only scan in-memory here.
-  // Multi-instance users should use exact IDs.
-  const now = Date.now();
-  let latestTx: PendingTransaction | undefined = undefined;
+  if (!tx) {
+    tx = pendingTransactionsMemory.get(id);
+  }
 
-  for (const [, pending] of pendingTransactionsMemory) {
-    if (ownerPrivyUserId && pending.privyUserId !== ownerPrivyUserId) continue;
-    if (!pending.executed && (now - pending.createdAt < PENDING_TX_TTL_MS)) {
-      if (!latestTx || pending.createdAt > latestTx.createdAt) {
-        latestTx = pending;
-      }
+  if (tx) {
+    if (Date.now() - tx.createdAt > PENDING_TX_TTL_MS) {
+      await deletePendingTransaction(id);
+      return null;
     }
+    return tx;
   }
 
-  if (latestTx) {
-    console.log(`[PrivyWallet] Exact pending ID "${id}" not found. Falling back to active pending transaction "${latestTx.id}" (${latestTx.type}, $${latestTx.usdcAmount} USDC)`);
-    return latestTx;
-  }
-
-  return undefined;
+  return null;
 }
 
 export async function markTransactionExecuted(id: string): Promise<void> {
@@ -753,6 +733,9 @@ export async function checkGasSponsorship(
   }
 }
 
+// In-flight lock preventing concurrent execution / double-spend of the same pending tx ID
+const executingTransactions = new Set<string>();
+
 // ── Execute Pending Transaction ────────────────────────────────────────────────
 /**
  * Executes a previously prepared pending transaction.
@@ -762,37 +745,44 @@ export async function executePendingTransaction(
   transactionId: string,
   callerPrivyUserId?: string
 ): Promise<TransactionResult> {
-  const pending = await getPendingTransaction(transactionId, callerPrivyUserId);
-  if (!pending) {
-    return { success: false, error: "Transaction not found or expired. Please prepare a new transaction." };
+  if (!transactionId || executingTransactions.has(transactionId)) {
+    return { success: false, error: "This transaction is already being executed." };
   }
 
-  // 🔒 Ownership check: the caller executing the transaction must be the same
-  // authenticated user who prepared it. Prevents one user from broadcasting
-  // another user's pending transaction.
-  if (!callerPrivyUserId || pending.privyUserId !== callerPrivyUserId) {
-    return { success: false, error: "You are not authorized to execute this transaction." };
-  }
-
-  if (pending.executed) {
-    return { success: false, error: "This transaction has already been executed." };
-  }
-
-  // Validate amount limits.
-  // Stock sells are denominated in shares (usdcAmount is 0), so validate the
-  // share quantity instead of the USDC notional for that type.
-  if (pending.type === "stock_sell") {
-    if (!pending.sharesAmount || !isFinite(pending.sharesAmount) || pending.sharesAmount <= 0) {
-      return { success: false, error: "Invalid share amount. Please prepare a new sell order." };
-    }
-  } else {
-    const amountCheck = validateInChatAmount(pending.usdcAmount);
-    if (!amountCheck.valid) {
-      return { success: false, error: amountCheck.reason };
-    }
-  }
+  executingTransactions.add(transactionId);
+  let broadcastAttempted = false;
 
   try {
+    const pending = await getPendingTransaction(transactionId, callerPrivyUserId);
+    if (!pending) {
+      return { success: false, error: "Transaction not found or expired. Please prepare a new transaction." };
+    }
+
+    // 🔒 Ownership check: the caller executing the transaction must be the same
+    // authenticated user who prepared it. Prevents one user from broadcasting
+    // another user's pending transaction.
+    if (!callerPrivyUserId || pending.privyUserId !== callerPrivyUserId) {
+      return { success: false, error: "You are not authorized to execute this transaction." };
+    }
+
+    if (pending.executed) {
+      return { success: false, error: "This transaction has already been executed." };
+    }
+
+    // Validate amount limits.
+    // Stock sells are denominated in shares (usdcAmount is 0), so validate the
+    // share quantity instead of the USDC notional for that type.
+    if (pending.type === "stock_sell") {
+      if (!pending.sharesAmount || !isFinite(pending.sharesAmount) || pending.sharesAmount <= 0) {
+        return { success: false, error: "Invalid share amount. Please prepare a new sell order." };
+      }
+    } else {
+      const amountCheck = validateInChatAmount(pending.usdcAmount);
+      if (!amountCheck.valid) {
+        return { success: false, error: amountCheck.reason };
+      }
+    }
+
     // Ensure walletId is valid for Privy server signing
     if (!isValidPrivyWalletId(pending.walletId)) {
       const appBaseUrl = (
@@ -811,9 +801,14 @@ export async function executePendingTransaction(
 
     let txSignature: string;
 
+    const markBeforeBroadcast = async () => {
+      broadcastAttempted = true;
+      await markTransactionExecuted(transactionId);
+    };
+
     if (pending.type === "stock_buy" || pending.type === "stock_sell") {
       // Direct Jupiter V2 Order + Execute flow (exact match to frontend useTradeDialog.ts)
-      const stockResult = await executeJupiterStockOrder(pending);
+      const stockResult = await executeJupiterStockOrder(pending, markBeforeBroadcast);
       txSignature = stockResult.txSignature;
       if (stockResult.outAmountRaw) {
         pending.outAmountRaw = stockResult.outAmountRaw;
@@ -885,14 +880,13 @@ export async function executePendingTransaction(
       // Otherwise the user's wallet is the fee payer and Privy can sign + send in one call.
       if (feePayerAddress) {
         const userSignedTx = await signViaPrivy(pending.walletId, base64Tx);
+        await markBeforeBroadcast();
         txSignature = await coSignWithFeePayerAndBroadcast(userSignedTx);
       } else {
+        await markBeforeBroadcast();
         txSignature = await signAndSendViaPrivy(pending.walletId, base64Tx);
       }
     }
-
-    // Mark as executed
-    await markTransactionExecuted(transactionId);
 
     // Record in DB (fire-and-forget)
     recordTransaction(pending, txSignature).catch((err) =>
@@ -915,6 +909,12 @@ export async function executePendingTransaction(
       success: false,
       error: userFriendlyError,
     };
+  } finally {
+    // Only release the in-flight lock if we failed before attempting broadcast;
+    // once broadcast is attempted, keep the lock so a concurrent/retry call cannot double-spend.
+    if (!broadcastAttempted) {
+      executingTransactions.delete(transactionId);
+    }
   }
 }
 
@@ -1042,7 +1042,7 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
          VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
          ON CONFLICT (user_id, stock_mint)
          DO UPDATE SET
-           shares     = GREATEST(stock_holdings_summary.shares + EXCLUDED.shares, 0::numeric),
+           shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
            updated_at = NOW()`,
         [userId, stockMint, sharesDelta]
       );
@@ -1091,7 +1091,7 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
          VALUES ($1, $2, GREATEST($3::numeric, 0::numeric))
          ON CONFLICT (user_id, stock_mint)
          DO UPDATE SET
-           shares     = GREATEST(stock_holdings_summary.shares + EXCLUDED.shares, 0::numeric),
+           shares     = GREATEST(stock_holdings_summary.shares + $3::numeric, 0::numeric),
            updated_at = NOW()`,
         [userId, stockMint, sharesDelta]
       );
@@ -1124,7 +1124,8 @@ async function recordTransaction(pending: PendingTransaction, txSignature: strin
  * matching frontend `useTradeDialog.ts`.
  */
 export async function executeJupiterStockOrder(
-  pending: PendingTransaction
+  pending: PendingTransaction,
+  onBeforeBroadcast?: () => Promise<void>
 ): Promise<{ txSignature: string; outAmountRaw?: string; requestId?: string }> {
   const isBuy = pending.type === "stock_buy";
   const stockMint = pending.stockMint || "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB";
@@ -1139,7 +1140,7 @@ export async function executeJupiterStockOrder(
     rawAmount = Math.round((pending.sharesAmount || 1) * (10 ** decimals));
   }
 
-  const apiKey = (process.env.VITE_JUP_API_KEY || process.env.JUPITER_API_KEY || "7533d7b5-93c3-43ed-942e-08a8142c2dd4").trim();
+  const apiKey = (process.env.JUP_API_KEY || process.env.VITE_JUP_API_KEY || "").trim();
   const headers: Record<string, string> = {};
   if (apiKey) {
     headers["x-api-key"] = apiKey;
@@ -1185,6 +1186,9 @@ export async function executeJupiterStockOrder(
   // 2. Sign transaction with user's Privy wallet (server-side signing)
   const signedBase64 = await signViaPrivy(pending.walletId, unsignedTx);
 
+  // Mark executed right before broadcast
+  await onBeforeBroadcast?.();
+
   // 3. Execute order on Jupiter (exact frontend match)
   const execRes = await fetch("https://api.jup.ag/swap/v2/execute", {
     method: "POST",
@@ -1222,12 +1226,7 @@ export async function executeJupiterStockOrder(
 
 // ── UUID Generator ─────────────────────────────────────────────────────────────
 export function generateTransactionId(): string {
-  // Simple UUID v4 without external deps
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+  return crypto.randomUUID();
 }
 
 /**

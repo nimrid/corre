@@ -28,6 +28,7 @@ import Referrals from "./pages/Referrals";
 import Login from "./pages/Login";
 import AIGuide from "./pages/AIGuide";
 import ScrollToTop from "@/components/ScrollToTop";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { usePrivy, useSigners } from "@privy-io/react-auth";
 import { useEffect } from "react";
@@ -106,7 +107,8 @@ const App = () => {
         <TooltipProvider>
           <Toaster />
           <Sonner />
-          <BrowserRouter>
+          <ErrorBoundary>
+            <BrowserRouter>
             <ScrollToTop />
             <SessionExpiredModal
               open={sessionExpired}
@@ -148,7 +150,8 @@ const App = () => {
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </BrowserRouter>
+            </BrowserRouter>
+          </ErrorBoundary>
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import { RefreshCw, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ interface ProtectedRouteProps {
  */
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { ready, authenticated } = usePrivy();
+  const location = useLocation();
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
@@ -131,6 +132,19 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   }
 
   if (!authenticated) {
+    const returnTarget = `${location.pathname}${location.search}`;
+    if (
+      returnTarget.startsWith("/") &&
+      !returnTarget.startsWith("//") &&
+      location.pathname !== "/" &&
+      !returnTarget.startsWith("/login")
+    ) {
+      try {
+        sessionStorage.setItem("corre_return_to", returnTarget);
+      } catch {
+        // Ignore storage errors in private browsing
+      }
+    }
     return <Navigate to="/" replace />;
   }
 

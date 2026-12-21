@@ -217,7 +217,11 @@ export const rampTools: MCPTool[] = [
       const estimatedNaira = Math.floor(Math.max(0, usdcAmount - platformFee) * rate);
 
       if (bankId && accountNumber) {
-        const webhookUrl = `${process.env.BACKEND_URL || process.env.APP_URL || 'http://localhost:3001'}/webhook/paj-ramp`;
+        const baseWebhookUrl = `${process.env.BACKEND_URL || process.env.APP_URL || 'http://localhost:3001'}/webhook/paj-ramp`;
+        const webhookSecret = (process.env.PAJ_WEBHOOK_SECRET || "").trim();
+        const webhookUrl = webhookSecret
+          ? `${baseWebhookUrl}?secret=${encodeURIComponent(webhookSecret)}`
+          : baseWebhookUrl;
         
         let bankName = "Unknown Bank";
         let accountName = "Unknown Account";

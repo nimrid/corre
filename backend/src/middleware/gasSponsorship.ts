@@ -261,8 +261,8 @@ export async function checkCircuitBreaker(): Promise<{
     };
   } catch (err) {
     console.error("Error checking circuit breaker:", err);
-    // Fail open - allow transactions if we can't check
-    return { enabled: true };
+    // Fail closed - disable gas sponsorship if we can't verify circuit breaker state
+    return { enabled: false, reason: "Circuit breaker check failed" };
   }
 }
 

@@ -12,10 +12,6 @@ export async function getPajSessionToken(privyUserId: string, email?: string): P
         return result.rows[0].session_token;
     }
 
-    if (process.env.PAJ_SESSION_TOKEN) {
-        return process.env.PAJ_SESSION_TOKEN;
-    }
-
     throw new Error("PAJ session setup required. Please authenticate your PAJ session.");
 }
 

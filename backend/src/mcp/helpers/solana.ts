@@ -73,7 +73,7 @@ export async function fetchLiveSolanaBalances(walletAddress: string): Promise<Li
     usdcBalance = Number(usdcBalance.toFixed(2));
 
     // 3. Fetch real-time prices for stock holdings from Jupiter in parallel
-    const apiKey = (process.env.VITE_JUP_API_KEY || process.env.JUPITER_API_KEY || "7533d7b5-93c3-43ed-942e-08a8142c2dd4").trim();
+    const apiKey = (process.env.JUP_API_KEY || process.env.VITE_JUP_API_KEY || "").trim();
     const headers: Record<string, string> = {};
     if (apiKey) headers["x-api-key"] = apiKey;
 

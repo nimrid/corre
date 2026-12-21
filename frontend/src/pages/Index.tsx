@@ -15,7 +15,24 @@ const Index = () => {
 
   useEffect(() => {
     if (ready && authenticated) {
-      navigate("/home");
+      let destination = "/home";
+      try {
+        const returnTo = sessionStorage.getItem("corre_return_to");
+        if (returnTo) {
+          sessionStorage.removeItem("corre_return_to");
+          if (
+            returnTo.startsWith("/") &&
+            !returnTo.startsWith("//") &&
+            returnTo !== "/" &&
+            !returnTo.startsWith("/login")
+          ) {
+            destination = returnTo;
+          }
+        }
+      } catch {
+        // Ignore storage errors in private browsing
+      }
+      navigate(destination, { replace: true });
     }
   }, [ready, authenticated, navigate]);
 

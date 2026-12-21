@@ -51,7 +51,7 @@ async function resolveUserPajToken(req: Request): Promise<string | null> {
   if (req.privyUserId) {
     try {
       const result = await pool.query(
-        `SELECT session_token, expires_at FROM paj_sessions WHERE privy_user_id = $1`,
+        `SELECT session_token, expires_at FROM paj_user_sessions WHERE privy_user_id = $1 AND (is_active = true OR is_active IS NULL)`,
         [req.privyUserId],
       );
       const row = result.rows[0];
@@ -128,6 +128,34 @@ router.post("/verify", requirePrivyAuth, async (req: Request, res: Response) => 
 
   try {
     const verified = await verify(email, otp, device, businessKey);
+    if (req.privyUserId && verified?.token) {
+      const rawActive = verified.isActive as unknown;
+      const isActiveBool =
+        typeof rawActive === "boolean"
+          ? rawActive
+          : rawActive == null
+            ? true
+            : !["false", "0", "inactive"].includes(String(rawActive).trim().toLowerCase());
+      const parsedExpiresAt =
+        verified.expiresAt && !Number.isNaN(Date.parse(verified.expiresAt))
+          ? new Date(verified.expiresAt).toISOString()
+          : null;
+      await pool.query(
+        `INSERT INTO paj_user_sessions (
+           privy_user_id, email, session_token, expires_at, is_active,
+           otp, otp_pending, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, NULL, FALSE, NOW(), NOW())
+         ON CONFLICT (privy_user_id) DO UPDATE SET
+           email         = COALESCE(EXCLUDED.email, paj_user_sessions.email),
+           session_token = EXCLUDED.session_token,
+           expires_at    = COALESCE(EXCLUDED.expires_at, paj_user_sessions.expires_at),
+           is_active     = EXCLUDED.is_active,
+           otp           = NULL,
+           otp_pending   = FALSE,
+           updated_at    = NOW()`,
+        [req.privyUserId, verified.recipient || email, verified.token, parsedExpiresAt, isActiveBool],
+      );
+    }
     res.json(verified);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "Failed to verify OTP" });

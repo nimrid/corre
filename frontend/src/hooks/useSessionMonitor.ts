@@ -181,13 +181,12 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
       try {
         if (getAccessTokenRef.current) {
           const token = await getAccessTokenRef.current();
-          if (!token) {
+          if (navigator.onLine && !token) {
             void lockSession("unauthorized", true);
           }
         }
       } catch (error) {
-        console.error("[useSessionMonitor] Token check failed:", error);
-        void lockSession("unauthorized", true);
+        console.warn("[useSessionMonitor] Token check failed (transient):", error);
       }
     };
 
@@ -208,6 +207,8 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     } catch {
       // Ignore storage errors
     }
+
+    evaluateInactivity();
 
     const events = ["mousedown", "keydown", "touchstart", "scroll", "click"];
     events.forEach((evt) => window.addEventListener(evt, updateActivity, { passive: true }));

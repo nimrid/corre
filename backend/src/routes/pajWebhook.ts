@@ -68,12 +68,9 @@ router.post("/", async (req: Request, res: Response) => {
         return res.status(400).json({ error: "Invalid payload: id and status are required strings" });
     }
 
-    // Respond 200 now so PAJ doesn't retry on slow DB writes
-    res.status(200).json({ received: true });
-
     if (!KNOWN_TRANSACTION_TYPES.has(transactionType)) {
         console.warn(`[PAJ Webhook] Unknown transactionType: ${transactionType} — ignoring payload.`);
-        return;
+        return res.status(200).json({ received: true });
     }
 
     console.log(`[PAJ Webhook] Received ${transactionType} update for order ${id}: ${status}`);
@@ -93,7 +90,8 @@ router.post("/", async (req: Request, res: Response) => {
                        rate           = COALESCE(EXCLUDED.rate,           paj_onramp_orders.rate),
                        fee            = COALESCE(EXCLUDED.fee,            paj_onramp_orders.fee),
                        raw_payload    = EXCLUDED.raw_payload,
-                       updated_at     = NOW()`,
+                       updated_at     = NOW()
+                 WHERE paj_onramp_orders.status NOT IN ('COMPLETED', 'FAILED')`,
                 [
                     id,
                     payload.accountNumber ?? "",
@@ -124,7 +122,8 @@ router.post("/", async (req: Request, res: Response) => {
                        rate        = COALESCE(EXCLUDED.rate,        paj_offramp_orders.rate),
                        fee         = COALESCE(EXCLUDED.fee,         paj_offramp_orders.fee),
                        raw_payload = EXCLUDED.raw_payload,
-                       updated_at  = NOW()`,
+                       updated_at  = NOW()
+                 WHERE paj_offramp_orders.status NOT IN ('COMPLETED', 'FAILED')`,
                 [
                     id,
                     payload.accountNumber ?? "",
@@ -140,8 +139,11 @@ router.post("/", async (req: Request, res: Response) => {
             );
             console.log(`[PAJ Webhook] Off-Ramp order ${id} updated to ${status}`);
         }
+
+        return res.status(200).json({ received: true });
     } catch (err) {
         console.error("[PAJ Webhook] DB error or schema mismatch:", err);
+        return res.status(500).json({ error: "Internal server error" });
     }
 });
 

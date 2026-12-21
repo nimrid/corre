@@ -330,10 +330,23 @@ const SendWallet = () => {
             await selectedEvmWallet.switchChain(arc.id);
           } catch (switchErr: unknown) {
             console.warn("[SendWallet] Notice switching to Arc:", switchErr);
+            setError(
+              "Unable to switch to the Arc network. Transfer cancelled to protect your funds.",
+            );
+            return;
           }
         }
 
         const provider = await selectedEvmWallet.getEthereumProvider();
+        const currentChainId = Number(
+          await provider.request({ method: "eth_chainId" }),
+        );
+        if (currentChainId !== arc.id) {
+          setError(
+            "Unable to switch to the Arc network. Transfer cancelled to protect your funds.",
+          );
+          return;
+        }
 
         const txHash = (await provider.request({
           method: "eth_sendTransaction",

@@ -71,7 +71,9 @@ export const apiFetch = async (
   });
 
   // Dispatch custom event on 401 so session monitor can trigger reconnect modal
-  if (response.status === 401) {
+  // Skip PAJ Ramp endpoints: an expired PAJ token must not log the user out of Privy
+  const normalisedPath = path.startsWith("/") ? path : `/${path}`;
+  if (response.status === 401 && !normalisedPath.startsWith("/paj-ramp")) {
     window.dispatchEvent(
       new CustomEvent("api:unauthorized", { detail: { status: 401 } }),
     );

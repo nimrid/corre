@@ -106,6 +106,7 @@ const SendBankAfrica = () => {
   const [confirmBankId, setConfirmBankId] = useState<string>("");
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [creatingOrder, setCreatingOrder] = useState(false);
+  const creatingOrderRef = useRef(false);
   const [orderError, setOrderError] = useState("");
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState("");
@@ -411,7 +412,32 @@ const SendBankAfrica = () => {
 
   // Called when user confirms the order
   const handleConfirmOrder = async () => {
+    if (creatingOrder || creatingOrderRef.current) return;
     if (!confirmAccount) return;
+
+    const activeArcWallet =
+      network === "arc"
+        ? getEmbeddedConnectedWallet(evmWallets) || evmWallets[0]
+        : null;
+    const activeSolanaWallet =
+      network === "solana"
+        ? solanaWallets.find(
+            (w) =>
+              (w as any).walletClientType === "solana" ||
+              (w as any).chainType === "solana"
+          ) || solanaWallets[0]
+        : null;
+
+    if (network === "arc" && !activeArcWallet?.address) {
+      setOrderError("No wallet connected for this network.");
+      return;
+    }
+    if (network === "solana" && !activeSolanaWallet?.address) {
+      setOrderError("No wallet connected for this network.");
+      return;
+    }
+
+    creatingOrderRef.current = true;
     setCreatingOrder(true);
     setOrderError("");
     try {
@@ -503,292 +529,297 @@ const SendBankAfrica = () => {
       // ── On-chain transfer of USDC to PAJ deposit address ──
       try {
         if (network === "arc") {
-          const selectedEvmWallet = getEmbeddedConnectedWallet(evmWallets) || evmWallets[0];
+          const arcWallet = activeArcWallet!;
+          console.log("[Offramp] Sending Arc USDC from wallet:", arcWallet.address, "to deposit address:", order.address);
 
-          if (!selectedEvmWallet?.address) {
-            console.warn("[Offramp] No Arc EVM wallet found. Please transfer manually.");
-          } else {
-            console.log("[Offramp] Sending Arc USDC from wallet:", selectedEvmWallet.address, "to deposit address:", order.address);
-
-            // Switch to Arc network if needed
-            if (selectedEvmWallet.chainId !== `eip155:${arc.id}`) {
-              try {
-                await selectedEvmWallet.switchChain(arc.id);
-              } catch (switchErr: unknown) {
-                console.warn("[Offramp] Notice switching to Arc:", switchErr);
-              }
-            }
-
-            const provider = await selectedEvmWallet.getEthereumProvider();
-            const rawWei = parseEther(amountUSDC.trim());
-
-            const txHash = (await provider.request({
-              method: "eth_sendTransaction",
-              params: [
-                {
-                  from: selectedEvmWallet.address,
-                  to: order.address,
-                  value: `0x${rawWei.toString(16)}`,
-                },
-              ],
-            })) as string;
-
-            console.log("[Offramp] Arc USDC transaction broadcast! Hash:", txHash);
-
-            // Wait for confirmation via dedicated Arc RPC
+          // Switch to Arc network if needed and verify active chainId before signing
+          if (arcWallet.chainId !== `eip155:${arc.id}`) {
             try {
-              const publicClient = getArcPublicClient();
-              await publicClient.waitForTransactionReceipt({
-                hash: txHash as `0x${string}`,
-              });
-              console.log("[Offramp] Arc transaction confirmed on-chain!");
-            } catch (receiptErr) {
-              console.warn("[Offramp] Arc waitForTransactionReceipt timed out:", receiptErr);
+              await arcWallet.switchChain(arc.id);
+            } catch (switchErr: unknown) {
+              console.warn("[Offramp] Failed switching to Arc:", switchErr);
+              setOrderError("Please switch your wallet to the Arc network before sending.");
+              return;
             }
+          }
 
-            setCreatedOrder({
-              accountNumber: confirmAccount?.accountNumber ?? "",
-              currency: "NGN",
-              amount: order.amount,
-              fiatAmount: order.fiatAmount,
-              rate: order.rate,
-              fee: order.fee,
-              platformFee: dynamicFee,
-              network: "arc",
-              txHash,
+          const provider = await arcWallet.getEthereumProvider();
+          const currentChainId = Number(
+            await provider.request({ method: "eth_chainId" })
+          );
+          if (currentChainId !== arc.id) {
+            setOrderError("Please switch your wallet to the Arc network before sending.");
+            return;
+          }
+
+          const rawWei = parseEther(amountUSDC.trim());
+
+          const txHash = (await provider.request({
+            method: "eth_sendTransaction",
+            params: [
+              {
+                from: arcWallet.address,
+                to: order.address,
+                value: `0x${rawWei.toString(16)}`,
+              },
+            ],
+          })) as string;
+
+          console.log("[Offramp] Arc USDC transaction broadcast! Hash:", txHash);
+
+          // Wait for confirmation via dedicated Arc RPC
+          try {
+            const publicClient = getArcPublicClient();
+            await publicClient.waitForTransactionReceipt({
+              hash: txHash as `0x${string}`,
             });
+            console.log("[Offramp] Arc transaction confirmed on-chain!");
+          } catch (receiptErr) {
+            console.warn("[Offramp] Arc waitForTransactionReceipt timed out:", receiptErr);
+          }
 
-            if (user?.id) {
-              void apiFetch("/transactions", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  privyUserId: user.id,
-                  chainType: "arc",
-                  assetSymbol: "USDC",
-                  amount: order.amount.toString(),
-                  direction: "outgoing",
-                  txSignature: txHash || null,
-                  fromAddress: selectedEvmWallet.address,
-                  toAddress: order.address,
-                  source: "offramp",
-                }),
-              }).finally(() => {
-                void invalidateTxHistory();
-                void invalidatePortfolioBalances();
-                void fetchWalletUsdcBalance(true);
-              });
-            } else {
+          setCreatedOrder({
+            accountNumber: confirmAccount?.accountNumber ?? "",
+            currency: "NGN",
+            amount: order.amount,
+            fiatAmount: order.fiatAmount,
+            rate: order.rate,
+            fee: order.fee,
+            platformFee: dynamicFee,
+            network: "arc",
+            txHash,
+          });
+
+          if (user?.id) {
+            void apiFetch("/transactions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                privyUserId: user.id,
+                chainType: "arc",
+                assetSymbol: "USDC",
+                amount: order.amount.toString(),
+                direction: "outgoing",
+                txSignature: txHash || null,
+                fromAddress: arcWallet.address,
+                toAddress: order.address,
+                source: "offramp",
+              }),
+            }).finally(() => {
               void invalidateTxHistory();
               void invalidatePortfolioBalances();
               void fetchWalletUsdcBalance(true);
-            }
+            });
+          } else {
+            void invalidateTxHistory();
+            void invalidatePortfolioBalances();
+            void fetchWalletUsdcBalance(true);
           }
         } else {
           // Solana SPL USDC transfer
-          const selectedWallet = solanaWallets.find(w => (w as any).walletClientType === "solana" || (w as any).chainType === "solana") || solanaWallets[0];
+          const selectedWallet = activeSolanaWallet!;
+          console.log("[Offramp] Sending USDC transaction from wallet:", selectedWallet.address);
           
-          if (!selectedWallet?.address) {
-            console.warn("No Solana wallet found. Please transfer manually.");
-          } else {
-            console.log("[Offramp] Sending USDC transaction from wallet:", selectedWallet.address);
-            
-            const { Connection, PublicKey, Transaction, VersionedTransaction, TransactionMessage } = await import("@solana/web3.js");
-            const { getAssociatedTokenAddress, createTransferInstruction, createAssociatedTokenAccountInstruction } = await import("@solana/spl-token");
+          const { PublicKey, Transaction, VersionedTransaction, TransactionMessage } = await import("@solana/web3.js");
+          const { getAssociatedTokenAddress, createTransferInstruction, createAssociatedTokenAccountInstruction } = await import("@solana/spl-token");
 
-            const { getSolanaConnection } = await import("@/services/solanaRpc");
-            const connection = getSolanaConnection("mainnet-beta");
+          const { getSolanaConnection } = await import("@/services/solanaRpc");
+          const connection = getSolanaConnection("mainnet-beta");
 
-            const fromPubkey = new PublicKey(selectedWallet.address);
-            const toPubkey = new PublicKey(order.address);
+          const fromPubkey = new PublicKey(selectedWallet.address);
+          const toPubkey = new PublicKey(order.address);
 
-            const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+          const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
 
-            // IMPORTANT: Use user-specified amountUSDC
-            const amountNumber = Number(amountUSDC);
-            const usdcMint = new PublicKey(USDC_MINT);
-            
-            const fromTokenAccount = await getAssociatedTokenAddress(usdcMint, fromPubkey);
-            const toTokenAccount = await getAssociatedTokenAddress(usdcMint, toPubkey);
+          // IMPORTANT: Use user-specified amountUSDC
+          const amountNumber = Number(amountUSDC);
+          const usdcMint = new PublicKey(USDC_MINT);
+          
+          const fromTokenAccount = await getAssociatedTokenAddress(usdcMint, fromPubkey);
+          const toTokenAccount = await getAssociatedTokenAddress(usdcMint, toPubkey);
 
-            // 6 decimals for USDC on Solana
-            const rawAmount = Math.floor(amountNumber * 1_000_000);
+          // 6 decimals for USDC on Solana
+          const rawAmount = Math.floor(amountNumber * 1_000_000);
 
-            const instructions: any[] = [];
+          const instructions: any[] = [];
 
-            const toAccountInfo = await connection.getAccountInfo(toTokenAccount);
-            if (!toAccountInfo) {
-              instructions.push(
-                createAssociatedTokenAccountInstruction(fromPubkey, toTokenAccount, toPubkey, usdcMint)
-              );
-            }
-
+          const toAccountInfo = await connection.getAccountInfo(toTokenAccount);
+          if (!toAccountInfo) {
             instructions.push(
-              createTransferInstruction(fromTokenAccount, toTokenAccount, fromPubkey, rawAmount)
+              createAssociatedTokenAccountInstruction(fromPubkey, toTokenAccount, toPubkey, usdcMint)
             );
+          }
 
-            // Security: Strip CloseAccount instructions (discriminator 0x0a)
-            const filteredInstructions = instructions.filter((ix) => {
-              if (ix.data && ix.data.length > 0) {
-                return ix.data[0] !== 0x0a;
-              }
-              return true;
+          instructions.push(
+            createTransferInstruction(fromTokenAccount, toTokenAccount, fromPubkey, rawAmount)
+          );
+
+          // Security: Strip CloseAccount instructions (discriminator 0x0a)
+          const filteredInstructions = instructions.filter((ix) => {
+            if (ix.data && ix.data.length > 0) {
+              return ix.data[0] !== 0x0a;
+            }
+            return true;
+          });
+
+          // ── Gas sponsorship check ──
+          let useGasSponsorship = false;
+          let feePayerAddress = "";
+
+          try {
+            const eligibilityResponse = await apiFetch("/gas-sponsorship/check", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                privyUserId: user?.id,
+                amountUSD: Number(amountUSDC),
+              }),
             });
 
-            // ── Gas sponsorship check ──
-            let useGasSponsorship = false;
-            let feePayerAddress = "";
+            if (eligibilityResponse.ok) {
+              const eligibility = await eligibilityResponse.json();
 
-            try {
-              const eligibilityResponse = await apiFetch("/gas-sponsorship/check", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  privyUserId: user?.id,
-                  amountUSD: Number(amountUSDC),
-                }),
-              });
+              if (eligibility.allowed === false) {
+                setOrderError(eligibility.reason || "Transfer limit reached.");
+                return;
+              }
 
-              if (eligibilityResponse.ok) {
-                const eligibility = await eligibilityResponse.json();
-
-                if (eligibility.sponsorshipAllowed !== false && eligibility.feePayerAddress) {
-                  useGasSponsorship = true;
-                  feePayerAddress = eligibility.feePayerAddress;
-                  console.log("[Offramp] Gas sponsorship approved, fee payer:", feePayerAddress);
-                } else {
-                  console.log("[Offramp] Gas sponsorship not available:", eligibility.reason || "amount above limit");
-                }
+              if (eligibility.sponsorshipAllowed !== false && eligibility.feePayerAddress) {
+                useGasSponsorship = true;
+                feePayerAddress = eligibility.feePayerAddress;
+                console.log("[Offramp] Gas sponsorship approved, fee payer:", feePayerAddress);
               } else {
-                console.warn("[Offramp] Gas sponsorship check returned non-OK, falling back to user-pays");
+                console.log("[Offramp] Gas sponsorship not available:", eligibility.reason || "amount above limit");
               }
-            } catch (eligibilityError) {
-              console.warn("[Offramp] Gas sponsorship check failed, falling back to user-pays:", eligibilityError);
-            }
-
-            let signature = "";
-
-            if (useGasSponsorship) {
-              // Build a VersionedTransaction with the fee payer as the payer
-              const message = new TransactionMessage({
-                payerKey: new PublicKey(feePayerAddress),
-                recentBlockhash: blockhash,
-                instructions: filteredInstructions,
-              }).compileToV0Message();
-
-              const versionedTransaction = new VersionedTransaction(message);
-
-              // User signs (does NOT broadcast)
-              const signedTxResponse = await (selectedWallet as any).signTransaction({
-                transaction: versionedTransaction.serialize(),
-              });
-
-              const serializedTransaction = Buffer.from(signedTxResponse.signedTransaction).toString("base64");
-
-              // Send to backend for fee payer co-signing + broadcast
-              const sponsorRes = await apiFetch("/gas-sponsorship/sponsor-transaction", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ transaction: serializedTransaction }),
-              });
-
-              if (!sponsorRes.ok) {
-                let errText = await sponsorRes.text();
-                try {
-                  const errObj = JSON.parse(errText);
-                  errText = errObj.error || errText;
-                } catch (_e) {
-                  // ignore JSON parse error
-                }
-                throw new Error(`Sponsorship failed: ${errText}`);
-              }
-
-              const sponsorData = await sponsorRes.json();
-              signature = sponsorData.transactionHash;
-              console.log("[Offramp] Sponsored transaction sent:", signature);
             } else {
-              // Fallback: user pays gas fees
-              const transaction = new Transaction();
-              transaction.feePayer = fromPubkey;
-              transaction.recentBlockhash = blockhash;
-
-              for (const ix of filteredInstructions) {
-                transaction.add(ix);
-              }
-
-              const signedTxResponse = await selectedWallet.signTransaction({
-                transaction: transaction.serialize({ requireAllSignatures: false }),
-              });
-
-              signature = await connection.sendRawTransaction(signedTxResponse.signedTransaction);
+              console.warn("[Offramp] Gas sponsorship check returned non-OK, falling back to user-pays");
             }
+          } catch (eligibilityError) {
+            console.warn("[Offramp] Gas sponsorship check failed, falling back to user-pays:", eligibilityError);
+          }
 
-            // Wait for confirmation with a robust approach
-            try {
-              await connection.confirmTransaction(
-                {
-                  signature,
-                  blockhash,
-                  lastValidBlockHeight,
-                },
-                "confirmed"
-              );
-            } catch (confirmError: any) {
-              console.warn("[Offramp] Confirmation wait timed out or failed, checking status manually:", confirmError);
+          let signature = "";
 
-              const status = await connection.getSignatureStatus(signature);
-              const hasSucceeded =
-                status.value?.confirmationStatus === "confirmed" ||
-                status.value?.confirmationStatus === "finalized";
+          if (useGasSponsorship) {
+            // Build a VersionedTransaction with the fee payer as the payer
+            const message = new TransactionMessage({
+              payerKey: new PublicKey(feePayerAddress),
+              recentBlockhash: blockhash,
+              instructions: filteredInstructions,
+            }).compileToV0Message();
 
-              if (!hasSucceeded && status.value?.err) {
-                throw new Error(`Transaction failed: ${JSON.stringify(status.value.err)}`);
-              }
+            const versionedTransaction = new VersionedTransaction(message);
 
-              if (!status.value) {
-                console.error("[Offramp] No status found for signature after timeout");
-              }
-            }
-
-            console.log("[Offramp] Transaction successfully completed:", signature);
-
-            setCreatedOrder({
-              accountNumber: confirmAccount?.accountNumber ?? "",
-              currency: "NGN",
-              amount: order.amount,
-              fiatAmount: order.fiatAmount,
-              rate: order.rate,
-              fee: order.fee,
-              platformFee: dynamicFee,
-              network: "solana",
-              txHash: signature,
+            // User signs (does NOT broadcast)
+            const signedTxResponse = await (selectedWallet as any).signTransaction({
+              transaction: versionedTransaction.serialize(),
             });
 
-            if (user?.id) {
-              void apiFetch("/transactions", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  privyUserId: user.id,
-                  chainType: "solana",
-                  assetSymbol: "USDC",
-                  amount: order.amount.toString(),
-                  direction: "outgoing",
-                  txSignature: signature || null,
-                  fromAddress: selectedWallet.address,
-                  toAddress: order.address,
-                  source: "offramp",
-                }),
-              }).finally(() => {
-                void invalidateTxHistory();
-                void invalidatePortfolioBalances();
-                void fetchWalletUsdcBalance(true);
-              });
-            } else {
+            const serializedTransaction = Buffer.from(signedTxResponse.signedTransaction).toString("base64");
+
+            // Send to backend for fee payer co-signing + broadcast
+            const sponsorRes = await apiFetch("/gas-sponsorship/sponsor-transaction", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ transaction: serializedTransaction }),
+            });
+
+            if (!sponsorRes.ok) {
+              let errText = await sponsorRes.text();
+              try {
+                const errObj = JSON.parse(errText);
+                errText = errObj.error || errText;
+              } catch (_e) {
+                // ignore JSON parse error
+              }
+              throw new Error(`Sponsorship failed: ${errText}`);
+            }
+
+            const sponsorData = await sponsorRes.json();
+            signature = sponsorData.transactionHash;
+            console.log("[Offramp] Sponsored transaction sent:", signature);
+          } else {
+            // Fallback: user pays gas fees
+            const transaction = new Transaction();
+            transaction.feePayer = fromPubkey;
+            transaction.recentBlockhash = blockhash;
+
+            for (const ix of filteredInstructions) {
+              transaction.add(ix);
+            }
+
+            const signedTxResponse = await selectedWallet.signTransaction({
+              transaction: transaction.serialize({ requireAllSignatures: false }),
+            });
+
+            signature = await connection.sendRawTransaction(signedTxResponse.signedTransaction);
+          }
+
+          // Wait for confirmation with a robust approach
+          try {
+            await connection.confirmTransaction(
+              {
+                signature,
+                blockhash,
+                lastValidBlockHeight,
+              },
+              "confirmed"
+            );
+          } catch (confirmError: any) {
+            console.warn("[Offramp] Confirmation wait timed out or failed, checking status manually:", confirmError);
+
+            const status = await connection.getSignatureStatus(signature);
+            const hasSucceeded =
+              status.value?.confirmationStatus === "confirmed" ||
+              status.value?.confirmationStatus === "finalized";
+
+            if (!hasSucceeded && status.value?.err) {
+              throw new Error(`Transaction failed: ${JSON.stringify(status.value.err)}`);
+            }
+
+            if (!status.value) {
+              console.error("[Offramp] No status found for signature after timeout");
+            }
+          }
+
+          console.log("[Offramp] Transaction successfully completed:", signature);
+
+          setCreatedOrder({
+            accountNumber: confirmAccount?.accountNumber ?? "",
+            currency: "NGN",
+            amount: order.amount,
+            fiatAmount: order.fiatAmount,
+            rate: order.rate,
+            fee: order.fee,
+            platformFee: dynamicFee,
+            network: "solana",
+            txHash: signature,
+          });
+
+          if (user?.id) {
+            void apiFetch("/transactions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                privyUserId: user.id,
+                chainType: "solana",
+                assetSymbol: "USDC",
+                amount: order.amount.toString(),
+                direction: "outgoing",
+                txSignature: signature || null,
+                fromAddress: selectedWallet.address,
+                toAddress: order.address,
+                source: "offramp",
+              }),
+            }).finally(() => {
               void invalidateTxHistory();
               void invalidatePortfolioBalances();
               void fetchWalletUsdcBalance(true);
-            }
+            });
+          } else {
+            void invalidateTxHistory();
+            void invalidatePortfolioBalances();
+            void fetchWalletUsdcBalance(true);
           }
         }
       } catch (txErr: any) {
@@ -796,11 +827,20 @@ const SendBankAfrica = () => {
         const txMsg = txErr?.message ?? "";
         const isCancelled = /reject|cancel|denied|refused|connect to wallet/i.test(txMsg);
         if (isCancelled) {
-          setOrderError("Cancelled transaction.");
-          setCreatingOrder(false);
+          setOrderError(
+            order?.id
+              ? `Transaction was cancelled so no USDC was sent (PAJ order ref: ${order.id}). You can retry when ready.`
+              : "Cancelled transaction. No USDC was sent from your wallet."
+          );
           return;
         }
-        // For non-cancellation errors, we still show order success and let the user manually send
+        const reason = txMsg ? ` (${txMsg})` : "";
+        setOrderError(
+          order?.id
+            ? `On-chain USDC transfer failed${reason}, so no funds were sent. Your PAJ order reference (${order.id}) was created — please retry.`
+            : `On-chain USDC transfer failed${reason}, so no funds were sent. Please retry.`
+        );
+        return;
       }
 
       setOrderSuccess(true);
@@ -827,6 +867,7 @@ const SendBankAfrica = () => {
       }
       setOrderError(pajMsg);
     } finally {
+      creatingOrderRef.current = false;
       setCreatingOrder(false);
     }
   };

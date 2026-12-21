@@ -39,6 +39,7 @@ import {
 dotenv.config();
 
 const app = express();
+app.set("trust proxy", 1);
 const port = process.env.PORT || 4000;
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
@@ -374,10 +375,19 @@ app.use(
 // ── Backward-compatible route aliases ────────────────────────────────────────
 // These preserve the original URL paths so the frontend doesn't need changes.
 import { getStockHistory, getStockHoldings, createStockPurchase, createStockSale } from "./controllers/stockController.js";
-app.get("/stock-history/:privyUserId", getStockHistory);
-app.get("/stock-holdings/:privyUserId", getStockHoldings);
-app.post("/stock-purchases", createStockPurchase);
-app.post("/stock-sales", createStockSale);
+import { validateBody } from "./lib/validate.js";
+import { cacheResponse } from "./lib/responseCache.js";
+import { StockTradeSchema } from "./schemas/index.js";
+import {
+  requirePrivyAuth,
+  requireMatchingBodyUser,
+  requireMatchingParamUser,
+} from "./middleware/privyAuth.js";
+
+app.get("/stock-history/:privyUserId", apiLimiter, requirePrivyAuth, requireMatchingParamUser("privyUserId"), cacheResponse(30_000), getStockHistory);
+app.get("/stock-holdings/:privyUserId", apiLimiter, requirePrivyAuth, requireMatchingParamUser("privyUserId"), cacheResponse(10_000), getStockHoldings);
+app.post("/stock-purchases", apiLimiter, requirePrivyAuth, validateBody(StockTradeSchema), requireMatchingBodyUser("privyUserId"), createStockPurchase);
+app.post("/stock-sales", apiLimiter, requirePrivyAuth, validateBody(StockTradeSchema), requireMatchingBodyUser("privyUserId"), createStockSale);
 
 import { processAutomatedBackgroundWithdrawalClaims } from "./services/privyWalletService.js";
 

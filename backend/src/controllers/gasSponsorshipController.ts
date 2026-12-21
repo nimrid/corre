@@ -152,6 +152,15 @@ export async function sponsorTransaction(req: Request, res: Response) {
       return res.status(503).json({ error: breaker.reason || "Gas sponsorship temporarily disabled" });
     }
 
+    if (req.privyUserId) {
+      const eligibility = await checkGasSponsorshipEligibility(req.privyUserId, 0);
+      if (!eligibility.allowed || !eligibility.sponsorshipAllowed) {
+        return res.status(403).json({
+          error: eligibility.reason || "Gas sponsorship not allowed",
+        });
+      }
+    }
+
     const { Keypair, VersionedTransaction, Connection } = await import("@solana/web3.js");
     const bs58 = (await import("bs58")).default;
 
@@ -191,15 +200,30 @@ export async function sponsorTransaction(req: Request, res: Response) {
       return res.status(403).json({ error: 'Invalid fee payer in transaction' });
     }
 
-    // Verify authorized actions (no funds transfer from fee payer)
+    // Verify authorized actions: reject ANY instruction where FEE_PAYER_ADDRESS
+    // appears as a writable/signer account in System, SPL Token, Token-2022, or ATA instructions.
+    const RESTRICTED_PROGRAMS = new Set([
+      "11111111111111111111111111111111", // System Program
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", // SPL Token
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", // Token-2022
+      "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", // Associated Token Account
+    ]);
+
     for (const instruction of message.compiledInstructions) {
-      const programId = accountKeys.get(instruction.programIdIndex);
-      if (programId && programId.toBase58() === '11111111111111111111111111111111') {
-        if (instruction.data[0] === 2) { // 2 = Transfer
-          const senderIndex = instruction.accountKeyIndexes[0];
-          const senderAddress = accountKeys.get(senderIndex);
-          if (senderAddress && senderAddress.toBase58() === FEE_PAYER_ADDRESS) {
-            return res.status(403).json({ error: 'Transaction attempts to transfer funds from fee payer' });
+      const programId = accountKeys.get(instruction.programIdIndex)?.toBase58();
+      if (programId && RESTRICTED_PROGRAMS.has(programId)) {
+        for (const keyIndex of instruction.accountKeyIndexes) {
+          if (keyIndex < 0 || keyIndex >= accountKeys.length) {
+            return res.status(400).json({ error: "Malformed instruction account index" });
+          }
+          const accountAddress = accountKeys.get(keyIndex)?.toBase58();
+          if (
+            accountAddress === FEE_PAYER_ADDRESS &&
+            (message.isAccountWritable(keyIndex) || message.isAccountSigner(keyIndex))
+          ) {
+            return res.status(403).json({
+              error: "Transaction attempts unauthorized use of fee payer account",
+            });
           }
         }
       }
@@ -219,7 +243,6 @@ export async function sponsorTransaction(req: Request, res: Response) {
     console.error('Error processing sponsored transaction:', error);
     return res.status(500).json({
       error: 'Failed to process transaction',
-      details: error.message
     });
   }
 }

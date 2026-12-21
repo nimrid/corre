@@ -91,7 +91,6 @@ export async function createSunriseQuote(req: Request, res: Response) {
     fromAmount,
     fromAddress,
     toAddress,
-    privyUserId,
     amountUSD,
     sponsorGas = true,
   } = req.body as {
@@ -100,10 +99,10 @@ export async function createSunriseQuote(req: Request, res: Response) {
     fromAmount: string;
     fromAddress?: string;
     toAddress?: string;
-    privyUserId?: string;
     amountUSD?: number;
     sponsorGas?: boolean;
   };
+  const privyUserId = req.privyUserId;
 
   try {
     // Check gas sponsorship eligibility when sponsorship is requested and wallet is provided
@@ -121,7 +120,7 @@ export async function createSunriseQuote(req: Request, res: Response) {
             privyUserId,
             typeof amountUSD === "number" && Number.isFinite(amountUSD) ? amountUSD : 0,
           );
-          if (!eligibility.allowed) {
+          if (!eligibility.allowed || eligibility.sponsorshipAllowed === false) {
             canSponsor = false;
             sponsorshipReason = eligibility.reason;
           }

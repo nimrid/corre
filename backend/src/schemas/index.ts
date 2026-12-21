@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+const FINITE_NUMERIC_RE = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+function isFiniteNumericString(value: string, allowZero: boolean): boolean {
+  const trimmed = value.trim();
+  if (!FINITE_NUMERIC_RE.test(trimmed)) return false;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && (allowZero ? num >= 0 : num > 0);
+}
+
 // ── User schemas ──────────────────────────────────────────────────────────────
 
 export const WalletInputSchema = z.object({
@@ -24,7 +33,13 @@ export const CreateTransactionSchema = z.object({
   privyUserId: z.string().min(1, "privyUserId is required"),
   chainType: z.string().min(1, "chainType is required"),
   assetSymbol: z.string().min(1, "assetSymbol is required"),
-  amount: z.string().min(1, "amount is required"),
+  amount: z
+    .string()
+    .trim()
+    .min(1, "amount is required")
+    .refine((v) => isFiniteNumericString(v, true), {
+      message: "amount must be a finite non-negative number string",
+    }),
   direction: z.enum(["incoming", "outgoing"] as const, {
     error: 'direction must be "incoming" or "outgoing"',
   }),
@@ -46,9 +61,10 @@ export const CreateSavingsSchema = z.object({
   }),
   usdcAmount: z
     .string()
+    .trim()
     .min(1, "usdcAmount is required")
-    .refine((v) => !isNaN(Number(v)) && Number(v) > 0, {
-      message: "usdcAmount must be a positive number string",
+    .refine((v) => isFiniteNumericString(v, false), {
+      message: "usdcAmount must be a finite positive number string",
     }),
   walletAddress: z.string().nullable().optional(),
   txSignature: z.string().nullable().optional(),
@@ -64,11 +80,19 @@ export const StockTradeSchema = z.object({
   stockName: z.string().nullable().optional(),
   usdcAmount: z
     .string()
+    .trim()
     .min(1, "usdcAmount is required")
-    .refine((v) => !isNaN(Number(v)) && Number(v) > 0, {
-      message: "usdcAmount must be a positive number string",
+    .refine((v) => isFiniteNumericString(v, false), {
+      message: "usdcAmount must be a finite positive number string",
     }),
-  sharesAmount: z.string().nullable().optional(),
+  sharesAmount: z
+    .string()
+    .trim()
+    .refine((v) => isFiniteNumericString(v, true), {
+      message: "sharesAmount must be a finite non-negative number string",
+    })
+    .nullable()
+    .optional(),
   walletAddress: z.string().nullable().optional(),
   txSignature: z.string().nullable().optional(),
   jupiterRequestId: z.string().nullable().optional(),

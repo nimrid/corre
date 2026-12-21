@@ -20,10 +20,10 @@ export const sendWeeklyYieldEmails = inngest.createFunction(
           },
         });
         const data = (await res.json()) as { regular?: { apy?: number } };
-        return data?.regular?.apy ?? 5;
+        return data?.regular?.apy ?? 0.05;
       } catch (err) {
         console.error("Failed to fetch APY from Lulo", err);
-        return 5; // Fallback APY
+        return 0.05; // Fallback APY (5.00%)
       }
     });
 

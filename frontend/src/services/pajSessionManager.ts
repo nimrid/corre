@@ -101,7 +101,7 @@ export async function upsertRemoteSession(
 export function getStoredOtp(email: string | undefined): string | null {
     if (!email) return null;
     try {
-        return localStorage.getItem(getOtpStorageKey(email));
+        return sessionStorage.getItem(getOtpStorageKey(email));
     } catch (error) {
         console.error('Error reading stored OTP:', error);
         return null;
@@ -110,7 +110,7 @@ export function getStoredOtp(email: string | undefined): string | null {
 
 export function storeOtp(email: string, otp: string): void {
     try {
-        localStorage.setItem(getOtpStorageKey(email), otp);
+        sessionStorage.setItem(getOtpStorageKey(email), otp);
     } catch (error) {
         console.error('Error storing OTP:', error);
     }
@@ -118,7 +118,7 @@ export function storeOtp(email: string, otp: string): void {
 
 export function clearStoredOtp(email: string): void {
     try {
-        localStorage.removeItem(getOtpStorageKey(email));
+        sessionStorage.removeItem(getOtpStorageKey(email));
     } catch (error) {
         console.error('Error clearing stored OTP:', error);
     }
@@ -160,9 +160,9 @@ export function getStoredSession(email: string): StoredSession | null {
         
         const session: StoredSession = JSON.parse(stored);
         
-        // Check if session is expired
+        // Check if session is expired or has an invalid expiration timestamp
         const expiresAt = new Date(session.expiresAt);
-        if (expiresAt < new Date()) {
+        if (Number.isNaN(expiresAt.getTime()) || expiresAt < new Date()) {
             console.log("PAJ session expired");
             clearSession(email);
             return null;
