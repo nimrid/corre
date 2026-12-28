@@ -365,6 +365,9 @@ export async function runMigrations(): Promise<void> {
     // PAJ offramp owner column (ownership check for MCP get_offramp_order_status)
     `ALTER TABLE paj_offramp_orders ADD COLUMN IF NOT EXISTS privy_user_id TEXT`,
 
+    // PAJ user KYC verification flag (never stores raw BVN/NIN)
+    `ALTER TABLE paj_user_sessions ADD COLUMN IF NOT EXISTS kyc_verified BOOLEAN NOT NULL DEFAULT FALSE`,
+
     // Wallets Privy wallet ID column (maps privy_transactions.wallet_id back to users)
     `ALTER TABLE wallets ADD COLUMN IF NOT EXISTS privy_wallet_id TEXT`,
 

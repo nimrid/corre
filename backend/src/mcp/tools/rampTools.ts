@@ -332,16 +332,34 @@ export const rampTools: MCPTool[] = [
         console.warn("Failed to fetch saved accounts for UI enrichment:", err);
       }
 
-      const order = await createOfframp(context.verifiedUser.privyUserId, {
-        bank: finalBankInstId,
-        accountNumber,
-        currency: Currency.NGN,
-        amount: usdcAmount,
-        mint: USDC_MINT,
-        chain: Chain.SOLANA,
-        webhookURL: webhookUrl,
-        fee: platformFee,
-      });
+      let order: Awaited<ReturnType<typeof createOfframp>>;
+      try {
+        order = await createOfframp(context.verifiedUser.privyUserId, {
+          bank: finalBankInstId,
+          accountNumber,
+          currency: Currency.NGN,
+          amount: usdcAmount,
+          mint: USDC_MINT,
+          chain: Chain.SOLANA,
+          webhookURL: webhookUrl,
+          fee: platformFee,
+        });
+      } catch (err: any) {
+        const msg = String(err?.response?.data?.message || err?.message || "Failed to create PAJ offramp order");
+        if (/\b(kyc|bvn|nin|identity\s*verif|verify\s*your\s*identity)/i.test(msg)) {
+          const kycUrl = `${context.getAppBaseUrl()}/send/bank/africa`;
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `PAJ Ramp requires one-time identity verification (BVN or NIN) before creating this withdrawal. For your security, please do not share your BVN/NIN in chat — complete verification directly in the Corre app: ${kycUrl}`,
+              },
+            ],
+          };
+        }
+        throw err;
+      }
 
       if (!isValidSolanaPubkey(order?.address)) {
         return {

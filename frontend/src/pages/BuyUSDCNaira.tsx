@@ -12,6 +12,7 @@ import type { OnrampOrder } from "paj_ramp";
 import { usePrivy, useWallets as useEvmWallets } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { PajSessionModal } from "@/components/PajSessionModal";
+import { PajKycModal, isPajKycError } from "@/components/PajKycModal";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,6 +74,8 @@ const BuyUSDCNaira = () => {
     handleSessionSuccess,
     handleModalClose,
   } = usePajSession();
+  const [isKycModalOpen, setIsKycModalOpen] = useState(false);
+  const [kycPajToken, setKycPajToken] = useState<string | null>(null);
 
   // Support URL param pre-selection (e.g. ?network=arc&amount=50000)
   useEffect(() => {
@@ -308,9 +311,15 @@ const BuyUSDCNaira = () => {
 
       if (!orderRes.ok) {
         const errData = await orderRes.json().catch(() => null);
-        throw new Error(
-          errData?.error || errData?.message || "Failed to create order. Please try again.",
-        );
+        const errMsg =
+          errData?.error || errData?.message || "Failed to create order. Please try again.";
+        if (isPajKycError(errData, errMsg)) {
+          setKycPajToken(token);
+          setIsKycModalOpen(true);
+          setOrderError("One-time BVN or NIN verification is required by PAJ Ramp before creating this order.");
+          return;
+        }
+        throw new Error(errMsg);
       }
 
       const newOrder = (await orderRes.json()) as OnrampOrder & {
@@ -833,6 +842,16 @@ const BuyUSDCNaira = () => {
             </div>
           </aside>
         </div>
+
+        <PajKycModal
+          isOpen={isKycModalOpen}
+          onClose={() => setIsKycModalOpen(false)}
+          pajToken={kycPajToken ?? sessionToken}
+          onSuccess={() => {
+            setOrderError("");
+            toast.success("Identity verified! Tap Continue to create your order.");
+          }}
+        />
       </div>
     </AppShell>
   );

@@ -11,8 +11,11 @@ import {
   createOnrampOrder,
   createOfframpOrder,
   getAllTransactions,
+  submitKyc,
   Currency,
   Chain,
+  IdType,
+  Country,
 } from "paj_ramp";
 import { cacheResponse } from "../lib/responseCache.js";
 import { requirePrivyAuth } from "../middleware/privyAuth.js";
@@ -228,6 +231,100 @@ router.post("/bank-accounts", requirePrivyAuth, async (req: Request, res: Respon
   }
 });
 
+const VALID_ID_TYPES = new Set<string>(Object.values(IdType));
+const VALID_COUNTRIES = new Set<string>(Object.values(Country));
+
+function extractPajErrorMessage(err: any, fallback: string): string {
+  const raw =
+    err?.response?.data?.message ??
+    err?.response?.data?.error ??
+    err?.message ??
+    fallback;
+  if (Array.isArray(raw)) return raw.join(", ");
+  return typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
+}
+
+function isPajKycRequiredError(message: string): boolean {
+  return /\b(kyc|bvn|nin|identity\s*verif|verify\s*your\s*identity|tier\s*limit)/i.test(
+    message,
+  );
+}
+
+router.get("/kyc/status", requirePrivyAuth, async (req: Request, res: Response) => {
+  if (!req.privyUserId) {
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `SELECT kyc_verified FROM paj_user_sessions WHERE privy_user_id = $1`,
+      [req.privyUserId],
+    );
+    res.json({ kycVerified: Boolean(result.rows[0]?.kyc_verified) });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to check KYC status" });
+  }
+});
+
+// Submit government-ID KYC (BVN/NIN) directly to PAJ Ramp. Never logs or stores raw ID numbers.
+router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
+  const token = await resolveUserPajToken(req);
+  if (!token) {
+    res.status(401).json({ error: "PAJ session token required" });
+    return;
+  }
+
+  const rawIdNumber = typeof req.body?.idNumber === "string" ? req.body.idNumber.trim() : "";
+  const rawIdType = typeof req.body?.idType === "string" ? req.body.idType.trim().toUpperCase() : "";
+  const rawCountry = typeof req.body?.country === "string" ? req.body.country.trim().toUpperCase() : "NG";
+
+  if (!VALID_ID_TYPES.has(rawIdType)) {
+    res.status(400).json({ error: "idType must be BVN or NIN" });
+    return;
+  }
+  if (!VALID_COUNTRIES.has(rawCountry)) {
+    res.status(400).json({ error: "Unsupported country code" });
+    return;
+  }
+  if (rawCountry === "NG" && !/^\d{11}$/.test(rawIdNumber)) {
+    res.status(400).json({ error: `${rawIdType} must be exactly 11 digits` });
+    return;
+  }
+  if (!/^[A-Za-z0-9-]{6,24}$/.test(rawIdNumber)) {
+    res.status(400).json({ error: "Please enter a valid government ID number" });
+    return;
+  }
+
+  try {
+    const result = await submitKyc(
+      token,
+      rawIdNumber,
+      rawIdType as IdType,
+      rawCountry as Country,
+    );
+
+    if (req.privyUserId) {
+      await pool.query(
+        `UPDATE paj_user_sessions
+            SET kyc_verified = TRUE, updated_at = NOW()
+          WHERE privy_user_id = $1`,
+        [req.privyUserId],
+      ).catch(() => {});
+    }
+
+    res.json({
+      message: result?.message || "KYC submitted successfully",
+      kycVerified: true,
+    });
+  } catch (err: any) {
+    const message = extractPajErrorMessage(err, "Failed to verify identity with PAJ Ramp");
+    const status = err?.response?.status && err.response.status >= 400 && err.response.status < 500
+      ? err.response.status
+      : 400;
+    res.status(status).json({ error: message });
+  }
+});
+
 // Server-computed fee onramp order
 router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Response) => {
   const token = await resolveUserPajToken(req);
@@ -304,7 +401,9 @@ router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Respons
 
     res.json({ ...order, serverFeeUsdc });
   } catch (err: any) {
-    res.status(502).json({ error: err?.message || "Failed to create on-ramp order" });
+    const message = extractPajErrorMessage(err, "Failed to create on-ramp order");
+    const kycRequired = isPajKycRequiredError(message);
+    res.status(kycRequired ? 403 : 502).json({ error: message, ...(kycRequired ? { kycRequired: true } : {}) });
   }
 });
 
@@ -373,7 +472,9 @@ router.post("/offramp-order", requirePrivyAuth, async (req: Request, res: Respon
 
     res.json({ ...order, serverFeeUsdc });
   } catch (err: any) {
-    res.status(502).json({ error: err?.message || "Failed to create off-ramp order" });
+    const message = extractPajErrorMessage(err, "Failed to create off-ramp order");
+    const kycRequired = isPajKycRequiredError(message);
+    res.status(kycRequired ? 403 : 502).json({ error: message, ...(kycRequired ? { kycRequired: true } : {}) });
   }
 });
 

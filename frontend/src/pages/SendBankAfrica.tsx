@@ -13,6 +13,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { cn } from "@/lib/utils";
 import { usePajSession } from "@/hooks/usePajSession";
 import { PajSessionModal } from "@/components/PajSessionModal";
+import { PajKycModal, isPajKycError } from "@/components/PajKycModal";
 import { usePrivy, useWallets as useEvmWallets, getEmbeddedConnectedWallet } from "@privy-io/react-auth";
 import { calculatePlatformFee, MARKUP_PERCENT, MIN_PLATFORM_FEE_USDC } from "@/utils/feeCalculator";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
@@ -55,6 +56,8 @@ const SendBankAfrica = () => {
     handleSessionSuccess,
     handleModalClose
   } = usePajSession();
+  const [isKycModalOpen, setIsKycModalOpen] = useState(false);
+  const [kycPajToken, setKycPajToken] = useState<string | null>(null);
 
   const initialQuery = useMemo(
     () => parseRampQueryParams(location.search || window.location.search || ""),
@@ -522,7 +525,15 @@ const SendBankAfrica = () => {
 
       if (!orderRes.ok) {
         const errData = await orderRes.json().catch(() => null);
-        throw new Error(errData?.error || errData?.message || "Failed to create order. Please try again.");
+        const errMsg =
+          errData?.error || errData?.message || "Failed to create order. Please try again.";
+        if (isPajKycError(errData, errMsg)) {
+          setKycPajToken(token);
+          setIsKycModalOpen(true);
+          setOrderError("One-time BVN or NIN verification is required by PAJ Ramp before sending to a Nigerian bank.");
+          return;
+        }
+        throw new Error(errMsg);
       }
 
       const order = (await orderRes.json()) as OfframpOrder & { serverFeeUsdc?: number };
@@ -1565,6 +1576,15 @@ const SendBankAfrica = () => {
             )}
           </DialogContent>
         </Dialog>
+
+        <PajKycModal
+          isOpen={isKycModalOpen}
+          onClose={() => setIsKycModalOpen(false)}
+          pajToken={kycPajToken ?? sessionToken}
+          onSuccess={() => {
+            setOrderError("");
+          }}
+        />
       </div>
     </AppShell>
   );
