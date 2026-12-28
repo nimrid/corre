@@ -35,19 +35,25 @@ export default defineConfig(({ mode }) => {
       injectRegister: null,
       includeAssets: [
         "robots.txt",
-        "placeholder.svg",
-        "corre_logo.png",
+        "sitemap.xml",
+        "og-image.png",
+        "apple-touch-icon.png",
         "corre_logo_192.png",
+        "corre_logo_512.png",
       ],
       manifest: {
-        name: "Corre - Earn DeFi Yields & Invest in Capital Markets",
+        id: "/",
+        name: "Corre — US Stocks, High-Yield Dollars & Private Markets",
         short_name: "Corre",
         description:
-          "Bridge DeFi and traditional finance. Earn yields and invest your USDC in stocks and bonds with Corre.",
+          "Own 190+ US stocks, African private markets, and high-yield USD savings in one calm app — with an AI co-pilot for ChatGPT and Claude.",
         start_url: "/",
+        scope: "/",
         display: "standalone",
-        background_color: "#020817",
-        theme_color: "#7C3AED",
+        orientation: "portrait-primary",
+        background_color: "#FAF8F5",
+        theme_color: "#402E25",
+        categories: ["finance"],
         icons: [
           {
             src: "/corre_logo_192.png",
@@ -56,10 +62,30 @@ export default defineConfig(({ mode }) => {
             purpose: "any",
           },
           {
-            src: "/corre_logo.png",
+            src: "/corre_logo_512.png",
             sizes: "512x512",
             type: "image/png",
             purpose: "any maskable",
+          },
+        ],
+        shortcuts: [
+          {
+            name: "Save & Earn USD",
+            short_name: "Save",
+            url: "/save",
+            icons: [{ src: "/corre_logo_192.png", sizes: "192x192", type: "image/png" }],
+          },
+          {
+            name: "US Stocks",
+            short_name: "Stocks",
+            url: "/invest/us-stocks",
+            icons: [{ src: "/corre_logo_192.png", sizes: "192x192", type: "image/png" }],
+          },
+          {
+            name: "Send Money",
+            short_name: "Send",
+            url: "/send",
+            icons: [{ src: "/corre_logo_192.png", sizes: "192x192", type: "image/png" }],
           },
         ],
       },

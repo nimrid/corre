@@ -13,9 +13,107 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#FAF8F5" />
-  <title>Corre DeFi - USDC Yields & Capital Markets Investment Platform</title>
+  <meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#090705" media="(prefers-color-scheme: dark)" />
+  <title>Corre — US Stocks, High-Yield Dollars &amp; Private Markets</title>
+  <meta name="description"
+    content="Own 190+ US stocks, African private markets, and high-yield USD savings in one calm app — with an AI co-pilot for ChatGPT and Claude, plus instant Naira ramps." />
+  <meta name="author" content="Corre" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://corre.bond/" />
 
+  <!-- PWA / Mobile App Meta -->
+  <meta name="application-name" content="Corre" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Corre" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Open Graph -->
+  <meta property="og:site_name" content="Corre" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://corre.bond/" />
+  <meta property="og:title" content="Corre — US Stocks, High-Yield Dollars &amp; Private Markets" />
+  <meta property="og:description" content="Own 190+ US stocks, African private markets, and high-yield USD savings in one calm app — with an AI co-pilot for ChatGPT and Claude." />
+  <meta property="og:image" content="https://corre.bond/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Corre — Own US stocks, high-yield dollars, and private markets in one calm app" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@corre_hq" />
+  <meta name="twitter:creator" content="@corre_hq" />
+  <meta name="twitter:title" content="Corre — US Stocks, High-Yield Dollars &amp; Private Markets" />
+  <meta name="twitter:description" content="Own 190+ US stocks, African private markets, and high-yield USD savings in one calm app — with an AI co-pilot for ChatGPT and Claude." />
+  <meta name="twitter:image" content="https://corre.bond/og-image.png" />
+  <meta name="twitter:image:alt" content="Corre — Global wealth and AI co-pilot app" />
+
+  <!-- Icons & Manifest -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/corre_logo_192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/corre_logo_512.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://corre.bond/#organization",
+        "name": "Corre",
+        "url": "https://corre.bond",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://corre.bond/corre_logo_512.png",
+          "width": 512,
+          "height": 512
+        },
+        "sameAs": [
+          "https://x.com/corre_hq"
+        ],
+        "description": "Global wealth and dollar savings platform for US stocks, high-yield USD vaults, African private markets, and AI-assisted portfolio management."
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://corre.bond/#website",
+        "name": "Corre",
+        "url": "https://corre.bond",
+        "publisher": {
+          "@id": "https://corre.bond/#organization"
+        }
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://corre.bond/#app",
+        "name": "Corre",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web, iOS, Android",
+        "url": "https://corre.bond",
+        "image": "https://corre.bond/og-image.png",
+        "description": "Own 190+ US stocks, African private markets, and high-yield USD savings in one calm app — with an AI co-pilot for ChatGPT and Claude.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "publisher": {
+          "@id": "https://corre.bond/#organization"
+        }
+      }
+    ]
+  }
+  </script>
+
+  <!-- OneSignal Web Push -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
     window.OneSignalDeferred = window.OneSignalDeferred || [];
@@ -28,66 +126,19 @@
       }
     });
   </script>
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    "name": "Corre",
-    "url": "https://corre.bond",
-    "logo": "https://hefafnsdx7xk1nzg.public.blob.vercel-storage.com/corre_logo_preview.png"
-  }
-  </script>
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "Corre",
-    "url": "https://corre.bond"
-  }
-  </script>
-
-  <meta name="description"
-    content="Corre DeFi is a platform to bridge Decentralized Finance and traditional capital markets. Earn USDC yields, save crypto, and invest in stocks and bonds on-chain. Not a traditional core bond fund." />
-  <meta name="author" content="Corre" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-
-  <meta property="og:site_name" content="Corre DeFi">
-  <meta property="og:title" content="Corre DeFi - USDC Yields & Capital Markets" />
-  <meta property="og:description" content="Corre DeFi is a platform to bridge Decentralized Finance and traditional capital markets. Earn USDC yields, save crypto, and invest in stocks and bonds on-chain. Not a traditional core bond fund." />
-  <meta property="og:url" content="https://corre.bond">
-  <meta property="og:type" content="website" />
-  <meta property="og:image" content="https://hefafnsdx7xk1nzg.public.blob.vercel-storage.com/corre_logo_preview.png" />
-
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:site" content="Corre" />
-  <meta name="twitter:image" content="https://hefafnsdx7xk1nzg.public.blob.vercel-storage.com/corre_logo_preview.png" />
-
-
-
-  <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="/corre_logo.png" />
-  <link rel="apple-touch-icon" href="/corre_logo.png" />
 </head>
 
 <body>
-  <div id="root">
-    <div style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0;">
-      <h1>Corre DeFi: USDC Yields & Capital Markets</h1>
-      <p>Corre is a Decentralized Finance (DeFi) platform designed to bridge the gap between traditional finance and crypto. Unlike a traditional "Core Bond" mutual fund, Corre allows users to earn yields on USDC and invest in real-world assets (RWA) like stocks and bonds directly on-chain.</p>
-      <h2>Features</h2>
-      <ul>
-        <li>Earn high-yield returns on USDC deposits.</li>
-        <li>Invest your crypto directly into US Stocks, Private Markets and Capital Markets.</li>
-        <li>Secure and transparent blockchain-based savings.</li>
-      </ul>
-      <p>Get started with Corre DeFi to maximize your crypto yields today.</p>
-    </div>
-  </div>
+  <div id="root"></div>
+  <noscript>
+    <main style="max-width: 680px; margin: 48px auto; padding: 0 20px; font-family: Inter, system-ui, sans-serif; color: #15100E; background: #FAF8F5;">
+      <h1>Corre — US Stocks, High-Yield Dollars &amp; Private Markets</h1>
+      <p>Own 190+ US stocks, African private markets, and high-yield USD savings in one calm app — with an AI co-pilot for ChatGPT and Claude, plus direct Naira ramps.</p>
+      <p>Please enable JavaScript to open the Corre web app.</p>
+    </main>
+  </noscript>
   <script type="module" src="/src/polyfills.ts"></script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
-
 
 </html>

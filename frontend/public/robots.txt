@@ -1,16 +1,20 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
 User-agent: *
 Allow: /
+Allow: /about
+Allow: /ai-guide
+Allow: /terms
+Allow: /privacy
+Allow: /disclaimer
+
+# Private authenticated app & API routes
+Disallow: /home
+Disallow: /send
+Disallow: /save
+Disallow: /invest
+Disallow: /buy-usdc
+Disallow: /referrals
+Disallow: /login
+Disallow: /r/
+Disallow: /api/
 
 Sitemap: https://corre.bond/sitemap.xml
