@@ -405,6 +405,26 @@ export async function runMigrations(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
        ON push_subscriptions (privy_user_id)`,
 
+    // ── Encrypted Government-ID KYC Records (AES-256-GCM at rest) ────────────
+    `CREATE TABLE IF NOT EXISTS user_kyc (
+       id              SERIAL PRIMARY KEY,
+       user_id         INTEGER REFERENCES users(id) ON DELETE CASCADE,
+       privy_user_id   TEXT NOT NULL UNIQUE,
+       id_type         TEXT NOT NULL,
+       country         TEXT NOT NULL,
+       id_number_enc   TEXT NOT NULL,
+       id_number_hash  TEXT NOT NULL UNIQUE,
+       id_last4        TEXT NOT NULL,
+       provider        TEXT NOT NULL DEFAULT 'paj_ramp',
+       status          TEXT NOT NULL DEFAULT 'VERIFIED',
+       verified_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+       created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+       updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     )`,
+
+    `CREATE INDEX IF NOT EXISTS idx_user_kyc_user_id
+       ON user_kyc (user_id)`,
+
     // Wallets Privy wallet ID column (maps privy_transactions.wallet_id back to users)
     `ALTER TABLE wallets ADD COLUMN IF NOT EXISTS privy_wallet_id TEXT`,
 

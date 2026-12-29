@@ -252,7 +252,7 @@ export function PajKycModal({
             <div className="rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-muted-foreground leading-relaxed">
               <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400 mt-0.5" />
               <p>
-                Submitted directly to PAJ Ramp over TLS. Corre never stores your BVN or NIN.
+                Encrypted at rest (AES-256) and verified via PAJ Ramp for compliance.
               </p>
             </div>
 

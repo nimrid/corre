@@ -23,6 +23,8 @@ import { cacheResponse } from "../lib/responseCache.js";
 import { requirePrivyAuth } from "../middleware/privyAuth.js";
 import { calculatePlatformFee } from "../config/feeConfig.js";
 import { pool } from "../db.js";
+import { resolveUserId } from "../lib/dbHelpers.js";
+import { encryptKycId, hashKycId } from "../lib/kycCrypto.js";
 import { sendNotification } from "../services/notificationService.js";
 
 const router = Router();
@@ -297,17 +299,45 @@ router.get("/kyc/status", requirePrivyAuth, async (req: Request, res: Response) 
     return;
   }
   try {
-    const result = await pool.query(
-      `SELECT kyc_verified FROM paj_user_sessions WHERE privy_user_id = $1`,
-      [req.privyUserId],
-    );
-    res.json({ kycVerified: Boolean(result.rows[0]?.kyc_verified) });
+    const [kycRes, sessionRes] = await Promise.all([
+      pool.query<{
+        id_type: string;
+        country: string;
+        id_last4: string;
+        status: string;
+        verified_at: string;
+      }>(
+        `SELECT id_type, country, id_last4, status, verified_at
+           FROM user_kyc
+          WHERE privy_user_id = $1
+          LIMIT 1`,
+        [req.privyUserId],
+      ),
+      pool.query<{ kyc_verified: boolean }>(
+        `SELECT kyc_verified FROM paj_user_sessions WHERE privy_user_id = $1`,
+        [req.privyUserId],
+      ),
+    ]);
+
+    const kycRow = kycRes.rows[0];
+    const verified =
+      kycRow?.status === "VERIFIED" || Boolean(sessionRes.rows[0]?.kyc_verified);
+
+    // Never return raw or encrypted government ID numbers to the frontend — only masked last 4 digits.
+    res.json({
+      kycVerified: verified,
+      idType: kycRow?.id_type ?? null,
+      country: kycRow?.country ?? null,
+      idLast4: kycRow?.id_last4 ?? null,
+      verifiedAt: kycRow?.verified_at ?? null,
+    });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || "Failed to check KYC status" });
   }
 });
 
-// Submit government-ID KYC (BVN/NIN) directly to PAJ Ramp. Never logs or stores raw ID numbers.
+// Submit government-ID KYC (BVN/NIN) to PAJ Ramp and persist AES-256-GCM encrypted record in `user_kyc`.
+// Never logs raw ID numbers and never returns them in API responses.
 router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
   const token = await resolveUserPajToken(req);
   if (!token) {
@@ -344,18 +374,46 @@ router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
       rawCountry as Country,
     );
 
+    const idLast4 = rawIdNumber.slice(-4);
+
     if (req.privyUserId) {
-      await pool
-        .query(
-          `INSERT INTO paj_user_sessions (privy_user_id, kyc_verified, updated_at)
-           VALUES ($1, TRUE, NOW())
-           ON CONFLICT (privy_user_id) DO UPDATE
-             SET kyc_verified = TRUE, updated_at = NOW()`,
-          [req.privyUserId],
-        )
-        .catch((dbErr) => {
-          console.error("[PAJ Ramp] Failed to persist KYC verification status:", dbErr);
-        });
+      const userId = await resolveUserId(req.privyUserId).catch(() => null);
+      const idNumberEnc = encryptKycId(rawIdNumber);
+      const idNumberHash = hashKycId(rawCountry, rawIdType, rawIdNumber);
+
+      await Promise.all([
+        pool
+          .query(
+            `INSERT INTO user_kyc
+               (user_id, privy_user_id, id_type, country, id_number_enc, id_number_hash, id_last4, provider, status, verified_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'paj_ramp', 'VERIFIED', NOW(), NOW())
+             ON CONFLICT (privy_user_id) DO UPDATE SET
+               user_id        = COALESCE(user_kyc.user_id, EXCLUDED.user_id),
+               id_type        = EXCLUDED.id_type,
+               country        = EXCLUDED.country,
+               id_number_enc  = EXCLUDED.id_number_enc,
+               id_number_hash = EXCLUDED.id_number_hash,
+               id_last4       = EXCLUDED.id_last4,
+               status         = 'VERIFIED',
+               verified_at    = NOW(),
+               updated_at     = NOW()`,
+            [userId, req.privyUserId, rawIdType, rawCountry, idNumberEnc, idNumberHash, idLast4],
+          )
+          .catch((dbErr) => {
+            console.error("[PAJ Ramp] Failed to persist encrypted user_kyc record:", dbErr?.message ?? dbErr);
+          }),
+        pool
+          .query(
+            `INSERT INTO paj_user_sessions (privy_user_id, kyc_verified, updated_at)
+             VALUES ($1, TRUE, NOW())
+             ON CONFLICT (privy_user_id) DO UPDATE
+               SET kyc_verified = TRUE, updated_at = NOW()`,
+            [req.privyUserId],
+          )
+          .catch((dbErr) => {
+            console.error("[PAJ Ramp] Failed to persist KYC verification status:", dbErr?.message ?? dbErr);
+          }),
+      ]);
 
       void sendNotification({
         privyUserId: req.privyUserId,
@@ -371,6 +429,9 @@ router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
     res.json({
       message: result?.message || "KYC submitted successfully",
       kycVerified: true,
+      idType: rawIdType,
+      country: rawCountry,
+      idLast4,
     });
   } catch (err: any) {
     const message = extractPajErrorMessage(err, "Failed to verify identity with PAJ Ramp");
