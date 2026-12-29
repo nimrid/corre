@@ -9,7 +9,15 @@ export type NotificationType =
   | "withdrawal_claimed"
   | "referral_reward"
   | "kyc_verified"
-  | "security_alert";
+  | "security_alert"
+  | "promotion";
+
+export interface NotificationChannels {
+  inApp?: boolean;
+  push?: boolean;
+  /** When true, always send email (even if push succeeded). When omitted, falls back to emailFallback. */
+  email?: boolean;
+}
 
 export interface SendNotificationInput {
   privyUserId: string;
@@ -22,6 +30,15 @@ export interface SendNotificationInput {
   dedupeKey?: string;
   /** Send a Resend email if the user has no active push subscription (default true). */
   emailFallback?: boolean;
+  /** Explicit per-channel overrides (used by admin broadcasts). */
+  channels?: NotificationChannels;
+}
+
+export interface NotificationDispatchResult {
+  inAppSaved: boolean;
+  pushDelivered: number;
+  emailSent: boolean;
+  skippedDuplicate: boolean;
 }
 
 let vapidConfigured = false;
@@ -99,7 +116,9 @@ function buildNotificationEmailHtml(title: string, body: string, actionUrl?: str
  *
  * Never throws — safe to invoke from webhooks and background workers.
  */
-export async function sendNotification(input: SendNotificationInput): Promise<void> {
+export async function sendNotification(
+  input: SendNotificationInput,
+): Promise<NotificationDispatchResult> {
   const {
     privyUserId,
     type,
@@ -109,37 +128,53 @@ export async function sendNotification(input: SendNotificationInput): Promise<vo
     metadata,
     dedupeKey,
     emailFallback = true,
+    channels,
   } = input;
 
-  if (!privyUserId || !title || !body) return;
+  const result: NotificationDispatchResult = {
+    inAppSaved: false,
+    pushDelivered: 0,
+    emailSent: false,
+    skippedDuplicate: false,
+  };
+
+  if (!privyUserId || !title || !body) return result;
+
+  const allowInApp = channels?.inApp ?? true;
+  const allowPush = channels?.push ?? true;
+  const explicitEmail = channels?.email;
 
   try {
     // 1. Persist in-app notification (idempotent when dedupeKey is provided)
-    const insertRes = await pool.query<{ id: number }>(
-      `INSERT INTO notifications
-         (privy_user_id, type, title, body, action_url, metadata, dedupe_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (dedupe_key) DO NOTHING
-       RETURNING id`,
-      [
-        privyUserId,
-        type,
-        title,
-        body,
-        actionUrl,
-        metadata ? JSON.stringify(metadata) : null,
-        dedupeKey ?? null,
-      ],
-    );
+    if (allowInApp) {
+      const insertRes = await pool.query<{ id: number }>(
+        `INSERT INTO notifications
+           (privy_user_id, type, title, body, action_url, metadata, dedupe_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (dedupe_key) DO NOTHING
+         RETURNING id`,
+        [
+          privyUserId,
+          type,
+          title,
+          body,
+          actionUrl,
+          metadata ? JSON.stringify(metadata) : null,
+          dedupeKey ?? null,
+        ],
+      );
 
-    if (insertRes.rows.length === 0) {
-      // Duplicate event (e.g. webhook retry) — already delivered
-      return;
+      if (insertRes.rows.length === 0) {
+        // Duplicate event (e.g. webhook retry or repeated campaignId) — already delivered
+        result.skippedDuplicate = true;
+        return result;
+      }
+      result.inAppSaved = true;
     }
 
     // 2. Native Web Push delivery
     let pushDeliveredCount = 0;
-    if (ensureVapidConfigured()) {
+    if (allowPush && ensureVapidConfigured()) {
       const subsRes = await pool.query<{
         id: number;
         endpoint: string;
@@ -188,9 +223,15 @@ export async function sendNotification(input: SendNotificationInput): Promise<vo
         );
       }
     }
+    result.pushDelivered = pushDeliveredCount;
 
-    // 3. Resend email fallback (e.g., iOS Safari users without installed PWA)
-    if (emailFallback && pushDeliveredCount === 0 && (process.env.RESEND_API_KEY || "").trim()) {
+    // 3. Resend email delivery (explicit opt-in for promos, or fallback when push didn't deliver)
+    const shouldSendEmail =
+      explicitEmail !== undefined
+        ? explicitEmail
+        : emailFallback && pushDeliveredCount === 0;
+
+    if (shouldSendEmail && (process.env.RESEND_API_KEY || "").trim()) {
       const userRes = await pool.query<{ email: string | null }>(
         `SELECT email FROM users WHERE privy_user_id = $1 LIMIT 1`,
         [privyUserId],
@@ -198,7 +239,7 @@ export async function sendNotification(input: SendNotificationInput): Promise<vo
       const email = userRes.rows[0]?.email?.trim();
       if (email) {
         const from = (process.env.RESEND_FROM_EMAIL || "Corre <notifications@corre.bond>").trim();
-        await resend.emails
+        const sendRes = await resend.emails
           .send({
             from,
             to: email,
@@ -206,12 +247,108 @@ export async function sendNotification(input: SendNotificationInput): Promise<vo
             html: buildNotificationEmailHtml(title, body, actionUrl),
           })
           .catch((err) => {
-            console.warn("[Notifications] Resend fallback failed:", err?.message ?? err);
+            console.warn("[Notifications] Resend delivery failed:", err?.message ?? err);
+            return null;
           });
+        if (sendRes && !sendRes.error) {
+          result.emailSent = true;
+        }
       }
     }
   } catch (err) {
     console.error("[Notifications] Failed to dispatch notification:", err);
   }
+
+  return result;
+}
+
+export interface BroadcastInput {
+  title: string;
+  body: string;
+  actionUrl?: string;
+  campaignId: string;
+  channels: {
+    inApp: boolean;
+    push: boolean;
+    email: boolean;
+  };
+  /** Optional single email or privyUserId for a safe pre-flight test send. */
+  testRecipient?: string;
+}
+
+export interface BroadcastSummary {
+  campaignId: string;
+  targetUsers: number;
+  inAppSaved: number;
+  pushDelivered: number;
+  emailsSent: number;
+  skippedDuplicates: number;
+}
+
+/**
+ * Broadcasts an admin announcement or promotion across selected channels in batches.
+ * Uses `promo:<campaignId>:<privyUserId>` as dedupeKey so retries never double-send.
+ */
+export async function broadcastNotification(
+  input: BroadcastInput,
+): Promise<BroadcastSummary> {
+  const { title, body, actionUrl = "/home", campaignId, channels, testRecipient } = input;
+
+  let userRows: { privy_user_id: string }[] = [];
+  if (testRecipient && testRecipient.trim()) {
+    const trimmed = testRecipient.trim();
+    const res = await pool.query<{ privy_user_id: string }>(
+      `SELECT privy_user_id FROM users
+        WHERE privy_user_id = $1 OR LOWER(email) = LOWER($1)
+        LIMIT 1`,
+      [trimmed],
+    );
+    userRows = res.rows;
+  } else {
+    const res = await pool.query<{ privy_user_id: string }>(
+      `SELECT privy_user_id FROM users ORDER BY created_at DESC`,
+    );
+    userRows = res.rows;
+  }
+
+  const summary: BroadcastSummary = {
+    campaignId,
+    targetUsers: userRows.length,
+    inAppSaved: 0,
+    pushDelivered: 0,
+    emailsSent: 0,
+    skippedDuplicates: 0,
+  };
+
+  const BATCH_SIZE = 20;
+  for (let i = 0; i < userRows.length; i += BATCH_SIZE) {
+    const batch = userRows.slice(i, i + BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map((u) =>
+        sendNotification({
+          privyUserId: u.privy_user_id,
+          type: "promotion",
+          title,
+          body,
+          actionUrl,
+          metadata: { campaignId },
+          dedupeKey: `promo:${campaignId}:${u.privy_user_id}`,
+          channels,
+        }),
+      ),
+    );
+
+    for (const r of results) {
+      if (r.skippedDuplicate) {
+        summary.skippedDuplicates += 1;
+      } else {
+        if (r.inAppSaved) summary.inAppSaved += 1;
+        summary.pushDelivered += r.pushDelivered;
+        if (r.emailSent) summary.emailsSent += 1;
+      }
+    }
+  }
+
+  return summary;
 }
 

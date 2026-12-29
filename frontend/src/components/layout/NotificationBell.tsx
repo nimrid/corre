@@ -9,6 +9,7 @@ import {
   Gift,
   AlertTriangle,
   ShieldCheck,
+  Sparkles,
   Loader2,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -34,6 +35,8 @@ function getNotificationIcon(type: AppNotification["type"]) {
       return <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />;
     case "referral_reward":
       return <Gift className="h-4 w-4 text-primary" />;
+    case "promotion":
+      return <Sparkles className="h-4 w-4 text-primary" />;
     default:
       return <ShieldCheck className="h-4 w-4 text-muted-foreground" />;
   }

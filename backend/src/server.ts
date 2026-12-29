@@ -30,13 +30,6 @@ import oauthRoutes, { handleOAuthRegister } from "./routes/oauthRoutes.js";
 import { runMigrations } from "./migrations.js";
 import { pool } from "./db.js";
 
-// Inngest
-import { serve } from "inngest/express";
-import { inngest } from "./inngest/client.js";
-import {
-  sendWeeklyYieldEmails,
-} from "./inngest/functions.js";
-
 // ── Environment ──────────────────────────────────────────────────────────────
 dotenv.config();
 
@@ -287,15 +280,6 @@ app.use("/rpc", rpcRoutes);
 // ── Third-party integration routes ───────────────────────────────────────────
 app.use("/api/webhooks", heliusWebhookRoutes);
 app.use("/webhook/paj-ramp", pajWebhookRoutes);
-app.use(
-  "/api/inngest",
-  serve({
-    client: inngest,
-    functions: [
-      sendWeeklyYieldEmails,
-    ],
-  })
-);
 
 // ── Backward-compatible route aliases ────────────────────────────────────────
 // These preserve the original URL paths so the frontend doesn't need changes.

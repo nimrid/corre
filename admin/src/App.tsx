@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { 
   Users, DollarSign, Shield, TrendingUp, AlertTriangle, 
   Wallet, ArrowRightLeft, LayoutDashboard, Settings, 
-  LogOut, Bell, Search, Menu, X, Briefcase
+  LogOut, Bell, Search, Menu, X, Briefcase, Megaphone, Send, CheckCircle2
 } from 'lucide-react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -64,7 +64,25 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [timeframe, setTimeframe] = useState<'daily' | 'monthly'>('daily');
-  const [currentView, setCurrentView] = useState<'overview' | 'users'>('overview');
+  const [currentView, setCurrentView] = useState<'overview' | 'users' | 'broadcast'>('overview');
+  const [audience, setAudience] = useState<{ totalUsers: number; pushSubscribers: number; emailableUsers: number } | null>(null);
+  const [promoTitle, setPromoTitle] = useState('');
+  const [promoBody, setPromoBody] = useState('');
+  const [promoActionUrl, setPromoActionUrl] = useState('/send/bank/africa');
+  const [promoCampaignId, setPromoCampaignId] = useState(() => `promo-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`);
+  const [promoChannels, setPromoChannels] = useState({ inApp: true, push: true, email: false });
+  const [promoTestRecipient, setPromoTestRecipient] = useState('');
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
+  const [broadcastError, setBroadcastError] = useState('');
+  const [broadcastResult, setBroadcastResult] = useState<{
+    campaignId: string;
+    targetUsers: number;
+    inAppSaved: number;
+    pushDelivered: number;
+    emailsSent: number;
+    skippedDuplicates: number;
+    wasTest: boolean;
+  } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [adminKey, setAdminKey] = useState<string>(() => {
     try {
@@ -136,7 +154,76 @@ function Dashboard() {
       };
       fetchUsers();
     }
+    if (currentView === 'broadcast') {
+      const fetchAudience = async () => {
+        try {
+          const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
+          const res = await fetch(`${apiUrl}/admin/notifications/audience`, {
+            headers: { 'x-admin-key': adminKey },
+          });
+          if (res.ok) {
+            setAudience(await res.json());
+          }
+        } catch (err) {
+          console.error("Failed to fetch notification audience:", err);
+        }
+      };
+      fetchAudience();
+    }
   }, [currentView, adminKey]);
+
+  const triggerBroadcast = async (isTest: boolean) => {
+    setBroadcastError('');
+    setBroadcastResult(null);
+
+    if (!promoTitle.trim() || !promoBody.trim()) {
+      setBroadcastError('Please enter both a title and a message.');
+      return;
+    }
+    if (isTest && !promoTestRecipient.trim()) {
+      setBroadcastError('Enter your email or Privy user ID in "Test recipient" first.');
+      return;
+    }
+    if (!isTest) {
+      const confirmed = window.confirm(
+        `Broadcast "${promoTitle.trim()}" to all ${audience?.totalUsers ?? ''} users?`
+      );
+      if (!confirmed) return;
+    }
+
+    setSendingBroadcast(true);
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
+      const res = await fetch(`${apiUrl}/admin/notifications/broadcast`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey,
+        },
+        body: JSON.stringify({
+          title: promoTitle.trim(),
+          body: promoBody.trim(),
+          actionUrl: promoActionUrl.trim() || '/home',
+          campaignId: isTest ? `${promoCampaignId.trim()}-test-${Date.now()}` : promoCampaignId.trim(),
+          channels: promoChannels,
+          ...(isTest ? { testRecipient: promoTestRecipient.trim() } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBroadcastError(data.error || 'Broadcast failed.');
+        return;
+      }
+      setBroadcastResult({ ...data, wasTest: isTest });
+      if (!isTest) {
+        setPromoCampaignId(`promo-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`);
+      }
+    } catch (err: any) {
+      setBroadcastError(err?.message || 'Network error while sending broadcast.');
+    } finally {
+      setSendingBroadcast(false);
+    }
+  };
 
   if (!adminKey) {
     return (
@@ -224,6 +311,13 @@ function Dashboard() {
           >
             <Users className="w-5 h-5" />
             <span className="font-medium">User Management</span>
+          </button>
+          <button 
+            onClick={() => { setCurrentView('broadcast'); setSidebarOpen(false); }}
+            className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all ${currentView === 'broadcast' ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/10' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
+          >
+            <Megaphone className="w-5 h-5" />
+            <span className="font-medium">Broadcasts</span>
           </button>
           <button className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-white/5 rounded-xl transition-all text-slate-400 hover:text-white">
             <ArrowRightLeft className="w-5 h-5" />
@@ -534,6 +628,176 @@ function Dashboard() {
                   </div>
                 </div>
               </>
+            )}
+
+            {currentView === 'broadcast' && (
+              <div className="space-y-6 max-w-3xl">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900">Broadcast Announcement</h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Send promotions, fee discounts, or product updates to users without touching code.
+                  </p>
+                </div>
+
+                {/* Audience reach summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                    <p className="text-xs font-medium text-slate-500">Total Users (In-App Bell)</p>
+                    <p className="text-2xl font-bold text-slate-900 mt-1">{audience ? audience.totalUsers.toLocaleString() : '...'}</p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                    <p className="text-xs font-medium text-slate-500">Phone / Browser Push</p>
+                    <p className="text-2xl font-bold text-emerald-600 mt-1">{audience ? audience.pushSubscribers.toLocaleString() : '...'}</p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                    <p className="text-xs font-medium text-slate-500">Email Reachable (Resend)</p>
+                    <p className="text-2xl font-bold text-indigo-600 mt-1">{audience ? audience.emailableUsers.toLocaleString() : '...'}</p>
+                  </div>
+                </div>
+
+                {/* Composer */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Title</label>
+                    <input
+                      type="text"
+                      maxLength={140}
+                      value={promoTitle}
+                      onChange={(e) => setPromoTitle(e.target.value)}
+                      placeholder="e.g. Weekend Offramp Discount — 50% Off Fees"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Message</label>
+                    <textarea
+                      rows={4}
+                      maxLength={1000}
+                      value={promoBody}
+                      onChange={(e) => setPromoBody(e.target.value)}
+                      placeholder="Cash out USD to your Nigerian bank account with reduced fees until Sunday midnight."
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Destination Page</label>
+                      <select
+                        value={promoActionUrl}
+                        onChange={(e) => setPromoActionUrl(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      >
+                        <option value="/send/bank/africa">Send to Bank (Offramp)</option>
+                        <option value="/buy-usdc/naira">Buy USDC with Naira (Onramp)</option>
+                        <option value="/save">Save &amp; Earn</option>
+                        <option value="/invest/us-stocks">US Stocks</option>
+                        <option value="/invest/private-market">Private Markets</option>
+                        <option value="/referrals">Referrals</option>
+                        <option value="/home">Home Portfolio</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Campaign ID (Deduplication)</label>
+                      <input
+                        type="text"
+                        value={promoCampaignId}
+                        onChange={(e) => setPromoCampaignId(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Delivery Channels</label>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={promoChannels.inApp}
+                          onChange={(e) => setPromoChannels((c) => ({ ...c, inApp: e.target.checked }))}
+                          className="rounded border-slate-300"
+                        />
+                        In-App Alerts Bell
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={promoChannels.push}
+                          onChange={(e) => setPromoChannels((c) => ({ ...c, push: e.target.checked }))}
+                          className="rounded border-slate-300"
+                        />
+                        Phone / Browser Push
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={promoChannels.email}
+                          onChange={(e) => setPromoChannels((c) => ({ ...c, email: e.target.checked }))}
+                          className="rounded border-slate-300"
+                        />
+                        Email (Resend)
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Test Recipient (Optional — Email or Privy User ID)
+                    </label>
+                    <input
+                      type="text"
+                      value={promoTestRecipient}
+                      onChange={(e) => setPromoTestRecipient(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+
+                  {broadcastError && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                      {broadcastError}
+                    </div>
+                  )}
+
+                  {broadcastResult && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-semibold">
+                          {broadcastResult.wasTest ? 'Test notification sent!' : 'Broadcast complete!'}
+                        </p>
+                        <p className="text-xs mt-0.5">
+                          Targeted {broadcastResult.targetUsers} user(s) — {broadcastResult.inAppSaved} in-app, {broadcastResult.pushDelivered} push, {broadcastResult.emailsSent} email(s)
+                          {broadcastResult.skippedDuplicates > 0 ? `, ${broadcastResult.skippedDuplicates} duplicate(s) skipped` : ''}.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={sendingBroadcast}
+                      onClick={() => void triggerBroadcast(true)}
+                      className="px-4 py-2.5 rounded-full border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      Send Test to Me
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sendingBroadcast}
+                      onClick={() => void triggerBroadcast(false)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      <Send className="w-4 h-4" />
+                      {sendingBroadcast ? 'Sending...' : 'Broadcast to All Users'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
 
           </div>

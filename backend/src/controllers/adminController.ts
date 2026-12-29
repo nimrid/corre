@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { pool } from "../db.js";
+import { broadcastNotification } from "../services/notificationService.js";
 
 export async function getDashboardStats(_req: Request, res: Response) {
   try {
@@ -150,5 +151,76 @@ export async function getUsersList(_req: Request, res: Response) {
   } catch (err) {
     console.error("Error fetching users list:", err);
     return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export async function getNotificationAudience(_req: Request, res: Response) {
+  try {
+    const [usersRes, pushRes, emailRes] = await Promise.all([
+      pool.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM users`),
+      pool.query<{ count: string }>(`SELECT COUNT(DISTINCT privy_user_id)::text AS count FROM push_subscriptions`),
+      pool.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM users WHERE email IS NOT NULL AND TRIM(email) <> ''`),
+    ]);
+
+    return res.json({
+      totalUsers: Number(usersRes.rows[0]?.count ?? 0),
+      pushSubscribers: Number(pushRes.rows[0]?.count ?? 0),
+      emailableUsers: Number(emailRes.rows[0]?.count ?? 0),
+    });
+  } catch (err) {
+    console.error("Error fetching notification audience:", err);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export async function sendAdminBroadcast(req: Request, res: Response) {
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+  const rawActionUrl = typeof req.body?.actionUrl === "string" ? req.body.actionUrl.trim() : "/home";
+  const campaignId =
+    typeof req.body?.campaignId === "string" && req.body.campaignId.trim()
+      ? req.body.campaignId.trim().slice(0, 80)
+      : `campaign-${Date.now()}`;
+  const testRecipient =
+    typeof req.body?.testRecipient === "string" ? req.body.testRecipient.trim() : undefined;
+
+  if (!title || title.length > 140) {
+    return res.status(400).json({ error: "Title is required (max 140 characters)." });
+  }
+  if (!body || body.length > 1000) {
+    return res.status(400).json({ error: "Message body is required (max 1000 characters)." });
+  }
+  if (!rawActionUrl.startsWith("/")) {
+    return res.status(400).json({ error: "Destination link must be an internal path starting with /." });
+  }
+
+  const channels = {
+    inApp: req.body?.channels?.inApp !== false,
+    push: req.body?.channels?.push !== false,
+    email: req.body?.channels?.email === true,
+  };
+
+  if (!channels.inApp && !channels.push && !channels.email) {
+    return res.status(400).json({ error: "Select at least one delivery channel." });
+  }
+
+  try {
+    const summary = await broadcastNotification({
+      title,
+      body,
+      actionUrl: rawActionUrl,
+      campaignId,
+      channels,
+      testRecipient,
+    });
+
+    if (testRecipient && summary.targetUsers === 0) {
+      return res.status(404).json({ error: `No user found matching "${testRecipient}".` });
+    }
+
+    return res.json(summary);
+  } catch (err) {
+    console.error("Error sending admin broadcast:", err);
+    return res.status(500).json({ error: "Failed to send broadcast" });
   }
 }
