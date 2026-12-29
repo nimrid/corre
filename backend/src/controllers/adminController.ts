@@ -17,11 +17,26 @@ export async function getDashboardStats(_req: Request, res: Response) {
           (SELECT COUNT(*) FROM users) as total_users,
           (SELECT COUNT(*) FROM suspicious_activity) as suspicious_flags,
           (SELECT COUNT(*) FROM wallets) as total_wallets,
-          (SELECT COUNT(*) FROM users WHERE created_at >= NOW() - INTERVAL '60 days') as active_users,
+          (SELECT COUNT(*) FROM users WHERE created_at >= NOW() - INTERVAL '30 days') as new_users_30d,
+          (SELECT COUNT(DISTINCT user_id) FROM (
+            SELECT user_id FROM transactions WHERE created_at >= NOW() - INTERVAL '30 days'
+            UNION
+            SELECT user_id FROM savings_activity WHERE created_at >= NOW() - INTERVAL '30 days'
+            UNION
+            SELECT user_id FROM stock_purchases WHERE created_at >= NOW() - INTERVAL '30 days'
+            UNION
+            SELECT user_id FROM stock_sales WHERE created_at >= NOW() - INTERVAL '30 days'
+            UNION
+            SELECT user_id FROM private_market_purchases WHERE created_at >= NOW() - INTERVAL '30 days'
+          ) active_u) as active_users,
           (SELECT SUM(CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) FROM stock_purchases) as total_stock_purchases,
           (SELECT SUM(CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) FROM stock_sales) as total_stock_sales,
           (SELECT SUM(CASE WHEN amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END) FROM transactions WHERE asset_symbol = 'USDC') as base_transaction_volume,
-          (SELECT SUM(amount) FROM private_market_purchases WHERE status = 'CONFIRMED') as total_private_market_volume
+          (SELECT SUM(amount) FROM private_market_purchases WHERE status = 'CONFIRMED') as total_private_market_volume,
+          (SELECT COALESCE(SUM(amount_usdc), 0) FROM paj_onramp_orders WHERE UPPER(status) = 'COMPLETED')
+            + (SELECT COALESCE(SUM(amount_usdc), 0) FROM paj_offramp_orders WHERE UPPER(status) = 'COMPLETED') as paj_completed_volume_usdc,
+          (SELECT COUNT(*) FROM paj_user_sessions WHERE kyc_verified = TRUE) as paj_kyc_verified_count,
+          (SELECT COUNT(DISTINCT privy_user_id) FROM push_subscriptions) as push_subscribers_count
       `),
       pool.query(`
         SELECT 
@@ -79,40 +94,50 @@ export async function getDashboardStats(_req: Request, res: Response) {
     const totalUsers = parseInt(statsRow.total_users || "0", 10);
     const suspiciousFlags = parseInt(statsRow.suspicious_flags || "0", 10);
     const totalWallets = parseInt(statsRow.total_wallets || "0", 10);
+    const newUsers30d = parseInt(statsRow.new_users_30d || "0", 10);
     const activeUsers = parseInt(statsRow.active_users || "0", 10);
     const totalStockPurchases = parseFloat(statsRow.total_stock_purchases || "0");
     const totalStockSales = parseFloat(statsRow.total_stock_sales || "0");
     const baseTransactionVolume = parseFloat(statsRow.base_transaction_volume || "0");
     const totalPrivateMarketVolume = parseFloat(statsRow.total_private_market_volume || "0");
+    const pajCompletedVolumeUsdc = parseFloat(statsRow.paj_completed_volume_usdc || "0");
+    const pajKycVerifiedCount = parseInt(statsRow.paj_kyc_verified_count || "0", 10);
+    const pushSubscribersCount = parseInt(statsRow.push_subscribers_count || "0", 10);
 
-    let standardSavings = 0;
-    let shieldedSavings = 0;
+    let standardSavingsRaw = 0;
+    let shieldedSavingsRaw = 0;
+    let grossSavingsVolume = 0;
 
     for (const row of savingsResult.rows) {
       const type = row.vault_type.toLowerCase();
-      const amount = parseFloat(row.total);
-      
-      if (type === 'standard' || type === 'regular') {
-        if (row.direction === 'deposit') standardSavings += amount;
-        else if (row.direction === 'withdrawal') standardSavings -= amount;
-      } else if (type === 'shielded' || type === 'protected') {
-        if (row.direction === 'deposit') shieldedSavings += amount;
-        else if (row.direction === 'withdrawal') shieldedSavings -= amount;
+      const amount = parseFloat(row.total || "0");
+      grossSavingsVolume += amount;
+
+      if (type === "standard" || type === "regular") {
+        if (row.direction === "deposit") standardSavingsRaw += amount;
+        else if (row.direction === "withdrawal") standardSavingsRaw -= amount;
+      } else if (type === "shielded" || type === "protected") {
+        if (row.direction === "deposit") shieldedSavingsRaw += amount;
+        else if (row.direction === "withdrawal") shieldedSavingsRaw -= amount;
       }
     }
 
-    const netStockInvestments = totalStockPurchases - totalStockSales;
+    // Clamp principal ledger estimates at 0 (withdrawing principal + accrued Lulo yield can exceed raw deposits)
+    const standardSavings = Math.max(0, standardSavingsRaw);
+    const shieldedSavings = Math.max(0, shieldedSavingsRaw);
+    const netStockInvestments = Math.max(0, totalStockPurchases - totalStockSales);
 
-    // Add savings and gross stock trading volume to the total volume
+    // Gross platform USDC volume across transfers, stocks, savings, and settled PAJ ramps
     const transactionVolume =
       baseTransactionVolume +
       totalStockPurchases +
       totalStockSales +
-      Math.abs(standardSavings) +
-      Math.abs(shieldedSavings);
+      grossSavingsVolume +
+      pajCompletedVolumeUsdc;
 
     return res.json({
       totalUsers,
+      newUsers30d,
       activeUsers,
       standardSavings,
       shieldedSavings,
@@ -121,6 +146,9 @@ export async function getDashboardStats(_req: Request, res: Response) {
       transactionVolume,
       totalWallets,
       totalPrivateMarketVolume,
+      pajCompletedVolumeUsdc,
+      pajKycVerifiedCount,
+      pushSubscribersCount,
       charts: {
         dailyUsers: dailyUsersResult.rows.map(r => ({ date: r.date, count: parseInt(r.count, 10) })),
         monthlyUsers: monthlyUsersResult.rows.map(r => ({ date: r.date, count: parseInt(r.count, 10) })),
@@ -137,10 +165,20 @@ export async function getDashboardStats(_req: Request, res: Response) {
 export async function getUsersList(_req: Request, res: Response) {
   try {
     const query = `
-      SELECT id, email, created_at AS joined_at, solana_wallet
+      SELECT
+        sub.id,
+        sub.privy_user_id,
+        sub.email,
+        sub.created_at AS joined_at,
+        sub.solana_wallet,
+        COALESCE(pjs.kyc_verified, FALSE) AS kyc_verified,
+        EXISTS (
+          SELECT 1 FROM push_subscriptions ps WHERE ps.privy_user_id = sub.privy_user_id
+        ) AS push_enabled
       FROM (
         SELECT DISTINCT ON (u.id)
           u.id,
+          u.privy_user_id,
           u.email,
           u.created_at,
           w.address AS solana_wallet
@@ -148,7 +186,8 @@ export async function getUsersList(_req: Request, res: Response) {
         LEFT JOIN wallets w ON u.id = w.user_id AND w.chain_type = 'solana'
         ORDER BY u.id, w.is_linked DESC NULLS LAST, w.id ASC NULLS LAST
       ) sub
-      ORDER BY created_at DESC
+      LEFT JOIN paj_user_sessions pjs ON pjs.privy_user_id = sub.privy_user_id
+      ORDER BY sub.created_at DESC
       LIMIT 500
     `;
     const result = await pool.query(query);

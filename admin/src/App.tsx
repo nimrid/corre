@@ -1,17 +1,82 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { 
-  Users, DollarSign, Shield, TrendingUp, AlertTriangle, 
-  Wallet, ArrowRightLeft, LayoutDashboard, 
-  LogOut, Menu, X, Briefcase, Megaphone, Send, CheckCircle2
+import {
+  Users,
+  DollarSign,
+  Shield,
+  TrendingUp,
+  AlertTriangle,
+  Wallet,
+  ArrowRightLeft,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  X,
+  Briefcase,
+  Megaphone,
+  Send,
+  CheckCircle2,
+  Bell,
+  BadgeCheck,
+  Search,
+  Copy,
+  Check,
+  RefreshCw,
+  type LucideIcon,
 } from 'lucide-react';
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
-  ResponsiveContainer, AreaChart, Area 
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  AreaChart,
+  Area,
 } from 'recharts';
 
-const INITIAL_STATS = {
+interface ChartPoint {
+  date: string;
+  count: number;
+  volume?: number;
+}
+
+interface AdminStats {
+  totalUsers: number;
+  newUsers30d: number;
+  activeUsers: number;
+  standardSavings: number;
+  shieldedSavings: number;
+  netStockInvestments: number;
+  suspiciousFlags: number;
+  transactionVolume: number;
+  totalWallets: number;
+  totalPrivateMarketVolume: number;
+  pajCompletedVolumeUsdc: number;
+  pajKycVerifiedCount: number;
+  pushSubscribersCount: number;
+  charts: {
+    dailyUsers: ChartPoint[];
+    monthlyUsers: ChartPoint[];
+    dailyTransactions: ChartPoint[];
+    monthlyTransactions: ChartPoint[];
+  };
+}
+
+interface AdminUserRow {
+  id: number;
+  privy_user_id: string;
+  email: string | null;
+  joined_at: string;
+  solana_wallet: string | null;
+  kyc_verified: boolean;
+  push_enabled: boolean;
+}
+
+const INITIAL_STATS: AdminStats = {
   totalUsers: 0,
+  newUsers30d: 0,
   activeUsers: 0,
   standardSavings: 0,
   shieldedSavings: 0,
@@ -20,67 +85,113 @@ const INITIAL_STATS = {
   transactionVolume: 0,
   totalWallets: 0,
   totalPrivateMarketVolume: 0,
+  pajCompletedVolumeUsdc: 0,
+  pajKycVerifiedCount: 0,
+  pushSubscribersCount: 0,
   charts: {
-    dailyUsers: [] as any[],
-    monthlyUsers: [] as any[],
-    dailyTransactions: [] as any[],
-    monthlyTransactions: [] as any[]
-  }
+    dailyUsers: [],
+    monthlyUsers: [],
+    dailyTransactions: [],
+    monthlyTransactions: [],
+  },
 };
 
 function getApiBaseUrl(): string {
   return (import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com').replace(/\/+$/, '');
 }
 
-function MetricCard({ title, value, icon: Icon, color, trend, alert = false, loading = false }: any) {
-  const colorMap: Record<string, string> = {
-    blue: 'bg-blue-50 text-blue-600',
-    emerald: 'bg-emerald-50 text-emerald-600',
-    indigo: 'bg-indigo-50 text-indigo-600',
-    sky: 'bg-sky-50 text-sky-600',
-    purple: 'bg-purple-50 text-purple-600',
-    orange: 'bg-orange-50 text-orange-600',
-    rose: 'bg-rose-50 text-rose-600',
-  };
+function formatUsd(val: number): string {
+  return `$${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
+function MetricCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+  tone = 'default',
+  loading = false,
+}: {
+  title: string;
+  value: string | number;
+  subtitle?: string;
+  icon: LucideIcon;
+  tone?: 'default' | 'positive' | 'alert';
+  loading?: boolean;
+}) {
   return (
-    <div className={`bg-white rounded-2xl border ${alert ? 'border-rose-200' : 'border-slate-200'} shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] p-6 hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:-translate-y-1 transition-all duration-300 relative overflow-hidden group`}>
-      <div className={`absolute -right-6 -top-6 w-24 h-24 rounded-full opacity-10 transition-transform group-hover:scale-150 duration-700 ease-out ${colorMap[color]}`}></div>
-      <div className="flex justify-between items-start mb-4 relative z-10">
-        <div className={`p-3 rounded-xl ${colorMap[color]}`}>
-          <Icon className="w-6 h-6" />
+    <div
+      className={`bg-white rounded-2xl border p-5 transition-colors ${
+        tone === 'alert'
+          ? 'border-[#E5B8B8] bg-[#FFFDFD]'
+          : 'border-[#E6E0D6] hover:border-[#D4CBBF]'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <span className="text-xs font-medium text-[#6B5E55]">{title}</span>
+        <div
+          className={`h-8 w-8 rounded-full border flex items-center justify-center shrink-0 ${
+            tone === 'alert'
+              ? 'border-[#F0C8C8] bg-[#FDF2F2] text-[#A83232]'
+              : tone === 'positive'
+                ? 'border-[#C6DFD3] bg-[#F1F8F4] text-[#1F6F50]'
+                : 'border-[#E6E0D6] bg-[#FAF8F5] text-[#402E25]'
+          }`}
+        >
+          <Icon className="w-4 h-4" />
         </div>
-        {trend && (
-          <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full shadow-sm border border-emerald-100/50">{trend}</span>
-        )}
       </div>
-      <div className="relative z-10">
-        <h3 className="text-slate-500 font-medium text-sm mb-1">{title}</h3>
-        <p className={`text-3xl font-bold tracking-tight ${alert ? 'text-rose-600' : 'text-slate-800'}`}>
-          {loading ? '...' : value}
-        </p>
-      </div>
+      <p
+        className={`font-mono tabular-nums text-2xl font-semibold tracking-tight ${
+          tone === 'alert'
+            ? 'text-[#A83232]'
+            : tone === 'positive'
+              ? 'text-[#1F6F50]'
+              : 'text-[#15100E]'
+        }`}
+      >
+        {loading ? '—' : value}
+      </p>
+      {subtitle && (
+        <p className="mt-1 text-[11px] text-[#7A6E65] leading-snug">{subtitle}</p>
+      )}
     </div>
   );
 }
 
 function Dashboard() {
-  const [stats, setStats] = useState(INITIAL_STATS);
-  const [usersList, setUsersList] = useState<any[]>([]);
+  const [stats, setStats] = useState<AdminStats>(INITIAL_STATS);
+  const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
   const [usersLoaded, setUsersLoaded] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(true);
+  const [statsRefreshTick, setStatsRefreshTick] = useState(0);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [statsError, setStatsError] = useState('');
   const [usersError, setUsersError] = useState('');
   const [audienceError, setAudienceError] = useState('');
   const [timeframe, setTimeframe] = useState<'daily' | 'monthly'>('daily');
   const [currentView, setCurrentView] = useState<'overview' | 'users' | 'broadcast'>('overview');
-  const [audience, setAudience] = useState<{ totalUsers: number; pushSubscribers: number; emailableUsers: number } | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const [audience, setAudience] = useState<{
+    totalUsers: number;
+    pushSubscribers: number;
+    emailableUsers: number;
+  } | null>(null);
   const [promoTitle, setPromoTitle] = useState('');
   const [promoBody, setPromoBody] = useState('');
   const [promoActionUrl, setPromoActionUrl] = useState('/send/bank/africa');
-  const [promoCampaignId, setPromoCampaignId] = useState(() => `promo-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`);
-  const [promoChannels, setPromoChannels] = useState({ inApp: true, push: true, email: false });
+  const [promoCampaignId, setPromoCampaignId] = useState(
+    () => `promo-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`,
+  );
+  const [promoChannels, setPromoChannels] = useState({
+    inApp: true,
+    push: true,
+    email: false,
+  });
   const [promoTestRecipient, setPromoTestRecipient] = useState('');
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
   const [broadcastError, setBroadcastError] = useState('');
@@ -90,10 +201,11 @@ function Dashboard() {
     inAppSaved: number;
     pushDelivered: number;
     emailsSent: number;
+    emailsFailed?: number;
     skippedDuplicates: number;
     wasTest: boolean;
   } | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const [adminKey, setAdminKey] = useState<string>(() => {
     try {
       return sessionStorage.getItem('corre_admin_key') || '';
@@ -126,37 +238,51 @@ function Dashboard() {
 
   useEffect(() => {
     if (!adminKey) {
-      setLoading(false);
       return;
     }
-    const fetchStats = async () => {
-      setLoading(true);
-      setAuthError('');
-      setStatsError('');
+    let cancelled = false;
+    const loadStats = async () => {
       try {
-        const apiUrl = getApiBaseUrl();
-        const res = await fetch(`${apiUrl}/admin/stats`, {
+        const res = await fetch(`${getApiBaseUrl()}/admin/stats`, {
           headers: { 'x-admin-key': adminKey },
         });
+        if (cancelled) return;
         if (res.status === 401 || res.status === 403) {
-          handleSignOut('Invalid admin key. Please try again.');
+          handleSignOut('Invalid or expired admin key. Please try again.');
           return;
         }
         const data = await res.json().catch(() => null);
+        if (cancelled) return;
         if (!res.ok || !data || data.error || !data.charts) {
-          setStatsError(data?.error || 'Failed to load dashboard metrics. Please try again.');
+          setStatsError(data?.error || `Failed to load stats (HTTP ${res.status}).`);
           return;
         }
-        setStats(data);
-      } catch (err) {
-        console.error("Failed to fetch admin stats:", err);
-        setStatsError('Network error while loading dashboard metrics.');
+        setStatsError('');
+        setStats({
+          ...INITIAL_STATS,
+          ...data,
+          charts: {
+            dailyUsers: Array.isArray(data.charts.dailyUsers) ? data.charts.dailyUsers : [],
+            monthlyUsers: Array.isArray(data.charts.monthlyUsers) ? data.charts.monthlyUsers : [],
+            dailyTransactions: Array.isArray(data.charts.dailyTransactions) ? data.charts.dailyTransactions : [],
+            monthlyTransactions: Array.isArray(data.charts.monthlyTransactions) ? data.charts.monthlyTransactions : [],
+          },
+        });
+      } catch {
+        if (!cancelled) {
+          setStatsError('Network error while loading dashboard stats.');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
-    fetchStats();
-  }, [adminKey, handleSignOut]);
+    void loadStats();
+    return () => {
+      cancelled = true;
+    };
+  }, [adminKey, statsRefreshTick, handleSignOut]);
 
   useEffect(() => {
     if (!adminKey) return;
@@ -165,8 +291,7 @@ function Dashboard() {
         setLoadingUsers(true);
         setUsersError('');
         try {
-          const apiUrl = getApiBaseUrl();
-          const res = await fetch(`${apiUrl}/admin/users`, {
+          const res = await fetch(`${getApiBaseUrl()}/admin/users`, {
             headers: { 'x-admin-key': adminKey },
           });
           if (res.status === 401 || res.status === 403) {
@@ -175,26 +300,25 @@ function Dashboard() {
           }
           const data = await res.json().catch(() => null);
           if (!res.ok || !Array.isArray(data)) {
-            setUsersError(data?.error || 'Failed to load users list. Please try again.');
+            setUsersError(data?.error || `Failed to load users (HTTP ${res.status}).`);
             return;
           }
           setUsersList(data);
           setUsersLoaded(true);
-        } catch (err) {
-          console.error("Failed to fetch users:", err);
+        } catch {
           setUsersError('Network error while loading users.');
         } finally {
           setLoadingUsers(false);
         }
       };
-      fetchUsers();
+      void fetchUsers();
     }
+
     if (currentView === 'broadcast') {
       const fetchAudience = async () => {
         setAudienceError('');
         try {
-          const apiUrl = getApiBaseUrl();
-          const res = await fetch(`${apiUrl}/admin/notifications/audience`, {
+          const res = await fetch(`${getApiBaseUrl()}/admin/notifications/audience`, {
             headers: { 'x-admin-key': adminKey },
           });
           if (res.status === 401 || res.status === 403) {
@@ -202,19 +326,39 @@ function Dashboard() {
             return;
           }
           const data = await res.json().catch(() => null);
-          if (!res.ok || !data) {
-            setAudienceError(data?.error || 'Failed to load audience reach.');
+          if (!res.ok || !data || typeof data.totalUsers !== 'number') {
+            setAudienceError(data?.error || `Failed to load audience reach (HTTP ${res.status}).`);
             return;
           }
           setAudience(data);
-        } catch (err) {
-          console.error("Failed to fetch notification audience:", err);
+        } catch {
           setAudienceError('Network error while loading audience reach.');
         }
       };
-      fetchAudience();
+      void fetchAudience();
     }
   }, [currentView, adminKey, usersLoaded, handleSignOut]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return usersList;
+    return usersList.filter(
+      (u) =>
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.privy_user_id || '').toLowerCase().includes(q) ||
+        (u.solana_wallet || '').toLowerCase().includes(q),
+    );
+  }, [usersList, userSearch]);
+
+  const copyValue = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedId(val);
+      setTimeout(() => setCopiedId((prev) => (prev === val ? null : prev)), 1500);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const triggerBroadcast = async (isTest: boolean) => {
     setBroadcastError('');
@@ -225,20 +369,19 @@ function Dashboard() {
       return;
     }
     if (isTest && !promoTestRecipient.trim()) {
-      setBroadcastError('Enter your email or Privy user ID in "Test recipient" first.');
+      setBroadcastError('Enter an email or Privy user ID in "Test recipient" first.');
       return;
     }
     if (!isTest) {
       const confirmed = window.confirm(
-        `Broadcast "${promoTitle.trim()}" to all ${audience?.totalUsers ?? ''} users?`
+        `Broadcast "${promoTitle.trim()}" to all ${audience?.totalUsers ?? ''} users?`,
       );
       if (!confirmed) return;
     }
 
     setSendingBroadcast(true);
     try {
-      const apiUrl = getApiBaseUrl();
-      const res = await fetch(`${apiUrl}/admin/notifications/broadcast`, {
+      const res = await fetch(`${getApiBaseUrl()}/admin/notifications/broadcast`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -266,10 +409,12 @@ function Dashboard() {
       }
       setBroadcastResult({ ...data, wasTest: isTest });
       if (!isTest) {
-        setPromoCampaignId(`promo-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`);
+        setPromoCampaignId(
+          `promo-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`,
+        );
       }
-    } catch (err: any) {
-      setBroadcastError(err?.message || 'Network error while sending broadcast.');
+    } catch (err: unknown) {
+      setBroadcastError(err instanceof Error ? err.message : 'Network error while sending broadcast.');
     } finally {
       setSendingBroadcast(false);
     }
@@ -277,7 +422,7 @@ function Dashboard() {
 
   if (!adminKey) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 font-sans">
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF8F5] px-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -291,19 +436,25 @@ function Dashboard() {
             setAdminKey(trimmed);
             setKeyInput('');
           }}
-          className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm space-y-5"
+          className="w-full max-w-sm rounded-2xl border border-[#E6E0D6] bg-white p-8 shadow-sm space-y-5"
         >
+          <div className="flex items-center gap-2.5">
+            <img src="/corre_logo.png" alt="Corre" className="h-7 w-7 rounded-md object-contain" />
+            <span className="font-serif text-2xl text-[#15100E] leading-none">Corre</span>
+            <span className="text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#F3EFE8] text-[#6B5E55] border border-[#E6E0D6]">
+              Admin
+            </span>
+          </div>
           <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
-              Corre Admin
-            </p>
-            <h1 className="text-2xl font-semibold text-slate-900">Sign in</h1>
-            <p className="text-sm text-slate-500">
-              Enter your admin access key for this browser session.
+            <h1 className="font-serif text-3xl font-normal text-[#15100E] tracking-tight">
+              Operations Console
+            </h1>
+            <p className="text-sm text-[#6B5E55]">
+              Enter your admin access key to view live platform telemetry and manage broadcasts.
             </p>
           </div>
           {authError && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            <p className="text-xs text-[#A83232] bg-[#FDF2F2] border border-[#F0C8C8] rounded-xl px-3.5 py-2.5">
               {authError}
             </p>
           )}
@@ -312,14 +463,14 @@ function Dashboard() {
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
             placeholder="Admin API key"
-            autoComplete="current-password"
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            autoFocus
+            className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/20 focus:border-[#402E25]"
           />
           <button
             type="submit"
-            className="w-full rounded-full bg-slate-900 text-white py-2.5 text-sm font-medium hover:bg-slate-800 transition-colors"
+            className="w-full rounded-full bg-[#402E25] text-[#FAF8F5] py-2.5 text-sm font-medium hover:bg-[#2F211B] transition-colors"
           >
-            Unlock Dashboard
+            Unlock Console
           </button>
         </form>
       </div>
@@ -327,347 +478,497 @@ function Dashboard() {
   }
 
   return (
-    <div className="flex h-screen bg-[#F8FAFC] overflow-hidden font-sans">
+    <div className="flex h-screen bg-[#FAF8F5] text-[#15100E] overflow-hidden">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-slate-900/50 z-30 lg:hidden backdrop-blur-sm"
+        <div
+          className="fixed inset-0 bg-[#15100E]/35 z-30 lg:hidden backdrop-blur-xs"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
-      <aside className={`fixed lg:static inset-y-0 left-0 w-72 bg-[#0B1120] text-slate-300 flex flex-col shadow-2xl z-40 transition-transform duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className="h-16 lg:h-20 flex items-center justify-between px-6 lg:px-8 border-b border-white/5">
-          <div className="flex items-center">
-            <img src="/corre_logo.png" alt="Corre Logo" className="h-8 w-auto mr-3 brightness-200" />
-            <h1 className="text-xl font-bold text-white tracking-tight">Corre Admin</h1>
+      {/* Bone White Editorial Sidebar */}
+      <aside
+        className={`fixed lg:static inset-y-0 left-0 w-64 bg-[#FAF8F5] border-r border-[#E6E0D6] flex flex-col z-40 transition-transform duration-200 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
+        <div className="h-16 flex items-center justify-between px-5 border-b border-[#E6E0D6] shrink-0">
+          <div className="flex items-center gap-2.5">
+            <img src="/corre_logo.png" alt="Corre" className="h-7 w-7 rounded-md object-contain" />
+            <span className="font-serif text-2xl font-normal tracking-tight text-[#15100E] leading-none">
+              Corre
+            </span>
+            <span className="text-[10px] font-medium uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-[#F2ECE3] text-[#6B5E55] border border-[#E6E0D6]">
+              Admin
+            </span>
           </div>
-          <button className="lg:hidden p-2 text-slate-400 hover:text-white" onClick={() => setSidebarOpen(false)}>
-            <X className="w-6 h-6" />
+          <button
+            type="button"
+            aria-label="Close sidebar"
+            className="lg:hidden p-1.5 text-[#6B5E55] hover:text-[#15100E]"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <X className="w-5 h-5" />
           </button>
         </div>
-        <nav className="flex-1 py-8 px-4 space-y-2">
-          <button 
-            onClick={() => { setCurrentView('overview'); setSidebarOpen(false); }}
-            className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all ${currentView === 'overview' ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/10' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-            <span className="font-semibold">Overview</span>
-          </button>
-          <button 
-            onClick={() => { setCurrentView('users'); setSidebarOpen(false); }}
-            className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all ${currentView === 'users' ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/10' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
-          >
-            <Users className="w-5 h-5" />
-            <span className="font-medium">User Management</span>
-          </button>
-          <button 
-            onClick={() => { setCurrentView('broadcast'); setSidebarOpen(false); }}
-            className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all ${currentView === 'broadcast' ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/10' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
-          >
-            <Megaphone className="w-5 h-5" />
-            <span className="font-medium">Broadcasts</span>
-          </button>
+
+        <nav className="flex-1 py-4 px-3 space-y-1">
+          {(
+            [
+              { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+              { id: 'users', label: 'Users', icon: Users },
+              { id: 'broadcast', label: 'Broadcasts', icon: Megaphone },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = currentView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setCurrentView(item.id);
+                  setSidebarOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors ${
+                  active
+                    ? 'bg-white border border-[#E6E0D6] text-[#15100E] font-semibold shadow-2xs'
+                    : 'border border-transparent text-[#6B5E55] hover:text-[#15100E] hover:bg-[#F3EFE8]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </nav>
-        <div className="p-4 border-t border-white/5 bg-white/[0.02]">
+
+        <div className="p-3 border-t border-[#E6E0D6]">
           <button
             type="button"
             onClick={() => handleSignOut()}
-            className="flex items-center gap-3 px-4 py-3.5 w-full hover:bg-rose-500/10 text-rose-400 rounded-xl transition-all text-left"
+            className="flex items-center gap-2.5 px-3 py-2.5 w-full rounded-xl text-sm font-medium text-[#8C3B3B] hover:bg-[#FDF2F2] transition-colors text-left"
           >
-            <LogOut className="w-5 h-5" />
-            <span className="font-medium">Sign Out</span>
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden w-full relative">
-        {/* Top Header */}
-        <header className="h-16 lg:h-20 bg-white/80 backdrop-blur-md border-b border-slate-200/80 px-4 lg:px-8 flex items-center justify-between z-10 sticky top-0">
-          <div className="flex items-center gap-4">
-            <button 
-              className="lg:hidden p-2 -ml-2 text-slate-500 hover:text-slate-800"
+      <div className="flex-1 flex flex-col h-screen overflow-hidden w-full">
+        {/* Top Utility Header */}
+        <header className="h-16 bg-[#FAF8F5]/90 backdrop-blur-sm border-b border-[#E6E0D6] px-4 lg:px-8 flex items-center justify-between shrink-0 sticky top-0 z-10">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label="Open sidebar"
+              className="lg:hidden p-1.5 -ml-1 text-[#6B5E55] hover:text-[#15100E]"
               onClick={() => setSidebarOpen(true)}
             >
-              <Menu className="w-6 h-6" />
+              <Menu className="w-5 h-5" />
             </button>
-            <span className="text-sm font-semibold text-slate-600 hidden sm:inline">
-              {currentView === 'overview' && 'Dashboard Overview'}
-              {currentView === 'users' && 'User Management'}
-              {currentView === 'broadcast' && 'Broadcast Announcement'}
+            <span className="text-sm font-medium text-[#15100E]">
+              {currentView === 'overview' && 'Platform Overview'}
+              {currentView === 'users' && 'User Directory'}
+              {currentView === 'broadcast' && 'Broadcast Announcements'}
             </span>
           </div>
-          <div className="flex items-center gap-4 lg:gap-6">
-            <div className="flex items-center gap-3 pl-4 lg:pl-6">
-              <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold shadow-md ring-2 ring-indigo-50">
-                A
+
+          <div className="flex items-center gap-3">
+            {currentView === 'overview' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setStatsError('');
+                  setStatsRefreshTick((n) => n + 1);
+                }}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-[#E6E0D6] bg-white text-xs font-medium text-[#402E25] hover:bg-[#F3EFE8] transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            )}
+            <div className="flex items-center gap-2.5 pl-2">
+              <div className="h-8 w-8 rounded-full bg-[#402E25] text-[#FAF8F5] flex items-center justify-center text-xs font-semibold">
+                C
               </div>
               <div className="hidden sm:flex flex-col">
-                <span className="text-sm font-bold text-slate-800 leading-tight">Admin User</span>
-                <span className="text-xs text-slate-500 font-medium">admin@corre.bond</span>
+                <span className="text-xs font-semibold text-[#15100E] leading-tight">Corre Ops</span>
+                <span className="text-[11px] text-[#7A6E65]">admin@corre.bond</span>
               </div>
             </div>
           </div>
         </header>
 
-        {/* Scrollable Dashboard Area */}
-        <main className="flex-1 overflow-y-auto p-4 lg:p-10 custom-scrollbar">
-          <div className="max-w-[1600px] mx-auto space-y-6 lg:space-y-8">
-            
+        {/* Scrollable Workspace */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar">
+          <div className="max-w-6xl mx-auto space-y-6">
             {currentView === 'overview' && (
               <>
-                {/* Page Title & Actions */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-2xl lg:text-3xl font-bold text-slate-800 tracking-tight">Dashboard Overview</h2>
-                    <p className="text-slate-500 mt-1 text-sm font-medium">Welcome back. Here's what's happening across Corre today.</p>
-                  </div>
+                <div>
+                  <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-[#15100E]">
+                    Platform Overview
+                  </h1>
+                  <p className="text-sm text-[#6B5E55] mt-1">
+                    Live user adoption, gross USDC volume, savings ledger flows, and operational readiness.
+                  </p>
                 </div>
 
                 {statsError && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                  <div className="rounded-xl bg-[#FDF2F2] border border-[#F0C8C8] px-4 py-3 text-sm text-[#A83232]">
                     {statsError}
                   </div>
                 )}
 
                 {/* Primary Metrics (Top 4) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
-                  <MetricCard 
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <MetricCard
                     loading={loading}
-                    title="Total Users" 
-                    value={stats.totalUsers} 
-                    icon={Users} 
-                    color="blue" 
+                    title="Total Users"
+                    value={stats.totalUsers.toLocaleString()}
+                    subtitle={`+${stats.newUsers30d.toLocaleString()} new in last 30d`}
+                    icon={Users}
                   />
-                  <MetricCard 
+                  <MetricCard
                     loading={loading}
-                    title="Active Users" 
-                    value={stats.activeUsers} 
-                    icon={LayoutDashboard} 
-                    color="sky" 
+                    title="Active Users (30d)"
+                    value={stats.activeUsers.toLocaleString()}
+                    subtitle="Users who transacted, saved, or invested"
+                    icon={LayoutDashboard}
+                    tone="positive"
                   />
-                  <MetricCard 
+                  <MetricCard
                     loading={loading}
-                    title="USDC Tx Volume" 
-                    value={`$${stats.transactionVolume.toLocaleString(undefined, { minimumFractionDigits: 2 })}`} 
-                    icon={ArrowRightLeft} 
-                    color="emerald" 
+                    title="Gross USDC Volume"
+                    value={formatUsd(stats.transactionVolume)}
+                    subtitle="Transfers, stocks, savings & settled PAJ ramps"
+                    icon={ArrowRightLeft}
                   />
-                  <MetricCard 
+                  <MetricCard
                     loading={loading}
-                    title="Net Stock Investments" 
-                    value={`$${stats.netStockInvestments.toLocaleString(undefined, { minimumFractionDigits: 2 })}`} 
-                    icon={TrendingUp} 
-                    color="indigo" 
+                    title="Net Stock Principal"
+                    value={formatUsd(stats.netStockInvestments)}
+                    subtitle="US stock buys minus sells"
+                    icon={TrendingUp}
                   />
                 </div>
 
-            {/* Secondary Metrics (5 cards) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 lg:gap-6">
-              <MetricCard 
-                loading={loading}
-                title="Standard Savings" 
-                value={`$${stats.standardSavings.toLocaleString(undefined, { minimumFractionDigits: 2 })}`} 
-                icon={DollarSign} 
-                color="sky" 
-              />
-              <MetricCard 
-                loading={loading}
-                title="Shielded Savings" 
-                value={`$${stats.shieldedSavings.toLocaleString(undefined, { minimumFractionDigits: 2 })}`} 
-                icon={Shield} 
-                color="purple" 
-              />
-              <MetricCard 
-                loading={loading}
-                title="Linked Wallets" 
-                value={stats.totalWallets} 
-                icon={Wallet} 
-                color="orange" 
-              />
-              <MetricCard 
-                loading={loading}
-                title="Suspicious Activity" 
-                value={stats.suspiciousFlags} 
-                icon={AlertTriangle} 
-                color="rose" 
-                alert 
-              />
-              <MetricCard 
-                loading={loading}
-                title="Private Market Volume" 
-                value={`₦${stats.totalPrivateMarketVolume.toLocaleString(undefined, { minimumFractionDigits: 2 })}`} 
-                icon={Briefcase} 
-                color="indigo" 
-              />
-            </div>
+                {/* Secondary Operational Metrics (6 balanced cards) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <MetricCard
+                    loading={loading}
+                    title="Net Standard Savings"
+                    value={formatUsd(stats.standardSavings)}
+                    subtitle="Principal ledger estimate (excl. live yield)"
+                    icon={DollarSign}
+                  />
+                  <MetricCard
+                    loading={loading}
+                    title="Net Shielded Savings"
+                    value={formatUsd(stats.shieldedSavings)}
+                    subtitle="Principal ledger estimate (excl. live yield)"
+                    icon={Shield}
+                  />
+                  <MetricCard
+                    loading={loading}
+                    title="PAJ Ramp Settled"
+                    value={formatUsd(stats.pajCompletedVolumeUsdc)}
+                    subtitle={`${stats.pajKycVerifiedCount.toLocaleString()} users PAJ KYC verified`}
+                    icon={BadgeCheck}
+                  />
+                  <MetricCard
+                    loading={loading}
+                    title="Private Market Confirmed"
+                    value={`₦${stats.totalPrivateMarketVolume.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                    subtitle="Confirmed private-market commitments"
+                    icon={Briefcase}
+                  />
+                  <MetricCard
+                    loading={loading}
+                    title="Push Subscribers & Wallets"
+                    value={stats.pushSubscribersCount.toLocaleString()}
+                    subtitle={`${stats.totalWallets.toLocaleString()} total wallets synced`}
+                    icon={Bell}
+                  />
+                  <MetricCard
+                    loading={loading}
+                    title="Suspicious Flags"
+                    value={stats.suspiciousFlags.toLocaleString()}
+                    subtitle="Gas sponsorship anomaly detections"
+                    icon={AlertTriangle}
+                    tone={stats.suspiciousFlags > 0 ? 'alert' : 'default'}
+                  />
+                </div>
 
-            {/* Charts Section */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-              {/* User Signups */}
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 lg:p-8 hover:shadow-md transition-all duration-300">
-                <div className="flex items-center justify-between mb-8">
-                  <h3 className="font-bold text-lg text-slate-800 flex items-center gap-3">
-                    <div className="w-1.5 h-6 bg-blue-500 rounded-full"></div>
-                    User Signups
-                  </h3>
-                  <div className="bg-slate-100/80 rounded-xl p-0.5 flex border border-slate-200/50">
-                    <button 
-                      onClick={() => setTimeframe('daily')} 
-                      className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${timeframe === 'daily' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                    >
-                      Daily
-                    </button>
-                    <button 
-                      onClick={() => setTimeframe('monthly')} 
-                      className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${timeframe === 'monthly' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                    >
-                      Monthly
-                    </button>
+                {/* Charts */}
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                  {/* User Signups */}
+                  <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6">
+                    <div className="flex items-center justify-between mb-6">
+                      <div>
+                        <h2 className="font-serif text-xl font-normal text-[#15100E]">User Signups</h2>
+                        <p className="text-xs text-[#7A6E65]">New accounts over time</p>
+                      </div>
+                      <div className="bg-[#FAF8F5] rounded-full p-0.5 flex border border-[#E6E0D6]">
+                        {(['daily', 'monthly'] as const).map((tf) => (
+                          <button
+                            key={tf}
+                            type="button"
+                            onClick={() => setTimeframe(tf)}
+                            className={`px-3 py-1 text-xs font-medium rounded-full capitalize transition-colors ${
+                              timeframe === tf
+                                ? 'bg-[#402E25] text-[#FAF8F5]'
+                                : 'text-[#6B5E55] hover:text-[#15100E]'
+                            }`}
+                          >
+                            {tf}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="h-72">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart
+                          data={timeframe === 'daily' ? stats.charts.dailyUsers : stats.charts.monthlyUsers}
+                          margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                        >
+                          <defs>
+                            <linearGradient id="correUsersFill" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#402E25" stopOpacity={0.18} />
+                              <stop offset="95%" stopColor="#402E25" stopOpacity={0} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFEAE2" />
+                          <XAxis
+                            dataKey="date"
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#8E8278', fontSize: 11 }}
+                            dy={8}
+                          />
+                          <YAxis
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#8E8278', fontSize: 11 }}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#15100E',
+                              border: 'none',
+                              borderRadius: '10px',
+                              color: '#FAF8F5',
+                              fontSize: '12px',
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="count"
+                            name="Signups"
+                            stroke="#402E25"
+                            strokeWidth={2}
+                            fillOpacity={1}
+                            fill="url(#correUsersFill)"
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Activity Volume */}
+                  <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6">
+                    <div className="flex items-center justify-between mb-6">
+                      <div>
+                        <h2 className="font-serif text-xl font-normal text-[#15100E]">Activity Volume</h2>
+                        <p className="text-xs text-[#7A6E65]">Transfers, savings &amp; stock trades (USDC)</p>
+                      </div>
+                      <span className="text-xs font-medium text-[#6B5E55] bg-[#FAF8F5] border border-[#E6E0D6] px-2.5 py-1 rounded-full capitalize">
+                        {timeframe}
+                      </span>
+                    </div>
+                    <div className="h-72">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={
+                            timeframe === 'daily'
+                              ? stats.charts.dailyTransactions
+                              : stats.charts.monthlyTransactions
+                          }
+                          margin={{ top: 10, right: 10, left: -12, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFEAE2" />
+                          <XAxis
+                            dataKey="date"
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#8E8278', fontSize: 11 }}
+                            dy={8}
+                          />
+                          <YAxis
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: '#8E8278', fontSize: 11 }}
+                            tickFormatter={(val) => `$${val}`}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#15100E',
+                              border: 'none',
+                              borderRadius: '10px',
+                              color: '#FAF8F5',
+                              fontSize: '12px',
+                            }}
+                            formatter={(val: unknown) => [formatUsd(Number(val) || 0), 'Volume']}
+                          />
+                          <Bar
+                            dataKey="volume"
+                            name="Volume"
+                            fill="#957A6B"
+                            radius={[6, 6, 0, 0]}
+                            maxBarSize={36}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
                   </div>
                 </div>
-                <div className="h-[320px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={timeframe === 'daily' ? stats.charts.dailyUsers : stats.charts.monthlyUsers} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2}/>
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis 
-                        dataKey="date" 
-                        stroke="#94a3b8" 
-                        fontSize={12} 
-                        tickLine={false} 
-                        axisLine={false} 
-                        tickMargin={12} 
-                        minTickGap={20} 
-                      />
-                      <YAxis 
-                        stroke="#94a3b8" 
-                        fontSize={12} 
-                        tickLine={false} 
-                        axisLine={false} 
-                        tickMargin={10}
-                      />
-                      <Tooltip 
-                        contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)' }}
-                        cursor={{ stroke: '#cbd5e1', strokeWidth: 1, strokeDasharray: '4 4' }}
-                      />
-                      <Area 
-                        type="monotone" 
-                        dataKey="count" 
-                        name="New Users" 
-                        stroke="#3b82f6" 
-                        strokeWidth={3} 
-                        fillOpacity={1} 
-                        fill="url(#colorUsers)" 
-                        activeDot={{ r: 6, strokeWidth: 0, fill: '#2563eb' }} 
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Transaction Volume */}
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 lg:p-8 hover:shadow-md transition-all duration-300">
-                <div className="flex items-center justify-between mb-8">
-                  <h3 className="font-bold text-lg text-slate-800 flex items-center gap-3">
-                    <div className="w-1.5 h-6 bg-emerald-500 rounded-full"></div>
-                    USDC Tx Volume <span className="text-slate-400 font-normal text-sm ml-1">({timeframe})</span>
-                  </h3>
-                </div>
-                <div className="h-[320px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={timeframe === 'daily' ? stats.charts.dailyTransactions : stats.charts.monthlyTransactions} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis 
-                        dataKey="date" 
-                        stroke="#94a3b8" 
-                        fontSize={12} 
-                        tickLine={false} 
-                        axisLine={false} 
-                        tickMargin={12} 
-                        minTickGap={20} 
-                      />
-                      <YAxis 
-                        stroke="#94a3b8" 
-                        fontSize={12} 
-                        tickLine={false} 
-                        axisLine={false} 
-                        tickMargin={10}
-                        tickFormatter={(val) => `$${val >= 1000 ? (val/1000).toFixed(1)+'k' : val}`} 
-                      />
-                      <Tooltip 
-                        formatter={(value: any) => [`$${Number(value || 0).toLocaleString()}`, 'Volume']}
-                        cursor={{fill: '#f8fafc'}}
-                        contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)' }}
-                      />
-                      <Bar 
-                        name="Volume" 
-                        dataKey="volume" 
-                        fill="#10b981" 
-                        radius={[6, 6, 0, 0]} 
-                        barSize={timeframe === 'monthly' ? 32 : undefined} 
-                        activeBar={{ fill: '#059669' }}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
               </>
             )}
 
             {currentView === 'users' && (
               <>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                   <div>
-                    <h2 className="text-2xl lg:text-3xl font-bold text-slate-800 tracking-tight">User Management</h2>
-                    <p className="text-slate-500 mt-1 text-sm font-medium">View and manage all registered users on Corre.</p>
+                    <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-[#15100E]">
+                      User Directory
+                    </h1>
+                    <p className="text-sm text-[#6B5E55] mt-1">
+                      Latest {usersList.length.toLocaleString()} accounts with Solana wallet, KYC, and push status.
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-72">
+                    <Search className="w-4 h-4 text-[#8E8278] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Filter by email, wallet, or Privy ID..."
+                      className="w-full rounded-full border border-[#E2DBD0] bg-white pl-9 pr-4 py-2 text-xs text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
+                    />
                   </div>
                 </div>
 
                 {usersError && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                  <div className="rounded-xl bg-[#FDF2F2] border border-[#F0C8C8] px-4 py-3 text-sm text-[#A83232]">
                     {usersError}
                   </div>
                 )}
 
-                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] overflow-hidden">
+                <div className="bg-white rounded-2xl border border-[#E6E0D6] overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-xs uppercase tracking-wider font-semibold">
-                          <th className="px-6 py-4">User Email</th>
-                          <th className="px-6 py-4">Solana Wallet</th>
-                          <th className="px-6 py-4">Date Joined</th>
+                        <tr className="bg-[#FAF8F5] border-b border-[#E6E0D6] text-[11px] font-semibold text-[#6B5E55] uppercase tracking-wider">
+                          <th className="px-5 py-3.5">User</th>
+                          <th className="px-5 py-3.5">Solana Wallet</th>
+                          <th className="px-5 py-3.5">Status</th>
+                          <th className="px-5 py-3.5">Joined</th>
+                          <th className="px-5 py-3.5 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-sm">
+                      <tbody className="divide-y divide-[#EFEAE2] text-sm">
                         {loadingUsers ? (
                           <tr>
-                            <td colSpan={3} className="px-6 py-12 text-center text-slate-400">Loading users...</td>
+                            <td colSpan={5} className="px-6 py-12 text-center text-[#8E8278]">
+                              Loading users...
+                            </td>
                           </tr>
-                        ) : usersList.length === 0 ? (
+                        ) : filteredUsers.length === 0 ? (
                           <tr>
-                            <td colSpan={3} className="px-6 py-12 text-center text-slate-400">No users found.</td>
+                            <td colSpan={5} className="px-6 py-12 text-center text-[#8E8278]">
+                              No matching users found.
+                            </td>
                           </tr>
                         ) : (
-                          usersList.map((user, idx) => (
-                            <tr key={user.id || idx} className="hover:bg-slate-50/50 transition-colors">
-                              <td className="px-6 py-4 font-medium text-slate-800">
-                                {user.email || 'N/A'}
+                          filteredUsers.map((user) => (
+                            <tr key={user.id} className="hover:bg-[#FAF8F5]/70 transition-colors">
+                              <td className="px-5 py-3.5">
+                                <p className="font-medium text-[#15100E]">{user.email || 'No email'}</p>
+                                <p className="text-[11px] font-mono text-[#8E8278] truncate max-w-[220px]">
+                                  {user.privy_user_id}
+                                </p>
                               </td>
-                              <td className="px-6 py-4 text-slate-500 font-mono text-xs">
-                                {user.solana_wallet ? `${user.solana_wallet.slice(0, 6)}...${user.solana_wallet.slice(-4)}` : 'Not connected'}
+                              <td className="px-5 py-3.5 font-mono text-xs text-[#6B5E55]">
+                                {user.solana_wallet ? (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <Wallet className="w-3.5 h-3.5 text-[#957A6B]" />
+                                    {user.solana_wallet.slice(0, 6)}...{user.solana_wallet.slice(-4)}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#9C9187]">Not synced</span>
+                                )}
                               </td>
-                              <td className="px-6 py-4 text-slate-500">
-                                {new Date(user.joined_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                              <td className="px-5 py-3.5">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {user.kyc_verified && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F1F8F4] text-[#1F6F50] border border-[#C6DFD3]">
+                                      <BadgeCheck className="w-3 h-3" />
+                                      PAJ KYC
+                                    </span>
+                                  )}
+                                  {user.push_enabled && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#FAF8F5] text-[#402E25] border border-[#E6E0D6]">
+                                      <Bell className="w-3 h-3" />
+                                      Push On
+                                    </span>
+                                  )}
+                                  {!user.kyc_verified && !user.push_enabled && (
+                                    <span className="text-xs text-[#9C9187]">Standard</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-5 py-3.5 text-xs text-[#6B5E55] whitespace-nowrap">
+                                {new Date(user.joined_at).toLocaleDateString(undefined, {
+                                  year: 'numeric',
+                                  month: 'short',
+                                  day: 'numeric',
+                                })}
+                              </td>
+                              <td className="px-5 py-3.5 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyValue(user.privy_user_id)}
+                                    title="Copy Privy User ID"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#E6E0D6] text-[11px] font-medium text-[#6B5E55] hover:text-[#15100E] hover:bg-[#FAF8F5]"
+                                  >
+                                    {copiedId === user.privy_user_id ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-[#1F6F50]" />
+                                        Copied
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        ID
+                                      </>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPromoTestRecipient(user.email || user.privy_user_id);
+                                      setCurrentView('broadcast');
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#E6E0D6] text-[11px] font-medium text-[#402E25] hover:bg-[#FAF8F5]"
+                                  >
+                                    <Send className="w-3 h-3" />
+                                    Test Alert
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))
@@ -682,66 +983,80 @@ function Dashboard() {
             {currentView === 'broadcast' && (
               <div className="space-y-6 max-w-3xl">
                 <div>
-                  <h2 className="text-2xl font-bold text-slate-900">Broadcast Announcement</h2>
-                  <p className="text-sm text-slate-500 mt-1">
-                    Send promotions, fee discounts, or product updates to users without touching code.
+                  <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-[#15100E]">
+                    Broadcast Announcements
+                  </h1>
+                  <p className="text-sm text-[#6B5E55] mt-1">
+                    Send promotions, fee discounts, or product updates across In-App Bell, Phone Push, and Resend Email without touching code.
                   </p>
                 </div>
 
-                {/* Audience reach summary */}
                 {audienceError && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                  <div className="rounded-xl bg-[#FDF2F2] border border-[#F0C8C8] px-4 py-3 text-sm text-[#A83232]">
                     {audienceError}
                   </div>
                 )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                    <p className="text-xs font-medium text-slate-500">Total Users (In-App Bell)</p>
-                    <p className="text-2xl font-bold text-slate-900 mt-1">{audience ? audience.totalUsers.toLocaleString() : '...'}</p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                    <p className="text-xs font-medium text-slate-500">Phone / Browser Push</p>
-                    <p className="text-2xl font-bold text-emerald-600 mt-1">{audience ? audience.pushSubscribers.toLocaleString() : '...'}</p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                    <p className="text-xs font-medium text-slate-500">Email Reachable (Resend)</p>
-                    <p className="text-2xl font-bold text-indigo-600 mt-1">{audience ? audience.emailableUsers.toLocaleString() : '...'}</p>
-                  </div>
+                  <MetricCard
+                    title="In-App Bell Reach"
+                    value={audience ? audience.totalUsers.toLocaleString() : '—'}
+                    subtitle="All registered accounts"
+                    icon={Users}
+                  />
+                  <MetricCard
+                    title="Phone / Browser Push"
+                    value={audience ? audience.pushSubscribers.toLocaleString() : '—'}
+                    subtitle="Active Web Push subscriptions"
+                    icon={Bell}
+                    tone="positive"
+                  />
+                  <MetricCard
+                    title="Email Reachable"
+                    value={audience ? audience.emailableUsers.toLocaleString() : '—'}
+                    subtitle="Via noreply@notification.corre.bond"
+                    icon={Send}
+                  />
                 </div>
 
-                {/* Composer */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
+                <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 space-y-5">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Title</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                      Title
+                    </label>
                     <input
                       type="text"
                       maxLength={140}
                       value={promoTitle}
                       onChange={(e) => setPromoTitle(e.target.value)}
                       placeholder="e.g. Weekend Offramp Discount — 50% Off Fees"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Message</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                      Message
+                    </label>
                     <textarea
                       rows={4}
                       maxLength={1000}
                       value={promoBody}
                       onChange={(e) => setPromoBody(e.target.value)}
                       placeholder="Cash out USD to your Nigerian bank account with reduced fees until Sunday midnight."
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Destination Page</label>
+                      <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                        Destination Page
+                      </label>
                       <select
                         value={promoActionUrl}
                         onChange={(e) => setPromoActionUrl(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm text-[#15100E] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
                       >
                         <option value="/send/bank/africa">Send to Bank (Offramp)</option>
                         <option value="/buy-usdc/naira">Buy USDC with Naira (Onramp)</option>
@@ -754,51 +1069,61 @@ function Dashboard() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Campaign ID (Deduplication)</label>
+                      <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                        Campaign ID (Deduplication)
+                      </label>
                       <input
                         type="text"
                         value={promoCampaignId}
                         onChange={(e) => setPromoCampaignId(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm font-mono text-[#402E25] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Delivery Channels</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                      Delivery Channels
+                    </label>
                     <div className="flex flex-wrap gap-4">
-                      <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={promoChannels.inApp}
-                          onChange={(e) => setPromoChannels((c) => ({ ...c, inApp: e.target.checked }))}
-                          className="rounded border-slate-300"
+                          onChange={(e) =>
+                            setPromoChannels((c) => ({ ...c, inApp: e.target.checked }))
+                          }
+                          className="accent-[#402E25] rounded"
                         />
                         In-App Alerts Bell
                       </label>
-                      <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={promoChannels.push}
-                          onChange={(e) => setPromoChannels((c) => ({ ...c, push: e.target.checked }))}
-                          className="rounded border-slate-300"
+                          onChange={(e) =>
+                            setPromoChannels((c) => ({ ...c, push: e.target.checked }))
+                          }
+                          className="accent-[#402E25] rounded"
                         />
                         Phone / Browser Push
                       </label>
-                      <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={promoChannels.email}
-                          onChange={(e) => setPromoChannels((c) => ({ ...c, email: e.target.checked }))}
-                          className="rounded border-slate-300"
+                          onChange={(e) =>
+                            setPromoChannels((c) => ({ ...c, email: e.target.checked }))
+                          }
+                          className="accent-[#402E25] rounded"
                         />
                         Email (Resend)
                       </label>
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="pt-3 border-t border-[#EFEAE2] space-y-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
                       Test Recipient (Optional — Email or Privy User ID)
                     </label>
                     <input
@@ -806,26 +1131,31 @@ function Dashboard() {
                       value={promoTestRecipient}
                       onChange={(e) => setPromoTestRecipient(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2 text-sm text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
                     />
                   </div>
 
                   {broadcastError && (
-                    <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                    <div className="rounded-xl bg-[#FDF2F2] border border-[#F0C8C8] px-4 py-3 text-sm text-[#A83232]">
                       {broadcastError}
                     </div>
                   )}
 
                   {broadcastResult && (
-                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-start gap-2.5">
+                    <div className="rounded-xl bg-[#F1F8F4] border border-[#C6DFD3] px-4 py-3 text-sm text-[#1F6F50] flex items-start gap-2.5">
                       <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
                       <div>
                         <p className="font-semibold">
-                          {broadcastResult.wasTest ? 'Test notification sent!' : 'Broadcast complete!'}
+                          {broadcastResult.wasTest ? 'Test notification sent' : 'Broadcast complete'}
                         </p>
                         <p className="text-xs mt-0.5">
-                          Targeted {broadcastResult.targetUsers} user(s) — {broadcastResult.inAppSaved} in-app, {broadcastResult.pushDelivered} push, {broadcastResult.emailsSent} email(s)
-                          {broadcastResult.skippedDuplicates > 0 ? `, ${broadcastResult.skippedDuplicates} duplicate(s) skipped` : ''}.
+                          Targeted {broadcastResult.targetUsers} user(s) — {broadcastResult.inAppSaved} in-app,{' '}
+                          {broadcastResult.pushDelivered} push, {broadcastResult.emailsSent} email(s)
+                          {broadcastResult.emailsFailed ? `, ${broadcastResult.emailsFailed} email failed` : ''}
+                          {broadcastResult.skippedDuplicates > 0
+                            ? `, ${broadcastResult.skippedDuplicates} duplicate(s) skipped`
+                            : ''}
+                          .
                         </p>
                       </div>
                     </div>
@@ -836,7 +1166,7 @@ function Dashboard() {
                       type="button"
                       disabled={sendingBroadcast}
                       onClick={() => void triggerBroadcast(true)}
-                      className="px-4 py-2.5 rounded-full border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      className="px-4 py-2.5 rounded-full border border-[#D4CBBF] bg-white text-sm font-medium text-[#402E25] hover:bg-[#FAF8F5] disabled:opacity-50 transition-colors"
                     >
                       Send Test to Me
                     </button>
@@ -844,7 +1174,7 @@ function Dashboard() {
                       type="button"
                       disabled={sendingBroadcast}
                       onClick={() => void triggerBroadcast(false)}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#402E25] text-[#FAF8F5] text-sm font-medium hover:bg-[#2F211B] disabled:opacity-50 transition-colors"
                     >
                       <Send className="w-4 h-4" />
                       {sendingBroadcast ? 'Sending...' : 'Broadcast to All Users'}
@@ -853,7 +1183,6 @@ function Dashboard() {
                 </div>
               </div>
             )}
-
           </div>
         </main>
       </div>
