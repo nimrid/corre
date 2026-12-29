@@ -18,22 +18,11 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
-// Clean up any lingering service workers and Workbox caches from previous PWA builds
+// Clean up any lingering service workers (including removed OneSignal/Workbox workers) and stale caches
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
   navigator.serviceWorker.getRegistrations().then((registrations) => {
     for (const registration of registrations) {
-      const scriptURL =
-        registration.active?.scriptURL ||
-        registration.installing?.scriptURL ||
-        registration.waiting?.scriptURL ||
-        "";
-      if (
-        scriptURL.includes("sw.js") ||
-        scriptURL.includes("workbox") ||
-        (scriptURL && !scriptURL.includes("OneSignalSDKWorker"))
-      ) {
-        registration.unregister().catch(() => {});
-      }
+      registration.unregister().catch(() => {});
     }
   }).catch(() => {});
 
