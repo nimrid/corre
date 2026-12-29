@@ -432,6 +432,35 @@ export async function runMigrations(): Promise<void> {
        ON wallets(privy_wallet_id) WHERE privy_wallet_id IS NOT NULL`,
 
     // ── Ledger Idempotency & Performance Indexes ─────────────────────────────
+    // Remove any historical duplicate tx_signature rows (keeping earliest id) before
+    // creating unique indexes so legacy dev/test duplicates never block index creation.
+    `DELETE FROM transactions a
+       USING transactions b
+       WHERE a.tx_signature IS NOT NULL
+         AND a.tx_signature = b.tx_signature
+         AND a.user_id = b.user_id
+         AND COALESCE(a.direction, '') = COALESCE(b.direction, '')
+         AND COALESCE(a.to_address, '') = COALESCE(b.to_address, '')
+         AND a.id > b.id`,
+
+    `DELETE FROM savings_activity a
+       USING savings_activity b
+       WHERE a.tx_signature IS NOT NULL
+         AND a.tx_signature = b.tx_signature
+         AND a.id > b.id`,
+
+    `DELETE FROM stock_purchases a
+       USING stock_purchases b
+       WHERE a.tx_signature IS NOT NULL
+         AND a.tx_signature = b.tx_signature
+         AND a.id > b.id`,
+
+    `DELETE FROM stock_sales a
+       USING stock_sales b
+       WHERE a.tx_signature IS NOT NULL
+         AND a.tx_signature = b.tx_signature
+         AND a.id > b.id`,
+
     `DROP INDEX IF EXISTS idx_transactions_tx_sig_unique`,
 
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_tx_sig_user_dir_unique
