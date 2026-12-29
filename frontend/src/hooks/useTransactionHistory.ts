@@ -7,11 +7,25 @@ import type {
   SavingsActivityRow,
 } from "@/components/dashboard/TransactionHistory";
 
+export interface PrivateMarketHistoryRow {
+  id?: number | string;
+  status?: string;
+  investmentId?: string;
+  investmentName?: string;
+  expectedShares?: number | string | null;
+  amount?: number | string | null;
+  createdAt: string;
+  txSignature?: string | null;
+  signature?: string | null;
+  chainType?: string | null;
+  [key: string]: unknown;
+}
+
 export interface TransactionHistoryData {
   transactions: TransactionRow[];
   savingsActivity: SavingsActivityRow[];
   stockHistory: StockHistoryRow[];
-  privateMarketHistory: any[];
+  privateMarketHistory: PrivateMarketHistoryRow[];
   fiatTransactions: PajTransaction[];
 }
 
@@ -134,7 +148,7 @@ export function useTransactionHistory(
           const res = await apiFetch(`/investments/private-market/history/${userId}`);
           if (!res.ok) return [];
           const data = await res.json();
-          return Array.isArray(data) ? data : [];
+          return Array.isArray(data) ? (data as PrivateMarketHistoryRow[]) : [];
         } catch (err) {
           console.error("Error fetching private market history:", err);
           return [];
@@ -150,7 +164,7 @@ export function useTransactionHistory(
           });
           if (!res.ok) return [];
           const data = await res.json();
-          return Array.isArray(data) ? data : [];
+          return Array.isArray(data) ? (data as PajTransaction[]) : [];
         } catch (err) {
           console.error("Error fetching fiat transactions:", err);
           return [];

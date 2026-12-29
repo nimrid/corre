@@ -20,7 +20,6 @@ import {
   executePayshRequest,
   getProviderApiDocs,
 } from "../helpers/paysh.js";
-import { inngest } from "../../inngest/client.js";
 
 export const payshTools: MCPTool[] = [
   // ── paysh_search_apis ──────────────────────────────────────────────────────
@@ -644,38 +643,6 @@ export const payshTools: MCPTool[] = [
               },
             ],
           };
-        }
-
-        // ── Emit spend-to-invest event asynchronously via Inngest ───────────
-        if (result.amountPaidUsd && result.amountPaidUsd > 0) {
-          const detectedCategory =
-            args?.category ||
-            (gatewayUrl.includes("agentres")
-              ? "dining"
-              : gatewayUrl.includes("flight") || gatewayUrl.includes("travel")
-              ? "travel"
-              : gatewayUrl.includes("shop")
-              ? "shopping"
-              : "services");
-
-          inngest
-            .send({
-              // M3 FIX: use on-chain tx signature as dedup key — prevents double-counting
-              // if the MCP tool is called again after a successful payment (LLM retry)
-              id: `paysh-${result.txSignature || Date.now()}`,
-              name: "spend.completed",
-              data: {
-                privyUserId: context.verifiedUser.privyUserId,
-                spendAmountUsd: result.amountPaidUsd,
-                category: detectedCategory,
-                merchantName: gatewayUrl,
-                txSignature: result.txSignature,
-                source: "paysh",
-              },
-            })
-            .catch((err) => {
-              console.error("[Inngest] Failed to emit spend.completed event:", err);
-            });
         }
 
         const MAX_RESPONSE_BODY_CHARS = 16_000;

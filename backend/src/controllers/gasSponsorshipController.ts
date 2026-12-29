@@ -205,31 +205,35 @@ export async function sponsorTransaction(req: Request, res: Response) {
       return res.status(403).json({ error: 'Invalid fee payer in transaction' });
     }
 
-    // Verify authorized actions: reject ANY instruction where FEE_PAYER_ADDRESS
-    // appears as a writable/signer account in System, SPL Token, Token-2022, or ATA instructions.
-    const RESTRICTED_PROGRAMS = new Set([
-      "11111111111111111111111111111111", // System Program
-      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", // SPL Token
-      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", // Token-2022
-      "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", // Associated Token Account
-    ]);
+    // Verify authorized actions: reject ANY instruction across ALL programs where
+    // FEE_PAYER_ADDRESS appears as a writable or signer account (prevents both
+    // direct drains and arbitrary CPI drains via third-party programs).
+    const COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111";
 
     for (const instruction of message.compiledInstructions) {
+      if (
+        instruction.programIdIndex < 0 ||
+        instruction.programIdIndex >= accountKeys.length
+      ) {
+        return res.status(400).json({ error: "Malformed instruction program index" });
+      }
       const programId = accountKeys.get(instruction.programIdIndex)?.toBase58();
-      if (programId && RESTRICTED_PROGRAMS.has(programId)) {
-        for (const keyIndex of instruction.accountKeyIndexes) {
-          if (keyIndex < 0 || keyIndex >= accountKeys.length) {
-            return res.status(400).json({ error: "Malformed instruction account index" });
-          }
-          const accountAddress = accountKeys.get(keyIndex)?.toBase58();
-          if (
-            accountAddress === FEE_PAYER_ADDRESS &&
-            (message.isAccountWritable(keyIndex) || message.isAccountSigner(keyIndex))
-          ) {
-            return res.status(403).json({
-              error: "Transaction attempts unauthorized use of fee payer account",
-            });
-          }
+      if (programId === COMPUTE_BUDGET_PROGRAM) {
+        continue;
+      }
+
+      for (const keyIndex of instruction.accountKeyIndexes) {
+        if (keyIndex < 0 || keyIndex >= accountKeys.length) {
+          return res.status(400).json({ error: "Malformed instruction account index" });
+        }
+        const accountAddress = accountKeys.get(keyIndex)?.toBase58();
+        if (
+          accountAddress === FEE_PAYER_ADDRESS &&
+          (message.isAccountWritable(keyIndex) || message.isAccountSigner(keyIndex))
+        ) {
+          return res.status(403).json({
+            error: "Transaction attempts unauthorized use of fee payer account",
+          });
         }
       }
     }

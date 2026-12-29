@@ -150,8 +150,8 @@ export default function StockEnrichment({
                         <span className="text-[11px] text-muted-foreground uppercase">{k}</span>
                         <span className="mt-1 font-mono tabular-nums font-semibold text-xs text-foreground">
                           {k === "volume"
-                            ? formatNumber((bar as any)[k], { maximumFractionDigits: 0 })
-                            : formatUsd((bar as any)[k])}
+                            ? formatNumber(bar[k] ?? null, { maximumFractionDigits: 0 })
+                            : formatUsd(bar[k] ?? null)}
                         </span>
                       </div>
                     ))}

@@ -14,6 +14,7 @@ import { useSessionMonitor } from "@/hooks/useSessionMonitor";
 import { useUserSync } from "@/hooks/useUserSync";
 import { SessionExpiredModal } from "@/components/SessionExpiredModal";
 import { setAuthTokenProvider } from "@/services/apiClient";
+import { cleanupOnSignOut } from "@/lib/signOutCleanup";
 import { ThemeProvider } from "next-themes";
 
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -80,7 +81,7 @@ const App = () => {
     signOutNow,
   } = useSessionMonitor({
     onSessionLocked: () => {
-      queryClient.clear();
+      void cleanupOnSignOut(queryClient);
     },
   });
 

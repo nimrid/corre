@@ -81,24 +81,3 @@ export const apiFetch = async (
 
   return response;
 };
-
-/**
- * Builds a fully-qualified URL for a PAJ Ramp webhook path.
- * PAJ calls these URLs from their servers, so they must always be absolute
- * and point directly to the *backend* (not the frontend CDN origin).
- *
- * e.g. webhookUrl("/webhooks/paj-offramp")
- *   → "https://defi-corre.onrender.com/api/webhooks/paj-offramp"  (production)
- *   → "http://localhost:4000/api/webhooks/paj-offramp"             (dev)
- */
-export const webhookUrl = (path: string): string => {
-  const normalised = path.startsWith("/") ? path : `/${path}`;
-  const backendOrigin = (BACKEND_URL ?? "http://localhost:4000").replace(/\/$/, "");
-  
-  // If the path already has a prefix like /api or /webhook, don't force another /api
-  if (normalised.startsWith("/api") || normalised.startsWith("/webhook")) {
-    return `${backendOrigin}${normalised}`;
-  }
-  
-  return `${backendOrigin}/api${normalised}`;
-};

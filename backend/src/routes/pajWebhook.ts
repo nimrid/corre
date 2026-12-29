@@ -16,6 +16,12 @@ function getPajWebhookSecret(): string {
 
 const KNOWN_TRANSACTION_TYPES = new Set(["ON_RAMP", "OFF_RAMP"]);
 
+function toFiniteNumber(v: unknown): number | null {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+}
+
 /**
  * Constant-time comparison that tolerates length mismatches.
  */
@@ -77,7 +83,13 @@ router.post("/", async (req: Request, res: Response) => {
         return res.status(200).json({ received: true });
     }
 
-    console.log(`[PAJ Webhook] Received ${transactionType} update for order ${id}: ${status}`);
+    const normalizedStatus = status.trim().toUpperCase();
+    const amountNum = toFiniteNumber(payload.amount);
+    const fiatAmountNum = toFiniteNumber(payload.fiatAmount);
+    const rateNum = toFiniteNumber(payload.rate);
+    const feeNum = toFiniteNumber(payload.fee);
+
+    console.log(`[PAJ Webhook] Received ${transactionType} update for order ${id}: ${normalizedStatus}`);
 
     try {
         if (transactionType === "ON_RAMP") {
@@ -95,7 +107,7 @@ router.post("/", async (req: Request, res: Response) => {
                        fee            = COALESCE(EXCLUDED.fee,            paj_onramp_orders.fee),
                        raw_payload    = EXCLUDED.raw_payload,
                        updated_at     = NOW()
-                 WHERE paj_onramp_orders.status NOT IN ('COMPLETED', 'FAILED')
+                 WHERE UPPER(paj_onramp_orders.status) NOT IN ('COMPLETED', 'FAILED')
                  RETURNING privy_user_id, recipient, amount_usdc, amount_fiat`,
                 [
                     id,
@@ -103,21 +115,20 @@ router.post("/", async (req: Request, res: Response) => {
                     payload.accountName ?? "",
                     payload.bank ?? "",
                     payload.currency ?? "NGN",
-                    payload.amount ?? null,
-                    payload.fiatAmount ?? null,
+                    amountNum,
+                    fiatAmountNum,
                     payload.mint ?? "",
                     payload.recipient ?? "",
                     payload.chain ?? "SOLANA",
-                    payload.rate ?? null,
-                    payload.fee ?? null,
-                    status,
+                    rateNum,
+                    feeNum,
+                    normalizedStatus,
                     payload,
                 ],
             );
-            console.log(`[PAJ Webhook] On-Ramp order ${id} updated to ${status}`);
+            console.log(`[PAJ Webhook] On-Ramp order ${id} updated to ${normalizedStatus}`);
 
-            const upperStatus = status.toUpperCase();
-            if (upsertRes.rows.length > 0 && (upperStatus === "COMPLETED" || upperStatus === "FAILED")) {
+            if (upsertRes.rows.length > 0 && (normalizedStatus === "COMPLETED" || normalizedStatus === "FAILED")) {
                 let targetPrivyUserId = upsertRes.rows[0].privy_user_id;
                 if (!targetPrivyUserId && upsertRes.rows[0].recipient) {
                     const ownerRes = await pool.query<{ privy_user_id: string }>(
@@ -128,22 +139,24 @@ router.post("/", async (req: Request, res: Response) => {
                     targetPrivyUserId = ownerRes.rows[0]?.privy_user_id ?? null;
                 }
                 if (targetPrivyUserId) {
-                    const usdcNum = Number(upsertRes.rows[0].amount_usdc || payload.amount || 0);
-                    const fiatNum = Number(upsertRes.rows[0].amount_fiat || payload.fiatAmount || 0);
+                    const usdcNum = toFiniteNumber(upsertRes.rows[0].amount_usdc) ?? amountNum ?? 0;
+                    const fiatNum = toFiniteNumber(upsertRes.rows[0].amount_fiat) ?? fiatAmountNum ?? 0;
                     void sendNotification({
                         privyUserId: targetPrivyUserId,
-                        type: upperStatus === "COMPLETED" ? "ramp_completed" : "ramp_failed",
+                        type: normalizedStatus === "COMPLETED" ? "ramp_completed" : "ramp_failed",
                         title:
-                            upperStatus === "COMPLETED"
+                            normalizedStatus === "COMPLETED"
                                 ? `Naira deposit settled${usdcNum > 0 ? ` (+$${usdcNum.toFixed(2)})` : ""}`
                                 : "Naira deposit could not be completed",
                         body:
-                            upperStatus === "COMPLETED"
-                                ? `Your ₦${fiatNum > 0 ? fiatNum.toLocaleString() : ""} transfer settled and USDC is now in your Corre wallet.`
+                            normalizedStatus === "COMPLETED"
+                                ? fiatNum > 0
+                                    ? `Your ₦${fiatNum.toLocaleString()} transfer settled and USDC is now in your Corre wallet.`
+                                    : "Your Naira transfer settled and USDC is now in your Corre wallet."
                                 : `Your PAJ Ramp order (${id}) was marked as failed. Please check your transfer details or try again.`,
                         actionUrl: "/home",
-                        metadata: { orderId: id, transactionType, status: upperStatus },
-                        dedupeKey: `paj:ON_RAMP:${id}:${upperStatus}`,
+                        metadata: { orderId: id, transactionType, status: normalizedStatus },
+                        dedupeKey: `paj:ON_RAMP:${id}:${normalizedStatus}`,
                     });
                 }
             }
@@ -161,42 +174,41 @@ router.post("/", async (req: Request, res: Response) => {
                        fee         = COALESCE(EXCLUDED.fee,         paj_offramp_orders.fee),
                        raw_payload = EXCLUDED.raw_payload,
                        updated_at  = NOW()
-                 WHERE paj_offramp_orders.status NOT IN ('COMPLETED', 'FAILED')
+                 WHERE UPPER(paj_offramp_orders.status) NOT IN ('COMPLETED', 'FAILED')
                  RETURNING privy_user_id, amount_usdc, amount_fiat`,
                 [
                     id,
                     payload.accountNumber ?? "",
                     payload.bank ?? "",
                     payload.currency ?? "NGN",
-                    payload.amount ?? null,
-                    payload.fiatAmount ?? null,
-                    payload.rate ?? null,
-                    payload.fee ?? null,
-                    status,
+                    amountNum,
+                    fiatAmountNum,
+                    rateNum,
+                    feeNum,
+                    normalizedStatus,
                     payload,
                 ],
             );
-            console.log(`[PAJ Webhook] Off-Ramp order ${id} updated to ${status}`);
+            console.log(`[PAJ Webhook] Off-Ramp order ${id} updated to ${normalizedStatus}`);
 
-            const upperStatus = status.toUpperCase();
-            if (upsertRes.rows.length > 0 && (upperStatus === "COMPLETED" || upperStatus === "FAILED")) {
+            if (upsertRes.rows.length > 0 && (normalizedStatus === "COMPLETED" || normalizedStatus === "FAILED")) {
                 const targetPrivyUserId = upsertRes.rows[0].privy_user_id;
                 if (targetPrivyUserId) {
-                    const fiatNum = Number(upsertRes.rows[0].amount_fiat || payload.fiatAmount || 0);
+                    const fiatNum = toFiniteNumber(upsertRes.rows[0].amount_fiat) ?? fiatAmountNum ?? 0;
                     void sendNotification({
                         privyUserId: targetPrivyUserId,
-                        type: upperStatus === "COMPLETED" ? "ramp_completed" : "ramp_failed",
+                        type: normalizedStatus === "COMPLETED" ? "ramp_completed" : "ramp_failed",
                         title:
-                            upperStatus === "COMPLETED"
+                            normalizedStatus === "COMPLETED"
                                 ? `Bank payout sent${fiatNum > 0 ? ` (₦${fiatNum.toLocaleString()})` : ""}`
                                 : "Bank payout failed",
                         body:
-                            upperStatus === "COMPLETED"
+                            normalizedStatus === "COMPLETED"
                                 ? "Your Naira bank payout has been completed by PAJ Ramp."
                                 : `Your Naira bank payout (${id}) failed. Please check your transaction history or contact support.`,
                         actionUrl: "/home",
-                        metadata: { orderId: id, transactionType, status: upperStatus },
-                        dedupeKey: `paj:OFF_RAMP:${id}:${upperStatus}`,
+                        metadata: { orderId: id, transactionType, status: normalizedStatus },
+                        dedupeKey: `paj:OFF_RAMP:${id}:${normalizedStatus}`,
                     });
                 }
             }

@@ -378,9 +378,12 @@ export async function runMigrations(): Promise<void> {
        action_url     TEXT,
        metadata       JSONB,
        dedupe_key     TEXT UNIQUE,
+       visible        BOOLEAN NOT NULL DEFAULT TRUE,
        read_at        TIMESTAMPTZ,
        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
      )`,
+
+    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS visible BOOLEAN NOT NULL DEFAULT TRUE`,
 
     `CREATE INDEX IF NOT EXISTS idx_notifications_user_created
        ON notifications (privy_user_id, created_at DESC)`,
@@ -409,8 +412,11 @@ export async function runMigrations(): Promise<void> {
        ON wallets(privy_wallet_id) WHERE privy_wallet_id IS NOT NULL`,
 
     // ── Ledger Idempotency & Performance Indexes ─────────────────────────────
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_tx_sig_unique
-       ON transactions (tx_signature) WHERE tx_signature IS NOT NULL`,
+    `DROP INDEX IF EXISTS idx_transactions_tx_sig_unique`,
+
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_tx_sig_user_dir_unique
+       ON transactions (tx_signature, user_id, direction, COALESCE(to_address, ''))
+       WHERE tx_signature IS NOT NULL`,
 
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_savings_activity_tx_sig_unique
        ON savings_activity (tx_signature) WHERE tx_signature IS NOT NULL`,

@@ -110,8 +110,8 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                     otpPending: true,
                 });
             }
-        } catch (err: any) {
-            setError(err?.message || "Failed to send OTP. Please try again.");
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : "Failed to send OTP. Please try again.");
         } finally {
             setLoading(false);
         }
@@ -144,8 +144,8 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
                 onSuccess(token);
                 onClose();
             }, 1500);
-        } catch (err: any) {
-            setError(err?.message || "Invalid OTP. Please try again.");
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : "Invalid OTP. Please try again.");
         } finally {
             setLoading(false);
         }

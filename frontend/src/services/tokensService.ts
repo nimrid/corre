@@ -265,7 +265,7 @@ export async function fetchTokensOHLCV(
   const raw = await tokensFetch<{ data?: TokensOHLCVBar[] } | TokensOHLCVBar[]>(
     `/v1/assets/${encodeURIComponent(assetId)}/ohlcv${query}`
   );
-  return Array.isArray(raw) ? raw : ((raw as any).data ?? []);
+  return Array.isArray(raw) ? raw : (raw.data ?? []);
 }
 
 /**

@@ -72,13 +72,14 @@ function verifyHeliusAuth(req: Request, secret: string): boolean {
 
 /**
  * Record an incoming USDC transfer for the user associated with `walletAddress`.
+ * Returns `true` only when a new transaction row was inserted.
  */
 async function updateUserUSDCBalance(
   walletAddress: string,
   fromAddress: string,
   amount: number,
   txSignature: string,
-): Promise<void> {
+): Promise<boolean> {
   const client = await pool.connect();
 
   try {
@@ -89,21 +90,23 @@ async function updateUserUSDCBalance(
       `SELECT u.id, u.privy_user_id
        FROM users u
        JOIN wallets w ON w.user_id = u.id
-       WHERE w.address = $1 AND w.chain_type = 'solana'`,
+       WHERE w.address = $1 AND w.chain_type = 'solana'
+       LIMIT 1`,
       [walletAddress],
     );
 
     if (!userResult.rows.length) {
       console.log(`No user found for wallet ${walletAddress}, skipping balance update`);
       await client.query('ROLLBACK');
-      return;
+      return false;
     }
 
     const userId = userResult.rows[0].id;
     const privyUserId = userResult.rows[0].privy_user_id;
 
-    // Record the incoming USDC transfer in transactions atomically — unique index on
-    // tx_signature prevents TOCTOU duplicate inserts on concurrent webhook retries.
+    // Record the incoming USDC transfer in transactions atomically — composite unique index
+    // prevents TOCTOU duplicate inserts on concurrent webhook retries while allowing
+    // Corre-to-Corre transfers (sender outgoing + recipient incoming) to share a tx_signature.
     const insertResult = await client.query(
       `INSERT INTO transactions
        (user_id, chain_type, asset_symbol, amount, direction, tx_signature, from_address, to_address, source)
@@ -117,7 +120,7 @@ async function updateUserUSDCBalance(
 
     if (insertResult.rows.length === 0) {
       console.log(`[Helius Webhook] Duplicate transfer ${txSignature} ignored (already recorded)`);
-      return;
+      return false;
     }
 
     invalidateCache(`/transactions/${privyUserId}`);
@@ -129,12 +132,13 @@ async function updateUserUSDCBalance(
       body: 'An incoming USDC deposit landed in your Corre wallet and is ready to save or invest.',
       actionUrl: '/home',
       metadata: { amount, txSignature, fromAddress },
-      dedupeKey: txSignature ? `helius_deposit:${txSignature}` : undefined,
+      dedupeKey: txSignature ? `helius_deposit:${txSignature}:${privyUserId}` : undefined,
     });
 
     console.log(
       `USDC incoming transfer recorded: ${amount} USDC to user ${privyUserId} (wallet: ${walletAddress})`,
     );
+    return true;
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('Error recording incoming USDC transfer:', error);
@@ -193,14 +197,16 @@ router.post('/helius', async (req: Request, res: Response) => {
             continue;
           }
 
-          await updateUserUSDCBalance(
+          const inserted = await updateUserUSDCBalance(
             transfer.toUserAccount,
             transfer.fromUserAccount || '',
             amount,
             tx.signature || '',
           );
 
-          processedCount++;
+          if (inserted) {
+            processedCount++;
+          }
         } catch (error) {
           failedCount++;
           console.error(`Error processing USDC transfer to ${transfer.toUserAccount}:`, error);

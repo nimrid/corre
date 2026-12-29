@@ -1,6 +1,6 @@
 import webpush from "web-push";
 import { pool } from "../db.js";
-import { resend } from "../lib/resend.js";
+import { getResendClient } from "../lib/resend.js";
 
 export type NotificationType =
   | "deposit_received"
@@ -38,6 +38,7 @@ export interface NotificationDispatchResult {
   inAppSaved: boolean;
   pushDelivered: number;
   emailSent: boolean;
+  emailFailed: boolean;
   skippedDuplicate: boolean;
 }
 
@@ -135,6 +136,7 @@ export async function sendNotification(
     inAppSaved: false,
     pushDelivered: 0,
     emailSent: false,
+    emailFailed: false,
     skippedDuplicate: false,
   };
 
@@ -145,12 +147,13 @@ export async function sendNotification(
   const explicitEmail = channels?.email;
 
   try {
-    // 1. Persist in-app notification (idempotent when dedupeKey is provided)
-    if (allowInApp) {
+    // 1. Persist notification row (always when dedupeKey is set so push/email-only
+    //    broadcasts still deduplicate without showing up in the in-app bell).
+    if (allowInApp || dedupeKey) {
       const insertRes = await pool.query<{ id: number }>(
         `INSERT INTO notifications
-           (privy_user_id, type, title, body, action_url, metadata, dedupe_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           (privy_user_id, type, title, body, action_url, metadata, dedupe_key, visible)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (dedupe_key) DO NOTHING
          RETURNING id`,
         [
@@ -161,6 +164,7 @@ export async function sendNotification(
           actionUrl,
           metadata ? JSON.stringify(metadata) : null,
           dedupeKey ?? null,
+          allowInApp,
         ],
       );
 
@@ -169,7 +173,9 @@ export async function sendNotification(
         result.skippedDuplicate = true;
         return result;
       }
-      result.inAppSaved = true;
+      if (allowInApp) {
+        result.inAppSaved = true;
+      }
     }
 
     // 2. Native Web Push delivery
@@ -206,7 +212,7 @@ export async function sendNotification(
                   keys: { p256dh: sub.p256dh, auth: sub.auth },
                 },
                 payload,
-                { TTL: 86_400 },
+                { TTL: 86_400, timeout: 10_000 },
               );
               pushDeliveredCount += 1;
             } catch (err: any) {
@@ -231,15 +237,18 @@ export async function sendNotification(
         ? explicitEmail
         : emailFallback && pushDeliveredCount === 0;
 
-    if (shouldSendEmail && (process.env.RESEND_API_KEY || "").trim()) {
+    const resendClient = shouldSendEmail ? getResendClient() : null;
+    if (shouldSendEmail && resendClient) {
       const userRes = await pool.query<{ email: string | null }>(
         `SELECT email FROM users WHERE privy_user_id = $1 LIMIT 1`,
         [privyUserId],
       );
       const email = userRes.rows[0]?.email?.trim();
       if (email) {
-        const from = (process.env.RESEND_FROM_EMAIL || "Corre <notifications@corre.bond>").trim();
-        const sendRes = await resend.emails
+        const from = (
+          process.env.RESEND_FROM_EMAIL || "Corre <noreply@notification.corre.bond>"
+        ).trim();
+        const sendRes = await resendClient.emails
           .send({
             from,
             to: email,
@@ -248,10 +257,16 @@ export async function sendNotification(
           })
           .catch((err) => {
             console.warn("[Notifications] Resend delivery failed:", err?.message ?? err);
+            result.emailFailed = true;
             return null;
           });
-        if (sendRes && !sendRes.error) {
-          result.emailSent = true;
+        if (sendRes) {
+          if (sendRes.error) {
+            console.warn("[Notifications] Resend returned error:", sendRes.error);
+            result.emailFailed = true;
+          } else {
+            result.emailSent = true;
+          }
         }
       }
     }
@@ -282,6 +297,7 @@ export interface BroadcastSummary {
   inAppSaved: number;
   pushDelivered: number;
   emailsSent: number;
+  emailsFailed: number;
   skippedDuplicates: number;
 }
 
@@ -317,10 +333,11 @@ export async function broadcastNotification(
     inAppSaved: 0,
     pushDelivered: 0,
     emailsSent: 0,
+    emailsFailed: 0,
     skippedDuplicates: 0,
   };
 
-  const BATCH_SIZE = 20;
+  const BATCH_SIZE = 10;
   for (let i = 0; i < userRows.length; i += BATCH_SIZE) {
     const batch = userRows.slice(i, i + BATCH_SIZE);
     const results = await Promise.all(
@@ -345,7 +362,12 @@ export async function broadcastNotification(
         if (r.inAppSaved) summary.inAppSaved += 1;
         summary.pushDelivered += r.pushDelivered;
         if (r.emailSent) summary.emailsSent += 1;
+        if (r.emailFailed) summary.emailsFailed += 1;
       }
+    }
+
+    if (channels.email && i + BATCH_SIZE < userRows.length) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
   }
 

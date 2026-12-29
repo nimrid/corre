@@ -19,6 +19,8 @@ import { calculatePlatformFee, MARKUP_PERCENT, MIN_PLATFORM_FEE_USDC } from "@/u
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import type { TransactionInstruction } from "@solana/web3.js";
 import { apiFetch } from "@/services/apiClient";
+import { clearSession } from "@/services/pajSessionManager";
+import { toast } from "sonner";
 import { getErrorMessage } from "@/services/solanaSponsorship";
 import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
 import { parseEther, formatEther, parseUnits } from "viem";
@@ -58,6 +60,7 @@ const SendBankAfrica = () => {
   } = usePajSession();
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [kycPajToken, setKycPajToken] = useState<string | null>(null);
+  const [reauthModalOpen, setReauthModalOpen] = useState(false);
 
   const initialQuery = useMemo(
     () => parseRampQueryParams(location.search || window.location.search || ""),
@@ -523,6 +526,15 @@ const SendBankAfrica = () => {
         }),
       });
 
+      if (orderRes.status === 401) {
+        if (userEmail) {
+          clearSession(userEmail);
+        }
+        setReauthModalOpen(true);
+        setOrderError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+        return;
+      }
+
       if (!orderRes.ok) {
         const errData = await orderRes.json().catch(() => null);
         const errMsg =
@@ -799,6 +811,10 @@ const SendBankAfrica = () => {
 
             if (!status.value) {
               console.error("[Offramp] No status found for signature after timeout");
+              setOrderError(
+                `Your Solana transaction timed out before confirmation could be verified. Please check Solscan (https://solscan.io/tx/${signature}) before retrying to avoid sending twice.`,
+              );
+              return;
             }
           }
 
@@ -909,9 +925,16 @@ const SendBankAfrica = () => {
       {/* PAJ Session Modal */}
       {userEmail && (
         <PajSessionModal
-          isOpen={isModalOpen}
-          onClose={handleModalClose}
-          onSuccess={handleSessionSuccess}
+          isOpen={isModalOpen || reauthModalOpen}
+          onClose={() => {
+            setReauthModalOpen(false);
+            handleModalClose();
+          }}
+          onSuccess={(newToken) => {
+            setReauthModalOpen(false);
+            setOrderError("");
+            handleSessionSuccess(newToken);
+          }}
           userEmail={userEmail}
         />
       )}
@@ -1583,6 +1606,7 @@ const SendBankAfrica = () => {
           pajToken={kycPajToken ?? sessionToken}
           onSuccess={() => {
             setOrderError("");
+            toast.success("Identity verified! Tap Confirm to continue.");
           }}
         />
       </div>

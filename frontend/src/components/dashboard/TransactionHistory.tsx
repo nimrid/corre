@@ -49,12 +49,26 @@ export interface SavingsActivityRow {
   createdAt: string;
 }
 
+export interface PrivateMarketHistoryRow {
+  id?: number | string;
+  status?: string;
+  investmentId?: string;
+  investmentName?: string;
+  expectedShares?: number | string | null;
+  amount?: number | string | null;
+  createdAt: string;
+  txSignature?: string | null;
+  signature?: string | null;
+  chainType?: string | null;
+  [key: string]: unknown;
+}
+
 export interface TransactionHistoryProps {
   transactions: TransactionRow[];
   savingsActivity: SavingsActivityRow[];
   stockHistory: StockHistoryRow[];
   fiatTransactions: PajTransaction[];
-  privateMarketHistory: any[];
+  privateMarketHistory: PrivateMarketHistoryRow[];
   txLoading: boolean;
   savingsLoading: boolean;
   fiatLoading: boolean;

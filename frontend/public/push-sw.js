@@ -11,7 +11,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let payload = {
+  const defaults = {
     title: "Corre",
     body: "You have a new update on your account.",
     url: "/home",
@@ -19,31 +19,65 @@ self.addEventListener("push", (event) => {
     icon: "/corre_logo_192.png",
     badge: "/corre_logo_192.png",
   };
+  let payload = { ...defaults };
 
   try {
     if (event.data) {
       const parsed = event.data.json();
-      payload = { ...payload, ...parsed };
+      if (parsed && typeof parsed === "object") {
+        payload = {
+          ...defaults,
+          ...parsed,
+          title:
+            typeof parsed.title === "string" && parsed.title.trim()
+              ? parsed.title
+              : defaults.title,
+          body:
+            typeof parsed.body === "string" && parsed.body.trim()
+              ? parsed.body
+              : defaults.body,
+          url:
+            typeof parsed.url === "string" && /^\/(?!\/|\\)/.test(parsed.url)
+              ? parsed.url
+              : defaults.url,
+          tag:
+            typeof parsed.tag === "string" && parsed.tag.trim()
+              ? parsed.tag
+              : defaults.tag,
+          icon:
+            typeof parsed.icon === "string" && parsed.icon.trim()
+              ? parsed.icon
+              : defaults.icon,
+          badge:
+            typeof parsed.badge === "string" && parsed.badge.trim()
+              ? parsed.badge
+              : defaults.badge,
+        };
+      }
     }
   } catch {
     const text = event.data ? event.data.text() : "";
-    if (text) payload.body = text;
+    if (text && text.trim()) payload.body = text;
   }
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: payload.icon || "/corre_logo_192.png",
-      badge: payload.badge || "/corre_logo_192.png",
-      tag: payload.tag || "corre-alert",
-      data: { url: payload.url || "/home" },
+      icon: payload.icon,
+      badge: payload.badge,
+      tag: payload.tag,
+      data: { url: payload.url },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/home";
+  const targetUrl = event.notification.data && event.notification.data.url;
+  const safeUrl =
+    typeof targetUrl === "string" && /^\/(?!\/|\\)/.test(targetUrl)
+      ? targetUrl
+      : "/home";
 
   event.waitUntil(
     self.clients
@@ -51,15 +85,13 @@ self.addEventListener("notificationclick", (event) => {
       .then((windowClients) => {
         for (const client of windowClients) {
           if (client.url.startsWith(self.location.origin) && "focus" in client) {
-            client.focus();
-            if ("navigate" in client) {
-              return client.navigate(targetUrl);
-            }
-            return client;
+            return client
+              .focus()
+              .then(() => ("navigate" in client ? client.navigate(safeUrl) : client));
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
+          return self.clients.openWindow(safeUrl);
         }
         return undefined;
       }),

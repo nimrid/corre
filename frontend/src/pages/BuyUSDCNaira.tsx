@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -24,6 +24,7 @@ import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/services/apiClient";
+import { clearSession } from "@/services/pajSessionManager";
 import {
   calculatePlatformFee,
   MARKUP_PERCENT,
@@ -35,6 +36,34 @@ import {
 } from "@/utils/moneyMovementHelpers";
 
 const NGN_PRESETS = [10000, 25000, 50000, 100000] as const;
+const ONRAMP_SESSION_KEY = "corre_active_onramp_order";
+
+interface StoredOnrampSession {
+  order?: OnrampOrder;
+  fee?: number;
+  netUSDC?: number;
+  network?: "solana" | "arc";
+  savedAt?: number;
+}
+
+function readStoredOnrampSession(): StoredOnrampSession | null {
+  try {
+    const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredOnrampSession;
+    if (
+      parsed?.order &&
+      typeof parsed.savedAt === "number" &&
+      Date.now() - parsed.savedAt < 30 * 60 * 1000
+    ) {
+      return parsed;
+    }
+    sessionStorage.removeItem(ONRAMP_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
 
 function getSearchString(locationSearch: string): string {
   if (locationSearch) {
@@ -55,6 +84,10 @@ const BuyUSDCNaira = () => {
   const { wallets: solanaWalletsList } = useSolanaWallets();
 
   const [network, setNetwork] = useState<"solana" | "arc">(() => {
+    const stored = readStoredOnrampSession();
+    if (stored?.network === "solana" || stored?.network === "arc") {
+      return stored.network;
+    }
     const parsed = parseRampQueryParams(getSearchString(location.search));
     return parsed.network ?? "solana";
   });
@@ -76,6 +109,7 @@ const BuyUSDCNaira = () => {
   } = usePajSession();
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [kycPajToken, setKycPajToken] = useState<string | null>(null);
+  const [reauthModalOpen, setReauthModalOpen] = useState(false);
 
   // Support URL param pre-selection (e.g. ?network=arc&amount=50000)
   useEffect(() => {
@@ -138,43 +172,30 @@ const BuyUSDCNaira = () => {
   const [rateLoading, setRateLoading] = useState(true);
   const [estimatedUSDC, setEstimatedUSDC] = useState<string>("");
 
-  const ONRAMP_SESSION_KEY = "corre_active_onramp_order";
   const [creatingOrder, setCreatingOrder] = useState(false);
+  const creatingOrderRef = useRef(false);
   const [order, setOrder] = useState<OnrampOrder | null>(() => {
-    try {
-      const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { order?: OnrampOrder; savedAt?: number };
-      // Restore active virtual bank account details for up to 30 minutes across mobile app switches / refreshes
-      if (parsed?.order && typeof parsed.savedAt === "number" && Date.now() - parsed.savedAt < 30 * 60 * 1000) {
-        return parsed.order;
-      }
-      sessionStorage.removeItem(ONRAMP_SESSION_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    return null;
+    const stored = readStoredOnrampSession();
+    return stored?.order ?? null;
   });
   const [orderError, setOrderError] = useState("");
   // Store calculated values at order-creation time for the success screen
   const [orderPlatformFee, setOrderPlatformFee] = useState<number>(() => {
-    try {
-      const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
-      const parsed = raw ? (JSON.parse(raw) as { fee?: number }) : null;
-      return typeof parsed?.fee === "number" ? parsed.fee : 0;
-    } catch {
-      return 0;
-    }
+    const stored = readStoredOnrampSession();
+    return typeof stored?.fee === "number" ? stored.fee : 0;
   });
   const [orderNetUSDC, setOrderNetUSDC] = useState<number>(() => {
-    try {
-      const raw = sessionStorage.getItem(ONRAMP_SESSION_KEY);
-      const parsed = raw ? (JSON.parse(raw) as { netUSDC?: number }) : null;
-      return typeof parsed?.netUSDC === "number" ? parsed.netUSDC : 0;
-    } catch {
-      return 0;
-    }
+    const stored = readStoredOnrampSession();
+    return typeof stored?.netUSDC === "number" ? stored.netUSDC : 0;
   });
+
+  // Ensure restored active order keeps its saved network even if URL params were present
+  useEffect(() => {
+    const stored = readStoredOnrampSession();
+    if (stored?.order && (stored.network === "solana" || stored.network === "arc")) {
+      setNetwork(stored.network);
+    }
+  }, []);
 
   useEffect(() => {
     const fetchBaseRate = async () => {
@@ -231,6 +252,7 @@ const BuyUSDCNaira = () => {
 
   const handleBuy = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingOrder || creatingOrderRef.current) return;
     setOrderError("");
 
     const walletAddress =
@@ -277,6 +299,7 @@ const BuyUSDCNaira = () => {
     const orderChain = network === "arc" ? "ARC" : "SOLANA";
     const orderMint = network === "arc" ? ARC_USDC_MINT : USDC_SOLANA_MINT;
 
+    creatingOrderRef.current = true;
     setCreatingOrder(true);
     try {
       // Request session token (will open modal if needed)
@@ -290,7 +313,6 @@ const BuyUSDCNaira = () => {
               ? sessionErr.message
               : String(sessionErr);
           setOrderError(msg || "Session setup required. Please try again.");
-          setCreatingOrder(false);
           return;
         }
       }
@@ -308,6 +330,15 @@ const BuyUSDCNaira = () => {
           chain: orderChain,
         }),
       });
+
+      if (orderRes.status === 401) {
+        if (userEmail) {
+          clearSession(userEmail);
+        }
+        setReauthModalOpen(true);
+        setOrderError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+        return;
+      }
 
       if (!orderRes.ok) {
         const errData = await orderRes.json().catch(() => null);
@@ -347,7 +378,13 @@ const BuyUSDCNaira = () => {
       try {
         sessionStorage.setItem(
           ONRAMP_SESSION_KEY,
-          JSON.stringify({ order: newOrder, fee, netUSDC: finalAmount, savedAt: Date.now() }),
+          JSON.stringify({
+            order: newOrder,
+            fee,
+            netUSDC: finalAmount,
+            network,
+            savedAt: Date.now(),
+          }),
         );
       } catch {
         // Ignore storage errors
@@ -373,6 +410,7 @@ const BuyUSDCNaira = () => {
       }
       setOrderError(msg);
     } finally {
+      creatingOrderRef.current = false;
       setCreatingOrder(false);
     }
   };
@@ -411,9 +449,16 @@ const BuyUSDCNaira = () => {
       {/* PAJ Session Modal */}
       {userEmail && (
         <PajSessionModal
-          isOpen={isModalOpen}
-          onClose={handleModalClose}
-          onSuccess={handleSessionSuccess}
+          isOpen={isModalOpen || reauthModalOpen}
+          onClose={() => {
+            setReauthModalOpen(false);
+            handleModalClose();
+          }}
+          onSuccess={(newToken) => {
+            setReauthModalOpen(false);
+            setOrderError("");
+            handleSessionSuccess(newToken);
+          }}
           userEmail={userEmail}
         />
       )}
@@ -849,7 +894,7 @@ const BuyUSDCNaira = () => {
           pajToken={kycPajToken ?? sessionToken}
           onSuccess={() => {
             setOrderError("");
-            toast.success("Identity verified! Tap Continue to create your order.");
+            toast.success("Identity verified! Tap Generate transfer details to continue.");
           }}
         />
       </div>

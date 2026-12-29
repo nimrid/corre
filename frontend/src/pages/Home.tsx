@@ -80,6 +80,23 @@ interface PrivyWalletLike {
   };
 }
 
+interface DasTokenInfo {
+  balance?: number | string | null;
+  decimals?: number;
+}
+
+interface DasAssetItem {
+  id?: string;
+  token_info?: DasTokenInfo;
+  tokenInfo?: DasTokenInfo;
+}
+
+interface DasAssetsByOwnerResponse {
+  result?: {
+    items?: DasAssetItem[];
+  };
+}
+
 interface UnifiedHoldingRow {
   key: string;
   kind: "us-stock" | "african-market" | "savings-shielded" | "savings-standard";
@@ -371,15 +388,15 @@ const HomeContent = () => {
             });
 
             if (response.ok) {
-              const data: any = await response.json();
-              const items: any[] = data?.result?.items ?? [];
+              const data = (await response.json()) as DasAssetsByOwnerResponse | null;
+              const items = Array.isArray(data?.result?.items) ? data.result.items : [];
 
               for (const asset of items) {
                 const mint: string | undefined = asset?.id;
                 if (!mint) continue;
 
-                const tokenInfo: any =
-                  asset.token_info ?? asset?.tokenInfo ?? {};
+                const tokenInfo: DasTokenInfo =
+                  asset.token_info ?? asset.tokenInfo ?? {};
                 const rawBalance = tokenInfo.balance;
                 const decimals =
                   typeof tokenInfo.decimals === "number"

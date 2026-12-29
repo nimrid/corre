@@ -149,8 +149,11 @@ export async function fetchSolanaUsdcBalance(
       const resp = await connection.getParsedTokenAccountsByOwner(owner, {
         mint: usdcMint,
       });
-      return resp.value.reduce((sum, acc: any) => {
-        const amt = acc?.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0;
+      return resp.value.reduce((sum, acc) => {
+        const parsed = acc.account.data.parsed as
+          | { info?: { tokenAmount?: { uiAmount?: number | null } } }
+          | undefined;
+        const amt = parsed?.info?.tokenAmount?.uiAmount ?? 0;
         return sum + Number(amt || 0);
       }, 0);
     }

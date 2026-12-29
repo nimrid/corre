@@ -1,9 +1,40 @@
 import { Router, type Request, type Response } from "express";
+import net from "node:net";
 import { pool } from "../db.js";
 import { requirePrivyAuth } from "../middleware/privyAuth.js";
 import { getVapidPublicKey } from "../services/notificationService.js";
 
 const router = Router();
+
+function isValidPushEndpoint(rawEndpoint: string): boolean {
+  if (!rawEndpoint || rawEndpoint.length > 2048) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawEndpoint);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!hostname || !hostname.includes(".")) return false;
+
+  // Reject any IPv4/IPv6 literal (covers 127.*, 10.*, 192.168.*, 169.254.*, 172.16-31.*, ::1, etc.)
+  if (net.isIP(hostname) !== 0) return false;
+
+  // Reject loopback/local/internal hostnames
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".local") ||
+    hostname.endsWith(".internal")
+  ) {
+    return false;
+  }
+
+  return true;
+}
 
 /**
  * GET /notifications/vapid-public-key
@@ -34,7 +65,7 @@ router.get("/", requirePrivyAuth, async (req: Request, res: Response) => {
         `SELECT id, type, title, body, action_url AS "actionUrl", metadata,
                 read_at AS "readAt", created_at AS "createdAt"
            FROM notifications
-          WHERE privy_user_id = $1
+          WHERE privy_user_id = $1 AND visible = TRUE
           ORDER BY created_at DESC
           LIMIT 30`,
         [privyUserId],
@@ -42,7 +73,7 @@ router.get("/", requirePrivyAuth, async (req: Request, res: Response) => {
       pool.query<{ count: string }>(
         `SELECT COUNT(*)::text AS count
            FROM notifications
-          WHERE privy_user_id = $1 AND read_at IS NULL`,
+          WHERE privy_user_id = $1 AND visible = TRUE AND read_at IS NULL`,
         [privyUserId],
       ),
     ]);
@@ -74,7 +105,7 @@ router.post("/read", requirePrivyAuth, async (req: Request, res: Response) => {
       await pool.query(
         `UPDATE notifications
             SET read_at = NOW()
-          WHERE privy_user_id = $1 AND read_at IS NULL`,
+          WHERE privy_user_id = $1 AND visible = TRUE AND read_at IS NULL`,
         [privyUserId],
       );
       res.json({ ok: true });
@@ -90,7 +121,7 @@ router.post("/read", requirePrivyAuth, async (req: Request, res: Response) => {
     await pool.query(
       `UPDATE notifications
           SET read_at = COALESCE(read_at, NOW())
-        WHERE id = $1 AND privy_user_id = $2`,
+        WHERE id = $1 AND privy_user_id = $2 AND visible = TRUE`,
       [numericId, privyUserId],
     );
     res.json({ ok: true });
@@ -115,7 +146,13 @@ router.post("/push/subscribe", requirePrivyAuth, async (req: Request, res: Respo
   const p256dh = typeof req.body?.keys?.p256dh === "string" ? req.body.keys.p256dh.trim() : "";
   const auth = typeof req.body?.keys?.auth === "string" ? req.body.keys.auth.trim() : "";
 
-  if (!endpoint.startsWith("https://") || !p256dh || !auth) {
+  if (
+    !isValidPushEndpoint(endpoint) ||
+    !p256dh ||
+    p256dh.length > 256 ||
+    !auth ||
+    auth.length > 256
+  ) {
     res.status(400).json({ error: "Invalid push subscription payload" });
     return;
   }

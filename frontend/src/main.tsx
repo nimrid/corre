@@ -19,42 +19,62 @@ window.addEventListener("vite:preloadError", (event) => {
 });
 
 // Clean up any lingering caching/OneSignal service workers while preserving our zero-cache /push-sw.js
-if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations().then((registrations) => {
-    for (const registration of registrations) {
-      const scriptURL =
-        registration.active?.scriptURL ||
-        registration.installing?.scriptURL ||
-        registration.waiting?.scriptURL ||
-        "";
-      if (!scriptURL.endsWith("/push-sw.js")) {
-        registration.unregister().catch(() => {});
-      }
-    }
-  }).catch(() => {});
+export const swCleanupPromise: Promise<void> =
+  typeof window !== "undefined" && "serviceWorker" in navigator
+    ? navigator.serviceWorker
+        .getRegistrations()
+        .then(async (registrations) => {
+          await Promise.all(
+            registrations.map((registration) => {
+              const scriptURL =
+                registration.active?.scriptURL ||
+                registration.installing?.scriptURL ||
+                registration.waiting?.scriptURL ||
+                "";
+              if (!scriptURL.endsWith("/push-sw.js")) {
+                return registration.unregister().catch(() => {});
+              }
+              return Promise.resolve();
+            }),
+          );
+        })
+        .catch(() => {})
+    : Promise.resolve();
+
+if (typeof window !== "undefined") {
+  (
+    window as Window & { __correSwCleanupPromise?: Promise<void> }
+  ).__correSwCleanupPromise = swCleanupPromise;
 
   if ("caches" in window) {
-    caches.keys().then((names) => {
-      for (const name of names) {
-        if (
-          name.includes("workbox") ||
-          name.includes("html-cache") ||
-          name.includes("static-resources") ||
-          name.includes("image-cache")
-        ) {
-          caches.delete(name).catch(() => {});
+    caches
+      .keys()
+      .then((names) => {
+        for (const name of names) {
+          if (
+            name.includes("workbox") ||
+            name.includes("html-cache") ||
+            name.includes("static-resources") ||
+            name.includes("image-cache")
+          ) {
+            caches.delete(name).catch(() => {});
+          }
         }
-      }
-    }).catch(() => {});
+      })
+      .catch(() => {});
   }
 }
 
-import { PrivyProvider } from "@privy-io/react-auth";
+import { PrivyProvider, type PrivyClientConfig } from "@privy-io/react-auth";
 import React from "react";
 import { base, lisk } from "viem/chains";
 import { arc } from "./config/arcChain";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { getSolanaRpcEndpoint, getSolanaWsEndpoint } from "./services/solanaRpc";
+
+type SolanaRpcEntry = NonNullable<
+  NonNullable<NonNullable<PrivyClientConfig["solana"]>["rpcs"]>["solana:mainnet"]
+>;
 
 const PRIVY_APP_ID = import.meta.env.VITE_PRIVY_APP_ID;
 const SOLANA_HTTP_RPC = getSolanaRpcEndpoint();
@@ -83,12 +103,12 @@ createRoot(document.getElementById("root")!).render(
         solana: {
           rpcs: {
             "solana:mainnet": {
-              rpc: createSolanaRpc(SOLANA_HTTP_RPC) as any,
-              rpcSubscriptions: createSolanaRpcSubscriptions(SOLANA_WS_RPC) as any,
+              rpc: createSolanaRpc(SOLANA_HTTP_RPC) as unknown as SolanaRpcEntry["rpc"],
+              rpcSubscriptions: createSolanaRpcSubscriptions(SOLANA_WS_RPC) as unknown as SolanaRpcEntry["rpcSubscriptions"],
             },
             "solana:devnet": {
-              rpc: createSolanaRpc(SOLANA_DEVNET_HTTP_RPC) as any,
-              rpcSubscriptions: createSolanaRpcSubscriptions(SOLANA_DEVNET_WS_RPC) as any,
+              rpc: createSolanaRpc(SOLANA_DEVNET_HTTP_RPC) as unknown as SolanaRpcEntry["rpc"],
+              rpcSubscriptions: createSolanaRpcSubscriptions(SOLANA_DEVNET_WS_RPC) as unknown as SolanaRpcEntry["rpcSubscriptions"],
             },
           },
         },

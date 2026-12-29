@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -51,13 +51,33 @@ export function PajKycModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [verified, setVerified] = useState(false);
+  const successTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSuccessTimeout = () => {
+    if (successTimeoutRef.current !== null) {
+      clearTimeout(successTimeoutRef.current);
+      successTimeoutRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearSuccessTimeout();
+      return;
+    }
+    setIdType("BVN");
+    setCountry("NG");
+    setIdNumber("");
+    setLoading(false);
     setError("");
     setVerified(false);
-    setIdNumber("");
   }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      clearSuccessTimeout();
+    };
+  }, []);
 
   const isNigeria = country === "NG";
   const cleanedId = isNigeria
@@ -105,7 +125,9 @@ export function PajKycModal({
       }
 
       setVerified(true);
-      setTimeout(() => {
+      clearSuccessTimeout();
+      successTimeoutRef.current = setTimeout(() => {
+        successTimeoutRef.current = null;
         onSuccess();
         onClose();
       }, 1200);
@@ -120,8 +142,16 @@ export function PajKycModal({
     }
   };
 
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      if (loading) return;
+      clearSuccessTimeout();
+      onClose();
+    }
+  };
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md bg-card border-border">
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-normal tracking-tight">

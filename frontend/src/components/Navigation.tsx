@@ -2,16 +2,24 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { usePrivy } from "@privy-io/react-auth";
 import { useTheme } from "next-themes";
+import { useQueryClient } from "@tanstack/react-query";
 import { Menu, Moon, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAgentDelegation } from "@/hooks/useAgentDelegation";
+import { cleanupOnSignOut } from "@/lib/signOutCleanup";
 import { cn } from "@/lib/utils";
 
 const Navigation = () => {
   const [isOpen, setIsOpen] = useState(false);
   const { pathname } = useLocation();
   const { ready, authenticated, login, logout } = usePrivy();
+  const queryClient = useQueryClient();
   const { solWallet, isDelegated, authorizing, authorizeAgent } = useAgentDelegation();
+
+  const handleLogout = async () => {
+    await cleanupOnSignOut(queryClient);
+    await logout();
+  };
   const { theme, resolvedTheme, setTheme } = useTheme();
 
   useEffect(() => {
@@ -163,7 +171,9 @@ const Navigation = () => {
               </Link>
               <button
                 type="button"
-                onClick={() => logout()}
+                onClick={() => {
+                  void handleLogout();
+                }}
                 className="inline-flex items-center justify-center h-8 px-3.5 rounded-full border border-border bg-card text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Log out
@@ -275,7 +285,7 @@ const Navigation = () => {
                     type="button"
                     onClick={() => {
                       setIsOpen(false);
-                      void logout();
+                      void handleLogout();
                     }}
                     className="inline-flex items-center justify-center h-10 px-4 rounded-full border border-border bg-background text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

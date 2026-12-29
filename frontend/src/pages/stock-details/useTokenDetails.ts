@@ -12,6 +12,27 @@ import {
 } from "@/services/sunriseService";
 import { buildTokenUrl, type TokenDetails } from "./stockDetailsUtils";
 
+interface LegacyJupiterTokenRecord {
+  id?: string;
+  address?: string;
+  name: string;
+  symbol: string;
+  icon?: string | null;
+  circSupply?: number | null;
+  totalSupply?: number | null;
+  mcap?: number | null;
+  fdv?: number | null;
+  liquidity?: number | null;
+  usdPrice?: number | null;
+  decimals?: number | null;
+  stats5m?: TokenDetails["stats5m"];
+  stats1h?: TokenDetails["stats1h"];
+  stats6h?: TokenDetails["stats6h"];
+  stats24h?: TokenDetails["stats24h"];
+  stats7d?: TokenDetails["stats7d"];
+  stats30d?: TokenDetails["stats30d"];
+}
+
 /**
  * Loads stock details for a given Solana mint.
  *
@@ -58,8 +79,11 @@ export function useTokenDetails(mint: string | undefined) {
       if (!res.ok) {
         throw new Error(`Failed to fetch token: ${res.status}`);
       }
-      const data: any = await res.json();
-      const first = Array.isArray(data) && data.length > 0 ? data[0] : null;
+      const data: unknown = await res.json();
+      const first =
+        Array.isArray(data) && data.length > 0
+          ? (data[0] as LegacyJupiterTokenRecord)
+          : null;
       if (!first) {
         if (isInitial && !cancelled) {
           setError("Could not find this stock");
@@ -120,9 +144,12 @@ export function useTokenDetails(mint: string | undefined) {
             decimals: detail.decimals,
           });
           return;
-        } catch (sunriseErr: any) {
+        } catch (sunriseErr: unknown) {
           // Only fall back to legacy Jupiter lookup if Sunrise doesn't list this mint
-          const msg = String(sunriseErr?.message ?? "");
+          const msg =
+            sunriseErr instanceof Error
+              ? sunriseErr.message
+              : String(sunriseErr ?? "");
           const isNotFound = /404|not found|doesn't list/i.test(msg);
           if (isNotFound) {
             await loadLegacyJupiter(isInitial);
@@ -130,9 +157,11 @@ export function useTokenDetails(mint: string | undefined) {
           }
           throw sunriseErr;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (isInitial && !cancelled) {
-          setError(err?.message ?? "Failed to load stock details");
+          setError(
+            err instanceof Error ? err.message : "Failed to load stock details"
+          );
         }
       } finally {
         if (isInitial && !cancelled) {

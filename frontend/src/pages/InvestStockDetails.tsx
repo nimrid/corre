@@ -29,6 +29,20 @@ import TradeDialog from "./stock-details/TradeDialog";
 
 const QUICK_BUY_PRESETS = [25, 50, 100, 250] as const;
 
+interface SolanaWalletLike {
+  address?: string;
+  walletClientType?: string;
+  chainType?: string;
+  chain?: string;
+}
+
+interface LinkedAccountLike {
+  type?: string;
+  chainType?: string;
+  chain?: string;
+  address?: string;
+}
+
 interface StockPositionCardProps {
   symbol: string;
   isSunriseToken: boolean;
@@ -191,21 +205,23 @@ const InvestStockDetails = () => {
 
   // Resolve user's Solana wallet address for the Orders dialog
   const solanaAddress = useMemo(() => {
-    const active = wallets.find(
-      (w: any) =>
+    const walletList = wallets as unknown as SolanaWalletLike[];
+    const active = walletList.find(
+      (w) =>
         w.walletClientType === "solana" ||
         w.chainType === "solana" ||
         w.chain === "solana",
-    ) as any;
-    if (active?.address) return active.address as string;
-    if ((wallets[0] as any)?.address) return (wallets[0] as any).address as string;
+    );
+    if (active?.address) return active.address;
+    if (walletList[0]?.address) return walletList[0].address;
 
-    const linked = (user?.linkedAccounts ?? []).find(
-      (a: any) =>
+    const linkedAccounts = (user?.linkedAccounts ?? []) as unknown as LinkedAccountLike[];
+    const linked = linkedAccounts.find(
+      (a) =>
         (a.type === "wallet" || a.type === "smart_wallet") &&
         (a.chainType === "solana" || a.chain === "solana"),
-    ) as any;
-    return linked?.address as string | undefined;
+    );
+    return linked?.address;
   }, [wallets, user]);
 
   // ── Data hooks ──────────────────────────────────────────────────────────────
@@ -259,6 +275,10 @@ const InvestStockDetails = () => {
   // ── Auto-open trade dialog when redirected from ChatGPT / Claude ─────────────
   const location = useLocation();
   const autoOpened = useRef(false);
+  const buyOpenWithAmountRef = useRef(buyTrade.openDialogWithAmount);
+  buyOpenWithAmountRef.current = buyTrade.openDialogWithAmount;
+  const sellOpenWithAmountRef = useRef(sellTrade.openDialogWithAmount);
+  sellOpenWithAmountRef.current = sellTrade.openDialogWithAmount;
 
   useEffect(() => {
     if (!token || autoOpened.current) return;
@@ -282,9 +302,9 @@ const InvestStockDetails = () => {
 
     const timer = setTimeout(() => {
       if (action === "sell" || shares) {
-        sellTrade.openDialogWithAmount(shares || amount || "");
+        sellOpenWithAmountRef.current(shares || amount || "");
       } else {
-        buyTrade.openDialogWithAmount(amount || "");
+        buyOpenWithAmountRef.current(amount || "");
       }
     }, 150);
 

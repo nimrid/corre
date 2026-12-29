@@ -99,7 +99,19 @@ app.options("*", cors(corsOptions));
 
 // ── Compression (must be first — compresses all subsequent responses) ─────────
 // Automatically gzip/deflates responses >1KB, saving 60-80% bandwidth on JSON.
-app.use(compression());
+// Bypass SSE / MCP streaming responses so events flush immediately.
+app.use(
+  compression({
+    filter: (req, res) => {
+      if (req.path === "/mcp") return false;
+      const contentType = res.getHeader("Content-Type");
+      if (typeof contentType === "string" && contentType.includes("text/event-stream")) {
+        return false;
+      }
+      return compression.filter(req, res);
+    },
+  }),
+);
 
 // ── Security Headers ─────────────────────────────────────────────────────────
 app.use(helmet({
@@ -274,12 +286,12 @@ app.use("/market", apiLimiter, marketProxyRoutes);
 app.use("/paj-ramp", apiLimiter, pajRampRoutes);
 app.use("/notifications", apiLimiter, notificationRoutes);
 app.use("/investments/private-market", apiLimiter, privateMarketRoutes);
-app.use("/admin", adminRoutes);
+app.use("/admin", apiLimiter, adminRoutes);
 app.use("/rpc", rpcRoutes);
 
 // ── Third-party integration routes ───────────────────────────────────────────
 app.use("/api/webhooks", heliusWebhookRoutes);
-app.use("/webhook/paj-ramp", pajWebhookRoutes);
+app.use("/webhook/paj-ramp", apiLimiter, pajWebhookRoutes);
 
 // ── Backward-compatible route aliases ────────────────────────────────────────
 // These preserve the original URL paths so the frontend doesn't need changes.

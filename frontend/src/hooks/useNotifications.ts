@@ -60,15 +60,75 @@ function isStandalonePwa(): boolean {
   );
 }
 
+function applicationServerKeysMatch(
+  existingKey: ArrayBuffer | null | undefined,
+  expectedBytes: Uint8Array,
+): boolean {
+  if (!existingKey) return false;
+  const existingBytes = new Uint8Array(existingKey);
+  if (existingBytes.length !== expectedBytes.length) return false;
+  for (let i = 0; i < existingBytes.length; i += 1) {
+    if (existingBytes[i] !== expectedBytes[i]) return false;
+  }
+  return true;
+}
+
+async function getPushSwRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+    return undefined;
+  }
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  return registrations.find((reg) => {
+    const scriptURL =
+      reg.active?.scriptURL ||
+      reg.installing?.scriptURL ||
+      reg.waiting?.scriptURL ||
+      "";
+    return scriptURL.endsWith("/push-sw.js");
+  });
+}
+
+async function waitForServiceWorkerActive(
+  registration: ServiceWorkerRegistration,
+): Promise<void> {
+  if (registration.active?.state === "activated") return;
+  const worker =
+    registration.installing || registration.waiting || registration.active;
+  if (!worker || worker.state === "activated") return;
+
+  await new Promise<void>((resolve, reject) => {
+    const onStateChange = () => {
+      if (worker.state === "activated") {
+        worker.removeEventListener("statechange", onStateChange);
+        resolve();
+      } else if (worker.state === "redundant") {
+        worker.removeEventListener("statechange", onStateChange);
+        reject(new Error("Push service worker failed to activate."));
+      }
+    };
+    worker.addEventListener("statechange", onStateChange);
+  });
+}
+
+async function awaitSwCleanup(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const cleanupPromise = (
+    window as Window & { __correSwCleanupPromise?: Promise<void> }
+  ).__correSwCleanupPromise;
+  if (cleanupPromise) {
+    await cleanupPromise.catch(() => {});
+  }
+}
+
 export function useNotifications() {
-  const { ready, authenticated } = usePrivy();
+  const { ready, authenticated, user } = usePrivy();
   const queryClient = useQueryClient();
 
   const [pushStatus, setPushStatus] = useState<PushSupportState>("loading");
   const [pushBusy, setPushBusy] = useState(false);
 
   const query = useQuery<NotificationsResponse>({
-    queryKey: ["notifications"],
+    queryKey: ["notifications", user?.id],
     enabled: ready && authenticated,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
@@ -91,7 +151,7 @@ export function useNotifications() {
       if (!res.ok) throw new Error("Failed to update notification");
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications", user?.id] });
     },
   });
 
@@ -118,6 +178,8 @@ export function useNotifications() {
     }
 
     try {
+      await awaitSwCleanup();
+
       const vapidRes = await apiFetch("/notifications/vapid-public-key");
       const vapidData = vapidRes.ok ? ((await vapidRes.json()) as { pushEnabled?: boolean }) : null;
       if (!vapidData?.pushEnabled) {
@@ -125,7 +187,7 @@ export function useNotifications() {
         return;
       }
 
-      const existingReg = await navigator.serviceWorker.getRegistration("/push-sw.js");
+      const existingReg = await getPushSwRegistration();
       const sub = await existingReg?.pushManager.getSubscription();
       setPushStatus(sub ? "subscribed" : "prompt");
     } catch {
@@ -134,13 +196,18 @@ export function useNotifications() {
   }, []);
 
   useEffect(() => {
-    if (!ready || !authenticated) return;
+    if (!ready || !authenticated) {
+      setPushStatus("loading");
+      return;
+    }
     void detectPushStatus();
   }, [ready, authenticated, detectPushStatus]);
 
   const enablePush = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     setPushBusy(true);
     try {
+      await awaitSwCleanup();
+
       const vapidRes = await apiFetch("/notifications/vapid-public-key");
       const vapidData = vapidRes.ok
         ? ((await vapidRes.json()) as { publicKey?: string | null; pushEnabled?: boolean })
@@ -157,13 +224,22 @@ export function useNotifications() {
       }
 
       const registration = await navigator.serviceWorker.register("/push-sw.js", { scope: "/" });
-      await navigator.serviceWorker.ready;
+      await waitForServiceWorkerActive(registration);
 
+      const expectedKeyBytes = urlBase64ToUint8Array(vapidData.publicKey);
       let subscription = await registration.pushManager.getSubscription();
+      if (
+        subscription &&
+        !applicationServerKeysMatch(subscription.options.applicationServerKey, expectedKeyBytes)
+      ) {
+        await subscription.unsubscribe().catch(() => {});
+        subscription = null;
+      }
+
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidData.publicKey),
+          applicationServerKey: expectedKeyBytes,
         });
       }
 
@@ -177,6 +253,8 @@ export function useNotifications() {
         }),
       });
       if (!saveRes.ok) {
+        await subscription.unsubscribe().catch(() => {});
+        setPushStatus("prompt");
         throw new Error("Could not register push subscription on server.");
       }
 
@@ -195,7 +273,7 @@ export function useNotifications() {
   const disablePush = useCallback(async (): Promise<void> => {
     setPushBusy(true);
     try {
-      const reg = await navigator.serviceWorker.getRegistration("/push-sw.js");
+      const reg = await getPushSwRegistration();
       const sub = await reg?.pushManager.getSubscription();
       if (sub) {
         await apiFetch("/notifications/push/unsubscribe", {
@@ -215,6 +293,8 @@ export function useNotifications() {
     notifications: query.data?.notifications ?? [],
     unreadCount: query.data?.unreadCount ?? 0,
     isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
     markAsRead: (id: number) => markReadMutation.mutate({ id }),
     markAllAsRead: () => markReadMutation.mutate({ all: true }),
     markingRead: markReadMutation.isPending,

@@ -1,14 +1,36 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { 
   Users, DollarSign, Shield, TrendingUp, AlertTriangle, 
-  Wallet, ArrowRightLeft, LayoutDashboard, Settings, 
-  LogOut, Bell, Search, Menu, X, Briefcase, Megaphone, Send, CheckCircle2
+  Wallet, ArrowRightLeft, LayoutDashboard, 
+  LogOut, Menu, X, Briefcase, Megaphone, Send, CheckCircle2
 } from 'lucide-react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
   ResponsiveContainer, AreaChart, Area 
 } from 'recharts';
+
+const INITIAL_STATS = {
+  totalUsers: 0,
+  activeUsers: 0,
+  standardSavings: 0,
+  shieldedSavings: 0,
+  netStockInvestments: 0,
+  suspiciousFlags: 0,
+  transactionVolume: 0,
+  totalWallets: 0,
+  totalPrivateMarketVolume: 0,
+  charts: {
+    dailyUsers: [] as any[],
+    monthlyUsers: [] as any[],
+    dailyTransactions: [] as any[],
+    monthlyTransactions: [] as any[]
+  }
+};
+
+function getApiBaseUrl(): string {
+  return (import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com').replace(/\/+$/, '');
+}
 
 function MetricCard({ title, value, icon: Icon, color, trend, alert = false, loading = false }: any) {
   const colorMap: Record<string, string> = {
@@ -43,26 +65,14 @@ function MetricCard({ title, value, icon: Icon, color, trend, alert = false, loa
 }
 
 function Dashboard() {
-  const [stats, setStats] = useState({
-    totalUsers: 0,
-    activeUsers: 0,
-    standardSavings: 0,
-    shieldedSavings: 0,
-    netStockInvestments: 0,
-    suspiciousFlags: 0,
-    transactionVolume: 0,
-    totalWallets: 0,
-    totalPrivateMarketVolume: 0,
-    charts: {
-      dailyUsers: [],
-      monthlyUsers: [],
-      dailyTransactions: [],
-      monthlyTransactions: []
-    }
-  });
+  const [stats, setStats] = useState(INITIAL_STATS);
   const [usersList, setUsersList] = useState<any[]>([]);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [statsError, setStatsError] = useState('');
+  const [usersError, setUsersError] = useState('');
+  const [audienceError, setAudienceError] = useState('');
   const [timeframe, setTimeframe] = useState<'daily' | 'monthly'>('daily');
   const [currentView, setCurrentView] = useState<'overview' | 'users' | 'broadcast'>('overview');
   const [audience, setAudience] = useState<{ totalUsers: number; pushSubscribers: number; emailableUsers: number } | null>(null);
@@ -94,6 +104,26 @@ function Dashboard() {
   const [keyInput, setKeyInput] = useState('');
   const [authError, setAuthError] = useState('');
 
+  const handleSignOut = useCallback((message?: string) => {
+    try {
+      sessionStorage.removeItem('corre_admin_key');
+    } catch {
+      // Ignore storage errors
+    }
+    setAdminKey('');
+    setStats(INITIAL_STATS);
+    setUsersList([]);
+    setUsersLoaded(false);
+    setAudience(null);
+    setBroadcastResult(null);
+    setBroadcastError('');
+    setStatsError('');
+    setUsersError('');
+    setAudienceError('');
+    setSidebarOpen(false);
+    setAuthError(message || '');
+  }, []);
+
   useEffect(() => {
     if (!adminKey) {
       setLoading(false);
@@ -102,52 +132,57 @@ function Dashboard() {
     const fetchStats = async () => {
       setLoading(true);
       setAuthError('');
+      setStatsError('');
       try {
-        const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
+        const apiUrl = getApiBaseUrl();
         const res = await fetch(`${apiUrl}/admin/stats`, {
           headers: { 'x-admin-key': adminKey },
         });
         if (res.status === 401 || res.status === 403) {
-          sessionStorage.removeItem('corre_admin_key');
-          setAdminKey('');
-          setAuthError('Invalid admin key. Please try again.');
+          handleSignOut('Invalid admin key. Please try again.');
           return;
         }
-        const data = await res.json();
-        if (data.error) {
-          console.error("API Error:", data.error);
-        } else {
-          setStats(data);
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || data.error || !data.charts) {
+          setStatsError(data?.error || 'Failed to load dashboard metrics. Please try again.');
+          return;
         }
+        setStats(data);
       } catch (err) {
         console.error("Failed to fetch admin stats:", err);
+        setStatsError('Network error while loading dashboard metrics.');
       } finally {
         setLoading(false);
       }
     };
     fetchStats();
-  }, [adminKey]);
+  }, [adminKey, handleSignOut]);
 
   useEffect(() => {
     if (!adminKey) return;
-    if (currentView === 'users' && usersList.length === 0) {
+    if (currentView === 'users' && !usersLoaded) {
       const fetchUsers = async () => {
         setLoadingUsers(true);
+        setUsersError('');
         try {
-          const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
+          const apiUrl = getApiBaseUrl();
           const res = await fetch(`${apiUrl}/admin/users`, {
             headers: { 'x-admin-key': adminKey },
           });
           if (res.status === 401 || res.status === 403) {
-            sessionStorage.removeItem('corre_admin_key');
-            setAdminKey('');
-            setAuthError('Session unauthorized. Please re-enter admin key.');
+            handleSignOut('Session unauthorized. Please re-enter admin key.');
             return;
           }
-          const data = await res.json();
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !Array.isArray(data)) {
+            setUsersError(data?.error || 'Failed to load users list. Please try again.');
+            return;
+          }
           setUsersList(data);
+          setUsersLoaded(true);
         } catch (err) {
           console.error("Failed to fetch users:", err);
+          setUsersError('Network error while loading users.');
         } finally {
           setLoadingUsers(false);
         }
@@ -156,21 +191,30 @@ function Dashboard() {
     }
     if (currentView === 'broadcast') {
       const fetchAudience = async () => {
+        setAudienceError('');
         try {
-          const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
+          const apiUrl = getApiBaseUrl();
           const res = await fetch(`${apiUrl}/admin/notifications/audience`, {
             headers: { 'x-admin-key': adminKey },
           });
-          if (res.ok) {
-            setAudience(await res.json());
+          if (res.status === 401 || res.status === 403) {
+            handleSignOut('Session unauthorized. Please re-enter admin key.');
+            return;
           }
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data) {
+            setAudienceError(data?.error || 'Failed to load audience reach.');
+            return;
+          }
+          setAudience(data);
         } catch (err) {
           console.error("Failed to fetch notification audience:", err);
+          setAudienceError('Network error while loading audience reach.');
         }
       };
       fetchAudience();
     }
-  }, [currentView, adminKey]);
+  }, [currentView, adminKey, usersLoaded, handleSignOut]);
 
   const triggerBroadcast = async (isTest: boolean) => {
     setBroadcastError('');
@@ -193,7 +237,7 @@ function Dashboard() {
 
     setSendingBroadcast(true);
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || 'https://defi-corre.onrender.com';
+      const apiUrl = getApiBaseUrl();
       const res = await fetch(`${apiUrl}/admin/notifications/broadcast`, {
         method: 'POST',
         headers: {
@@ -204,11 +248,17 @@ function Dashboard() {
           title: promoTitle.trim(),
           body: promoBody.trim(),
           actionUrl: promoActionUrl.trim() || '/home',
-          campaignId: isTest ? `${promoCampaignId.trim()}-test-${Date.now()}` : promoCampaignId.trim(),
+          campaignId: isTest
+            ? `${promoCampaignId.trim().slice(0, 55)}-test-${Date.now()}`
+            : promoCampaignId.trim(),
           channels: promoChannels,
           ...(isTest ? { testRecipient: promoTestRecipient.trim() } : {}),
         }),
       });
+      if (res.status === 401 || res.status === 403) {
+        handleSignOut('Session unauthorized. Please re-enter admin key.');
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setBroadcastError(data.error || 'Broadcast failed.');
@@ -319,21 +369,13 @@ function Dashboard() {
             <Megaphone className="w-5 h-5" />
             <span className="font-medium">Broadcasts</span>
           </button>
-          <button className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-white/5 rounded-xl transition-all text-slate-400 hover:text-white">
-            <ArrowRightLeft className="w-5 h-5" />
-            <span className="font-medium">Transactions</span>
-          </button>
-          <button className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-white/5 rounded-xl transition-all text-slate-400 hover:text-white">
-            <AlertTriangle className="w-5 h-5" />
-            <span className="font-medium">Security Alerts</span>
-          </button>
         </nav>
         <div className="p-4 border-t border-white/5 bg-white/[0.02]">
-          <button className="flex items-center gap-3 px-4 py-3.5 w-full hover:bg-white/5 rounded-xl transition-all text-left text-slate-400 hover:text-white">
-            <Settings className="w-5 h-5" />
-            <span className="font-medium">Settings</span>
-          </button>
-          <button className="flex items-center gap-3 px-4 py-3.5 w-full hover:bg-rose-500/10 text-rose-400 rounded-xl transition-all text-left mt-1">
+          <button
+            type="button"
+            onClick={() => handleSignOut()}
+            className="flex items-center gap-3 px-4 py-3.5 w-full hover:bg-rose-500/10 text-rose-400 rounded-xl transition-all text-left"
+          >
             <LogOut className="w-5 h-5" />
             <span className="font-medium">Sign Out</span>
           </button>
@@ -351,21 +393,14 @@ function Dashboard() {
             >
               <Menu className="w-6 h-6" />
             </button>
-            <div className="hidden md:block relative w-64 lg:w-96">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input 
-                type="text" 
-                placeholder="Search users, transactions, logs..." 
-                className="w-full bg-slate-100/50 hover:bg-slate-100 border border-transparent focus:bg-white focus:border-indigo-500/30 rounded-full py-2 lg:py-2.5 pl-11 pr-4 text-sm focus:outline-none focus:ring-4 focus:ring-indigo-500/10 transition-all text-slate-700 placeholder:text-slate-400" 
-              />
-            </div>
+            <span className="text-sm font-semibold text-slate-600 hidden sm:inline">
+              {currentView === 'overview' && 'Dashboard Overview'}
+              {currentView === 'users' && 'User Management'}
+              {currentView === 'broadcast' && 'Broadcast Announcement'}
+            </span>
           </div>
           <div className="flex items-center gap-4 lg:gap-6">
-            <button className="relative p-2 text-slate-400 hover:text-slate-600 transition-colors bg-slate-100 hover:bg-slate-200 rounded-full">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-0 right-0 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white"></span>
-            </button>
-            <div className="flex items-center gap-3 border-l border-slate-200 pl-4 lg:pl-6 cursor-pointer hover:opacity-80 transition-opacity">
+            <div className="flex items-center gap-3 pl-4 lg:pl-6">
               <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold shadow-md ring-2 ring-indigo-50">
                 A
               </div>
@@ -381,7 +416,7 @@ function Dashboard() {
         <main className="flex-1 overflow-y-auto p-4 lg:p-10 custom-scrollbar">
           <div className="max-w-[1600px] mx-auto space-y-6 lg:space-y-8">
             
-            {currentView === 'overview' ? (
+            {currentView === 'overview' && (
               <>
                 {/* Page Title & Actions */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -391,7 +426,13 @@ function Dashboard() {
                   </div>
                 </div>
 
-                {/* Primary Metrics (Top 3) */}
+                {statsError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                    {statsError}
+                  </div>
+                )}
+
+                {/* Primary Metrics (Top 4) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
                   <MetricCard 
                     loading={loading}
@@ -423,8 +464,8 @@ function Dashboard() {
                   />
                 </div>
 
-            {/* Secondary Metrics (Bottom 4) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
+            {/* Secondary Metrics (5 cards) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 lg:gap-6">
               <MetricCard 
                 loading={loading}
                 title="Standard Savings" 
@@ -580,7 +621,9 @@ function Dashboard() {
               </div>
             </div>
               </>
-            ) : (
+            )}
+
+            {currentView === 'users' && (
               <>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                   <div>
@@ -588,6 +631,12 @@ function Dashboard() {
                     <p className="text-slate-500 mt-1 text-sm font-medium">View and manage all registered users on Corre.</p>
                   </div>
                 </div>
+
+                {usersError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                    {usersError}
+                  </div>
+                )}
 
                 <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] overflow-hidden">
                   <div className="overflow-x-auto">
@@ -640,6 +689,11 @@ function Dashboard() {
                 </div>
 
                 {/* Audience reach summary */}
+                {audienceError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                    {audienceError}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="bg-white rounded-2xl border border-slate-200 p-4">
                     <p className="text-xs font-medium text-slate-500">Total Users (In-App Bell)</p>

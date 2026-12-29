@@ -14,7 +14,9 @@ import {
 } from "@privy-io/react-auth";
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import { useTheme } from "next-themes";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAgentDelegation } from "@/hooks/useAgentDelegation";
+import { cleanupOnSignOut } from "@/lib/signOutCleanup";
 import {
   ArrowUpRight,
   ExternalLink,
@@ -193,6 +195,7 @@ export function AppShell({
 }: AppShellProps) {
   const { pathname } = useLocation();
   const { ready, authenticated, login, logout, user } = usePrivy();
+  const queryClient = useQueryClient();
   const { solWallet, isDelegated, authorizing, authorizeAgent } = useAgentDelegation();
   const { wallets: evmWallets } = useEvmWallets();
   const { wallets: solanaWalletsList } = useSolanaWallets();
@@ -618,7 +621,10 @@ export function AppShell({
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           onSelect={() => {
-                            void logout();
+                            void (async () => {
+                              await cleanupOnSignOut(queryClient);
+                              await logout();
+                            })();
                           }}
                           className="flex items-center gap-2 cursor-pointer text-muted-foreground focus:text-foreground"
                         >

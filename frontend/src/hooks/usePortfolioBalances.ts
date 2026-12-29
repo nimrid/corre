@@ -58,6 +58,13 @@ interface PendingWithdrawalRecord {
   nativeAmount?: string | number | null;
 }
 
+interface LuloAccountResponse {
+  maxWithdrawable?: {
+    regular?: Record<string, number | string | null | undefined>;
+  };
+  pusdUsdBalance?: number | string | null;
+}
+
 function sanitizeNumber(value: unknown): number {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) {
@@ -230,7 +237,7 @@ export function usePortfolioBalances({
             return { standardSavingsUsd: 0, shieldedSavingsUsd: 0, hasError: true };
           }
 
-          const data: any = await res.json();
+          const data = (await res.json()) as LuloAccountResponse | null;
           const standardSavingsUsd = sanitizeNumber(
             data?.maxWithdrawable?.regular?.[SOLANA_USDC_MINT] ?? 0,
           );
@@ -359,12 +366,14 @@ export function usePortfolioBalances({
   const dedupedSolanaRef = useRef(dedupedSolana);
   dedupedSolanaRef.current = dedupedSolana;
 
+  const { refetch: refetchQuery } = query;
+
   const refetch = useCallback(() => {
     for (const wallet of dedupedSolanaRef.current) {
       invalidateSolanaBalanceCache(wallet.address);
     }
-    return query.refetch();
-  }, [query.refetch]);
+    return refetchQuery();
+  }, [refetchQuery]);
 
   const data = query.data;
 

@@ -377,7 +377,6 @@ export default function RwaTradeDialog({
     tokenConfig,
     marketOverview?.asset?.priceUSD,
     jupRate,
-    isCngnSettled,
   ]);
 
   const handleMin = () => {
@@ -567,14 +566,18 @@ export default function RwaTradeDialog({
       // Extract simulation logs if available
       let simLogs: string[] = [];
       const connection = getGetEquityConnection(tokenConfig.cluster);
-      if (err && typeof (err as any).getLogs === "function") {
+      const logErr = err as {
+        getLogs?: (conn: ReturnType<typeof getGetEquityConnection>) => Promise<string[]>;
+        logs?: string[];
+      } | null;
+      if (logErr && typeof logErr.getLogs === "function") {
         try {
-          simLogs = await (err as any).getLogs(connection);
+          simLogs = await logErr.getLogs(connection);
         } catch {
-          simLogs = (err as any).logs || [];
+          simLogs = Array.isArray(logErr.logs) ? logErr.logs : [];
         }
-      } else if (err && Array.isArray((err as any).logs)) {
-        simLogs = (err as any).logs;
+      } else if (logErr && Array.isArray(logErr.logs)) {
+        simLogs = logErr.logs;
       }
 
       if (simLogs.length > 0) {

@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import {
+  initializeSDK,
+  Environment,
   initiate,
   verify,
   getRateByType,
@@ -25,6 +27,24 @@ import { sendNotification } from "../services/notificationService.js";
 
 const router = Router();
 
+let pajSdkInitialized = false;
+
+function ensurePajSdkInitialized(): void {
+  if (pajSdkInitialized) return;
+  const isPajProd = process.env.PAJ_ENV === "production";
+  try {
+    initializeSDK(isPajProd ? Environment.Production : Environment.Staging);
+    pajSdkInitialized = true;
+  } catch (err) {
+    console.error("[PAJ Ramp] Failed to initialize PAJ SDK:", err);
+  }
+}
+
+router.use((_req, _res, next) => {
+  ensurePajSdkInitialized();
+  next();
+});
+
 function getBusinessApiKey(): string {
   return (
     process.env.PAJ_BUSINESS_API_KEY ||
@@ -34,17 +54,22 @@ function getBusinessApiKey(): string {
   ).trim();
 }
 
-function getBackendPublicOrigin(req: Request): string {
+function getBackendPublicOrigin(req: Request): string | null {
   const configured = (process.env.BACKEND_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").trim();
   if (configured) return configured.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "production") {
+    return null;
+  }
   const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
   const host = req.get("host") || "localhost:4000";
   return `${proto}://${host}`;
 }
 
-function getPajWebhookUrl(req: Request): string {
+function getPajWebhookUrl(req: Request): string | null {
+  const origin = getBackendPublicOrigin(req);
+  if (!origin) return null;
   const secret = (process.env.PAJ_WEBHOOK_SECRET || "").trim();
-  const base = `${getBackendPublicOrigin(req)}/webhook/paj-ramp`;
+  const base = `${origin}/webhook/paj-ramp`;
   return secret ? `${base}?secret=${encodeURIComponent(secret)}` : base;
 }
 
@@ -236,13 +261,20 @@ const VALID_ID_TYPES = new Set<string>(Object.values(IdType));
 const VALID_COUNTRIES = new Set<string>(Object.values(Country));
 
 function extractPajErrorMessage(err: any, fallback: string): string {
+  if (typeof err === "string" && err.trim()) return err.trim();
   const raw =
     err?.response?.data?.message ??
     err?.response?.data?.error ??
+    err?.error ??
     err?.message ??
     fallback;
   if (Array.isArray(raw)) return raw.join(", ");
   return typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
+}
+
+function extractPajErrorStatus(err: any): number | null {
+  const code = err?.statusCode ?? err?.status ?? err?.response?.status;
+  return typeof code === "number" && Number.isInteger(code) ? code : null;
 }
 
 function isPajKycRequiredError(message: string): boolean {
@@ -305,12 +337,17 @@ router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
     );
 
     if (req.privyUserId) {
-      await pool.query(
-        `UPDATE paj_user_sessions
-            SET kyc_verified = TRUE, updated_at = NOW()
-          WHERE privy_user_id = $1`,
-        [req.privyUserId],
-      ).catch(() => {});
+      await pool
+        .query(
+          `INSERT INTO paj_user_sessions (privy_user_id, kyc_verified, updated_at)
+           VALUES ($1, TRUE, NOW())
+           ON CONFLICT (privy_user_id) DO UPDATE
+             SET kyc_verified = TRUE, updated_at = NOW()`,
+          [req.privyUserId],
+        )
+        .catch((dbErr) => {
+          console.error("[PAJ Ramp] Failed to persist KYC verification status:", dbErr);
+        });
 
       void sendNotification({
         privyUserId: req.privyUserId,
@@ -329,9 +366,11 @@ router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     const message = extractPajErrorMessage(err, "Failed to verify identity with PAJ Ramp");
-    const status = err?.response?.status && err.response.status >= 400 && err.response.status < 500
-      ? err.response.status
-      : 400;
+    const upstreamStatus = extractPajErrorStatus(err);
+    const status =
+      upstreamStatus && upstreamStatus >= 400 && upstreamStatus < 500
+        ? upstreamStatus
+        : 400;
     res.status(status).json({ error: message });
   }
 });
@@ -347,6 +386,12 @@ router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Respons
   const numericFiat = Number(fiatAmount);
   if (!Number.isFinite(numericFiat) || numericFiat <= 0 || !recipient || !mint) {
     res.status(400).json({ error: "Valid fiatAmount, recipient, and mint are required" });
+    return;
+  }
+
+  const webhookURL = getPajWebhookUrl(req);
+  if (!webhookURL) {
+    res.status(503).json({ error: "Server public webhook URL is not configured." });
     return;
   }
 
@@ -371,7 +416,7 @@ router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Respons
         recipient: String(recipient),
         mint: String(mint),
         chain: pajChain,
-        webhookURL: getPajWebhookUrl(req),
+        webhookURL,
         fee: serverFeeUsdc,
       },
       token,
@@ -432,6 +477,12 @@ router.post("/offramp-order", requirePrivyAuth, async (req: Request, res: Respon
     return;
   }
 
+  const webhookURL = getPajWebhookUrl(req);
+  if (!webhookURL) {
+    res.status(503).json({ error: "Server public webhook URL is not configured." });
+    return;
+  }
+
   try {
     const serverFeeUsdc = calculatePlatformFee(numericAmount);
     const pajChain = (
@@ -446,7 +497,7 @@ router.post("/offramp-order", requirePrivyAuth, async (req: Request, res: Respon
         amount: numericAmount,
         mint: String(mint),
         chain: pajChain,
-        webhookURL: getPajWebhookUrl(req),
+        webhookURL,
         fee: serverFeeUsdc,
       },
       token,

@@ -9,6 +9,15 @@ import { useState, useEffect } from 'react';
 import { usePrivy } from '@privy-io/react-auth';
 import { getEnvSessionToken, getOtpPending, getRemoteSession, getSessionToken, needsSessionSetup } from '@/services/pajSessionManager';
 
+interface PajSessionPromiseHandlers {
+    resolve: (token: string) => void;
+    reject: (reason?: unknown) => void;
+}
+
+interface PajSessionWindow extends Window {
+    __pajSessionPromise?: PajSessionPromiseHandlers;
+}
+
 export function usePajSession() {
     const { user } = usePrivy();
     const privyUserId = user?.id;
@@ -101,7 +110,7 @@ export function usePajSession() {
                 setIsModalOpen(true);
 
                 // Store the resolve/reject for later use
-                (window as any).__pajSessionPromise = { resolve, reject };
+                (window as PajSessionWindow).__pajSessionPromise = { resolve, reject };
             })().catch((err) => {
                 reject(err instanceof Error ? err : new Error(String(err)));
             });
@@ -117,9 +126,10 @@ export function usePajSession() {
         setIsModalOpen(false);
 
         // Resolve the promise if it exists
-        if ((window as any).__pajSessionPromise) {
-            (window as any).__pajSessionPromise.resolve(token);
-            delete (window as any).__pajSessionPromise;
+        const pajWindow = window as PajSessionWindow;
+        if (pajWindow.__pajSessionPromise) {
+            pajWindow.__pajSessionPromise.resolve(token);
+            delete pajWindow.__pajSessionPromise;
         }
     };
 
@@ -130,9 +140,10 @@ export function usePajSession() {
         setIsModalOpen(false);
 
         // Reject the promise if it exists
-        if ((window as any).__pajSessionPromise) {
-            (window as any).__pajSessionPromise.reject(new Error("Session setup cancelled"));
-            delete (window as any).__pajSessionPromise;
+        const pajWindow = window as PajSessionWindow;
+        if (pajWindow.__pajSessionPromise) {
+            pajWindow.__pajSessionPromise.reject(new Error("Session setup cancelled"));
+            delete pajWindow.__pajSessionPromise;
         }
     };
 

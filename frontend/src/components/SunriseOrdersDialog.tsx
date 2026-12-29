@@ -186,8 +186,8 @@ export default function SunriseOrdersDialog({
       });
 
       setOrders(enriched);
-    } catch (err: any) {
-      setError(err?.message ?? "Could not load orders");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not load orders");
     } finally {
       setLoading(false);
     }

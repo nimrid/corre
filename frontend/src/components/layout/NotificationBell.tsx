@@ -49,6 +49,8 @@ export function NotificationBell() {
     notifications,
     unreadCount,
     isLoading,
+    isError,
+    refetch,
     markAsRead,
     markAllAsRead,
     markingRead,
@@ -64,7 +66,10 @@ export function NotificationBell() {
     }
     setOpen(false);
     if (item.actionUrl) {
-      navigate(item.actionUrl);
+      const safeUrl = /^\/(?!\/|\\)/.test(item.actionUrl)
+        ? item.actionUrl
+        : "/home";
+      navigate(safeUrl);
     }
   };
 
@@ -137,6 +142,21 @@ export function NotificationBell() {
           {isLoading ? (
             <div className="py-10 flex items-center justify-center text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
+            </div>
+          ) : isError ? (
+            <div className="px-6 py-10 text-center space-y-2.5">
+              <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 mx-auto" />
+              <p className="text-sm font-medium text-foreground">Couldn&apos;t load alerts</p>
+              <p className="text-xs text-muted-foreground">
+                Check your connection and try again.
+              </p>
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                className="inline-flex items-center justify-center h-7 px-3.5 rounded-full border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Retry
+              </button>
             </div>
           ) : notifications.length === 0 ? (
             <div className="px-6 py-10 text-center space-y-1.5">

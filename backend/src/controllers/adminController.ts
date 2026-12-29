@@ -18,16 +18,16 @@ export async function getDashboardStats(_req: Request, res: Response) {
           (SELECT COUNT(*) FROM suspicious_activity) as suspicious_flags,
           (SELECT COUNT(*) FROM wallets) as total_wallets,
           (SELECT COUNT(*) FROM users WHERE created_at >= NOW() - INTERVAL '60 days') as active_users,
-          (SELECT SUM(usdc_amount::numeric) FROM stock_purchases) as total_stock_purchases,
-          (SELECT SUM(usdc_amount::numeric) FROM stock_sales) as total_stock_sales,
-          (SELECT SUM(amount::numeric) FROM transactions WHERE asset_symbol = 'USDC') as base_transaction_volume,
-          (SELECT SUM(amount::numeric) FROM private_market_purchases WHERE status = 'CONFIRMED') as total_private_market_volume
+          (SELECT SUM(CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) FROM stock_purchases) as total_stock_purchases,
+          (SELECT SUM(CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) FROM stock_sales) as total_stock_sales,
+          (SELECT SUM(CASE WHEN amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END) FROM transactions WHERE asset_symbol = 'USDC') as base_transaction_volume,
+          (SELECT SUM(amount) FROM private_market_purchases WHERE status = 'CONFIRMED') as total_private_market_volume
       `),
       pool.query(`
         SELECT 
           vault_type, 
           direction, 
-          SUM(usdc_amount::numeric) as total 
+          SUM(CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) as total 
         FROM savings_activity 
         GROUP BY vault_type, direction
       `),
@@ -43,13 +43,13 @@ export async function getDashboardStats(_req: Request, res: Response) {
       `),
       pool.query(`
         WITH all_activity AS (
-          SELECT created_at, amount::numeric as volume FROM transactions WHERE asset_symbol = 'USDC'
+          SELECT created_at, CASE WHEN amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END as volume FROM transactions WHERE asset_symbol = 'USDC'
           UNION ALL
-          SELECT created_at, usdc_amount::numeric as volume FROM savings_activity
+          SELECT created_at, CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM savings_activity
           UNION ALL
-          SELECT created_at, usdc_amount::numeric as volume FROM stock_purchases
+          SELECT created_at, CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM stock_purchases
           UNION ALL
-          SELECT created_at, usdc_amount::numeric as volume FROM stock_sales
+          SELECT created_at, CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM stock_sales
         )
         SELECT TO_CHAR(DATE(created_at), 'YYYY-MM-DD') as date, COUNT(*) as count, SUM(volume) as volume 
         FROM all_activity 
@@ -59,13 +59,13 @@ export async function getDashboardStats(_req: Request, res: Response) {
       `),
       pool.query(`
         WITH all_activity AS (
-          SELECT created_at, amount::numeric as volume FROM transactions WHERE asset_symbol = 'USDC'
+          SELECT created_at, CASE WHEN amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END as volume FROM transactions WHERE asset_symbol = 'USDC'
           UNION ALL
-          SELECT created_at, usdc_amount::numeric as volume FROM savings_activity
+          SELECT created_at, CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM savings_activity
           UNION ALL
-          SELECT created_at, usdc_amount::numeric as volume FROM stock_purchases
+          SELECT created_at, CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM stock_purchases
           UNION ALL
-          SELECT created_at, usdc_amount::numeric as volume FROM stock_sales
+          SELECT created_at, CASE WHEN usdc_amount ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM stock_sales
         )
         SELECT TO_CHAR(created_at, 'YYYY-MM') as date, COUNT(*) as count, SUM(volume) as volume 
         FROM all_activity 
@@ -101,10 +101,15 @@ export async function getDashboardStats(_req: Request, res: Response) {
       }
     }
 
-    const netStockInvestments = totalStockPurchases + totalStockSales;
-    
-    // Add savings and stock investments to the total volume
-    const transactionVolume = baseTransactionVolume + netStockInvestments + Math.abs(standardSavings) + Math.abs(shieldedSavings);
+    const netStockInvestments = totalStockPurchases - totalStockSales;
+
+    // Add savings and gross stock trading volume to the total volume
+    const transactionVolume =
+      baseTransactionVolume +
+      totalStockPurchases +
+      totalStockSales +
+      Math.abs(standardSavings) +
+      Math.abs(shieldedSavings);
 
     return res.json({
       totalUsers,
@@ -190,8 +195,8 @@ export async function sendAdminBroadcast(req: Request, res: Response) {
   if (!body || body.length > 1000) {
     return res.status(400).json({ error: "Message body is required (max 1000 characters)." });
   }
-  if (!rawActionUrl.startsWith("/")) {
-    return res.status(400).json({ error: "Destination link must be an internal path starting with /." });
+  if (!/^\/(?!\/|\\)/.test(rawActionUrl) || /[\u0000-\u001F\u007F]/.test(rawActionUrl)) {
+    return res.status(400).json({ error: "Destination link must be a safe internal path starting with /." });
   }
 
   const channels = {
