@@ -56,12 +56,18 @@ function getBusinessApiKey(): string {
 
 function getBackendPublicOrigin(req: Request): string | null {
   const configured = (process.env.BACKEND_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").trim();
-  if (configured) return configured.replace(/\/$/, "");
+  if (configured && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured)) {
+    return configured.replace(/\/$/, "");
+  }
   if (process.env.NODE_ENV === "production") {
     return null;
   }
+  const host = req.get("host") || "";
+  // PAJ Ramp validates webhookURL with a strict public URL validator and rejects http://localhost
+  if (!host || /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+    return "https://defi-corre.onrender.com";
+  }
   const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
-  const host = req.get("host") || "localhost:4000";
   return `${proto}://${host}`;
 }
 
@@ -262,11 +268,13 @@ const VALID_COUNTRIES = new Set<string>(Object.values(Country));
 
 function extractPajErrorMessage(err: any, fallback: string): string {
   if (typeof err === "string" && err.trim()) return err.trim();
+  // NestJS (api.paj.cash) returns { message: "...actual reason...", error: "Bad Request", statusCode: 400 }
+  // Always prefer `message` over generic HTTP reason phrase `error`.
   const raw =
     err?.response?.data?.message ??
+    err?.message ??
     err?.response?.data?.error ??
     err?.error ??
-    err?.message ??
     fallback;
   if (Array.isArray(raw)) return raw.join(", ");
   return typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
@@ -457,9 +465,16 @@ router.post("/onramp-order", requirePrivyAuth, async (req: Request, res: Respons
 
     res.json({ ...order, serverFeeUsdc });
   } catch (err: any) {
+    console.error("[PAJ Ramp] onramp-order failed:", err);
     const message = extractPajErrorMessage(err, "Failed to create on-ramp order");
     const kycRequired = isPajKycRequiredError(message);
-    res.status(kycRequired ? 403 : 502).json({ error: message, ...(kycRequired ? { kycRequired: true } : {}) });
+    const upstreamStatus = extractPajErrorStatus(err);
+    const status = kycRequired
+      ? 403
+      : upstreamStatus && upstreamStatus >= 400 && upstreamStatus < 500
+        ? upstreamStatus
+        : 502;
+    res.status(status).json({ error: message, ...(kycRequired ? { kycRequired: true } : {}) });
   }
 });
 
@@ -534,9 +549,16 @@ router.post("/offramp-order", requirePrivyAuth, async (req: Request, res: Respon
 
     res.json({ ...order, serverFeeUsdc });
   } catch (err: any) {
+    console.error("[PAJ Ramp] offramp-order failed:", err);
     const message = extractPajErrorMessage(err, "Failed to create off-ramp order");
     const kycRequired = isPajKycRequiredError(message);
-    res.status(kycRequired ? 403 : 502).json({ error: message, ...(kycRequired ? { kycRequired: true } : {}) });
+    const upstreamStatus = extractPajErrorStatus(err);
+    const status = kycRequired
+      ? 403
+      : upstreamStatus && upstreamStatus >= 400 && upstreamStatus < 500
+        ? upstreamStatus
+        : 502;
+    res.status(status).json({ error: message, ...(kycRequired ? { kycRequired: true } : {}) });
   }
 });
 
