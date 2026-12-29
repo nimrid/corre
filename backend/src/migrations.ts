@@ -368,6 +368,40 @@ export async function runMigrations(): Promise<void> {
     // PAJ user KYC verification flag (never stores raw BVN/NIN)
     `ALTER TABLE paj_user_sessions ADD COLUMN IF NOT EXISTS kyc_verified BOOLEAN NOT NULL DEFAULT FALSE`,
 
+    // ── In-App Notifications & Native Web Push Subscriptions ────────────────
+    `CREATE TABLE IF NOT EXISTS notifications (
+       id             SERIAL PRIMARY KEY,
+       privy_user_id  TEXT NOT NULL,
+       type           TEXT NOT NULL,
+       title          TEXT NOT NULL,
+       body           TEXT NOT NULL,
+       action_url     TEXT,
+       metadata       JSONB,
+       dedupe_key     TEXT UNIQUE,
+       read_at        TIMESTAMPTZ,
+       created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     )`,
+
+    `CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+       ON notifications (privy_user_id, created_at DESC)`,
+
+    `CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
+       ON notifications (privy_user_id) WHERE read_at IS NULL`,
+
+    `CREATE TABLE IF NOT EXISTS push_subscriptions (
+       id             SERIAL PRIMARY KEY,
+       privy_user_id  TEXT NOT NULL,
+       endpoint       TEXT NOT NULL UNIQUE,
+       p256dh         TEXT NOT NULL,
+       auth           TEXT NOT NULL,
+       user_agent     TEXT,
+       created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+       updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     )`,
+
+    `CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
+       ON push_subscriptions (privy_user_id)`,
+
     // Wallets Privy wallet ID column (maps privy_transactions.wallet_id back to users)
     `ALTER TABLE wallets ADD COLUMN IF NOT EXISTS privy_wallet_id TEXT`,
 

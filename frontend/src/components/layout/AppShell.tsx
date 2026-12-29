@@ -42,6 +42,7 @@ import {
   type WalletBalanceInput,
 } from "@/hooks/usePortfolioBalances";
 import { WalletsDrawer } from "@/components/layout/WalletsDrawer";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 import { cn } from "@/lib/utils";
 
 const TELEGRAM_COMMUNITY_URL = "https://t.me/+_ExsYWddoeNmZTA0";
@@ -558,7 +559,10 @@ export function AppShell({
                       <span className="hidden sm:inline">Wallets</span>
                     </button>
 
-                    {/* 3. Theme Toggle */}
+                    {/* 3. Actionable Alerts Bell */}
+                    <NotificationBell />
+
+                    {/* 4. Theme Toggle */}
                     {themeToggleButton}
 
                     {/* 4. Account Dropdown */}

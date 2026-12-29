@@ -113,6 +113,7 @@ export interface PendingTransaction {
 
 // ── Pending Transaction Store (Redis-backed with in-memory fallback) ───────────
 import { getRedis, isRedisAvailable } from "../lib/redis.js";
+import { sendNotification } from "./notificationService.js";
 
 const PENDING_TX_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const PENDING_TX_TTL_SEC = Math.floor(PENDING_TX_TTL_MS / 1000);
@@ -1823,6 +1824,16 @@ async function processReadyWithdrawals(): Promise<{ processedCount: number; succ
 
       invalidateCache(`/transactions/${row.privy_user_id}`);
 
+      void sendNotification({
+        privyUserId: row.privy_user_id,
+        type: "withdrawal_claimed",
+        title: `Savings withdrawal claimed (+$${amountUsdc.toFixed(2)} USDC)`,
+        body: "Your Protected Savings cooldown finished and your USDC has been automatically claimed to your wallet.",
+        actionUrl: "/save/protected",
+        metadata: { withdrawalId: row.withdrawal_id, amountUsdc, txSignature },
+        dedupeKey: `withdrawal_claimed:${row.privy_user_id}:${row.withdrawal_id}`,
+      });
+
       console.log(`[AutoClaimWorker] Successfully auto-claimed withdrawal #${row.withdrawal_id} for user ${row.privy_user_id}: ${txSignature}`);
       successCount++;
     } catch (claimErr) {
@@ -1846,7 +1857,7 @@ export async function processAutomatedBackgroundWithdrawalClaims(): Promise<{ pr
   }
 
   isAutoClaimRunning = true;
-  let lockClient: import("pg").PoolClient | null = null;
+  let lockClient: import("@neondatabase/serverless").PoolClient | null = null;
   let lockAcquired = false;
 
   try {

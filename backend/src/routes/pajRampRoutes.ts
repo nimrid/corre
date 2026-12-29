@@ -21,6 +21,7 @@ import { cacheResponse } from "../lib/responseCache.js";
 import { requirePrivyAuth } from "../middleware/privyAuth.js";
 import { calculatePlatformFee } from "../config/feeConfig.js";
 import { pool } from "../db.js";
+import { sendNotification } from "../services/notificationService.js";
 
 const router = Router();
 
@@ -310,6 +311,16 @@ router.post("/kyc", requirePrivyAuth, async (req: Request, res: Response) => {
           WHERE privy_user_id = $1`,
         [req.privyUserId],
       ).catch(() => {});
+
+      void sendNotification({
+        privyUserId: req.privyUserId,
+        type: "kyc_verified",
+        title: "PAJ Ramp identity verified",
+        body: "Your one-time identity check succeeded. Naira deposits and bank payouts are unlocked.",
+        actionUrl: "/send/bank/africa",
+        dedupeKey: `paj_kyc_verified:${req.privyUserId}`,
+        emailFallback: false,
+      });
     }
 
     res.json({

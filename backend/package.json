@@ -36,10 +36,12 @@
     "resend": "^6.9.4",
     "svix": "^1.88.0",
     "typescript": "^5.8.3",
+    "web-push": "^4.0.0",
     "ws": "^8.21.3",
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@types/web-push": "^3.6.4",
     "tsx": "^4.19.2"
   }
 }

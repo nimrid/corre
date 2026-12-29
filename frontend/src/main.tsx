@@ -18,11 +18,18 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
-// Clean up any lingering service workers (including removed OneSignal/Workbox workers) and stale caches
+// Clean up any lingering caching/OneSignal service workers while preserving our zero-cache /push-sw.js
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
   navigator.serviceWorker.getRegistrations().then((registrations) => {
     for (const registration of registrations) {
-      registration.unregister().catch(() => {});
+      const scriptURL =
+        registration.active?.scriptURL ||
+        registration.installing?.scriptURL ||
+        registration.waiting?.scriptURL ||
+        "";
+      if (!scriptURL.endsWith("/push-sw.js")) {
+        registration.unregister().catch(() => {});
+      }
     }
   }).catch(() => {});
 

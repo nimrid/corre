@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import crypto from "crypto";
 import { pool } from "../db.js";
+import { sendNotification } from "../services/notificationService.js";
 
 const router = Router();
 
@@ -81,7 +82,7 @@ router.post("/", async (req: Request, res: Response) => {
     try {
         if (transactionType === "ON_RAMP") {
             // Handle On-Ramp update
-            await pool.query(
+            const upsertRes = await pool.query<{ privy_user_id: string | null; recipient: string | null; amount_usdc: string | null; amount_fiat: string | null }>(
                 `INSERT INTO paj_onramp_orders
                  (id, account_number, account_name, bank, currency, amount_usdc, amount_fiat,
                   mint, recipient, chain, rate, fee, status, raw_payload, updated_at)
@@ -94,7 +95,8 @@ router.post("/", async (req: Request, res: Response) => {
                        fee            = COALESCE(EXCLUDED.fee,            paj_onramp_orders.fee),
                        raw_payload    = EXCLUDED.raw_payload,
                        updated_at     = NOW()
-                 WHERE paj_onramp_orders.status NOT IN ('COMPLETED', 'FAILED')`,
+                 WHERE paj_onramp_orders.status NOT IN ('COMPLETED', 'FAILED')
+                 RETURNING privy_user_id, recipient, amount_usdc, amount_fiat`,
                 [
                     id,
                     payload.accountNumber ?? "",
@@ -113,9 +115,41 @@ router.post("/", async (req: Request, res: Response) => {
                 ],
             );
             console.log(`[PAJ Webhook] On-Ramp order ${id} updated to ${status}`);
+
+            const upperStatus = status.toUpperCase();
+            if (upsertRes.rows.length > 0 && (upperStatus === "COMPLETED" || upperStatus === "FAILED")) {
+                let targetPrivyUserId = upsertRes.rows[0].privy_user_id;
+                if (!targetPrivyUserId && upsertRes.rows[0].recipient) {
+                    const ownerRes = await pool.query<{ privy_user_id: string }>(
+                        `SELECT u.privy_user_id FROM users u JOIN wallets w ON w.user_id = u.id
+                          WHERE LOWER(w.address) = LOWER($1) LIMIT 1`,
+                        [upsertRes.rows[0].recipient],
+                    );
+                    targetPrivyUserId = ownerRes.rows[0]?.privy_user_id ?? null;
+                }
+                if (targetPrivyUserId) {
+                    const usdcNum = Number(upsertRes.rows[0].amount_usdc || payload.amount || 0);
+                    const fiatNum = Number(upsertRes.rows[0].amount_fiat || payload.fiatAmount || 0);
+                    void sendNotification({
+                        privyUserId: targetPrivyUserId,
+                        type: upperStatus === "COMPLETED" ? "ramp_completed" : "ramp_failed",
+                        title:
+                            upperStatus === "COMPLETED"
+                                ? `Naira deposit settled${usdcNum > 0 ? ` (+$${usdcNum.toFixed(2)})` : ""}`
+                                : "Naira deposit could not be completed",
+                        body:
+                            upperStatus === "COMPLETED"
+                                ? `Your ₦${fiatNum > 0 ? fiatNum.toLocaleString() : ""} transfer settled and USDC is now in your Corre wallet.`
+                                : `Your PAJ Ramp order (${id}) was marked as failed. Please check your transfer details or try again.`,
+                        actionUrl: "/home",
+                        metadata: { orderId: id, transactionType, status: upperStatus },
+                        dedupeKey: `paj:ON_RAMP:${id}:${upperStatus}`,
+                    });
+                }
+            }
         } else if (transactionType === "OFF_RAMP") {
             // Handle Off-Ramp update
-            await pool.query(
+            const upsertRes = await pool.query<{ privy_user_id: string | null; amount_usdc: string | null; amount_fiat: string | null }>(
                 `INSERT INTO paj_offramp_orders
                  (id, account_number, bank, currency, amount_usdc, amount_fiat, rate, fee, status, raw_payload, updated_at)
                  VALUES ($1, $2, $3, $4, COALESCE($5::numeric, 0), $6, $7, $8, $9, $10, NOW())
@@ -127,7 +161,8 @@ router.post("/", async (req: Request, res: Response) => {
                        fee         = COALESCE(EXCLUDED.fee,         paj_offramp_orders.fee),
                        raw_payload = EXCLUDED.raw_payload,
                        updated_at  = NOW()
-                 WHERE paj_offramp_orders.status NOT IN ('COMPLETED', 'FAILED')`,
+                 WHERE paj_offramp_orders.status NOT IN ('COMPLETED', 'FAILED')
+                 RETURNING privy_user_id, amount_usdc, amount_fiat`,
                 [
                     id,
                     payload.accountNumber ?? "",
@@ -142,6 +177,29 @@ router.post("/", async (req: Request, res: Response) => {
                 ],
             );
             console.log(`[PAJ Webhook] Off-Ramp order ${id} updated to ${status}`);
+
+            const upperStatus = status.toUpperCase();
+            if (upsertRes.rows.length > 0 && (upperStatus === "COMPLETED" || upperStatus === "FAILED")) {
+                const targetPrivyUserId = upsertRes.rows[0].privy_user_id;
+                if (targetPrivyUserId) {
+                    const fiatNum = Number(upsertRes.rows[0].amount_fiat || payload.fiatAmount || 0);
+                    void sendNotification({
+                        privyUserId: targetPrivyUserId,
+                        type: upperStatus === "COMPLETED" ? "ramp_completed" : "ramp_failed",
+                        title:
+                            upperStatus === "COMPLETED"
+                                ? `Bank payout sent${fiatNum > 0 ? ` (₦${fiatNum.toLocaleString()})` : ""}`
+                                : "Bank payout failed",
+                        body:
+                            upperStatus === "COMPLETED"
+                                ? "Your Naira bank payout has been completed by PAJ Ramp."
+                                : `Your Naira bank payout (${id}) failed. Please check your transaction history or contact support.`,
+                        actionUrl: "/home",
+                        metadata: { orderId: id, transactionType, status: upperStatus },
+                        dedupeKey: `paj:OFF_RAMP:${id}:${upperStatus}`,
+                    });
+                }
+            }
         }
 
         return res.status(200).json({ received: true });

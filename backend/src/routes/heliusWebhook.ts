@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { pool } from '../db.js';
 import { invalidateCache } from '../lib/responseCache.js';
+import { sendNotification } from '../services/notificationService.js';
 
 const router = Router();
 
@@ -120,6 +121,16 @@ async function updateUserUSDCBalance(
     }
 
     invalidateCache(`/transactions/${privyUserId}`);
+
+    void sendNotification({
+      privyUserId,
+      type: 'deposit_received',
+      title: `+$${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC received`,
+      body: 'An incoming USDC deposit landed in your Corre wallet and is ready to save or invest.',
+      actionUrl: '/home',
+      metadata: { amount, txSignature, fromAddress },
+      dedupeKey: txSignature ? `helius_deposit:${txSignature}` : undefined,
+    });
 
     console.log(
       `USDC incoming transfer recorded: ${amount} USDC to user ${privyUserId} (wallet: ${walletAddress})`,

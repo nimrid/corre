@@ -1,0 +1,217 @@
+import webpush from "web-push";
+import { pool } from "../db.js";
+import { resend } from "../lib/resend.js";
+
+export type NotificationType =
+  | "deposit_received"
+  | "ramp_completed"
+  | "ramp_failed"
+  | "withdrawal_claimed"
+  | "referral_reward"
+  | "kyc_verified"
+  | "security_alert";
+
+export interface SendNotificationInput {
+  privyUserId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  actionUrl?: string;
+  metadata?: Record<string, unknown>;
+  /** Unique idempotency key so webhook retries never create duplicate alerts. */
+  dedupeKey?: string;
+  /** Send a Resend email if the user has no active push subscription (default true). */
+  emailFallback?: boolean;
+}
+
+let vapidConfigured = false;
+let vapidCheckDone = false;
+
+export function getVapidPublicKey(): string | null {
+  const pub = (process.env.VAPID_PUBLIC_KEY || "").trim();
+  const priv = (process.env.VAPID_PRIVATE_KEY || "").trim();
+  if (!pub || !priv) return null;
+  return pub;
+}
+
+function ensureVapidConfigured(): boolean {
+  if (vapidCheckDone) return vapidConfigured;
+  vapidCheckDone = true;
+
+  const pub = (process.env.VAPID_PUBLIC_KEY || "").trim();
+  const priv = (process.env.VAPID_PRIVATE_KEY || "").trim();
+  const subject = (process.env.VAPID_SUBJECT || "mailto:support@corre.bond").trim();
+
+  if (!pub || !priv) {
+    vapidConfigured = false;
+    return false;
+  }
+
+  try {
+    webpush.setVapidDetails(subject, pub, priv);
+    vapidConfigured = true;
+  } catch (err) {
+    console.error("[Notifications] Invalid VAPID keys — Web Push disabled:", err);
+    vapidConfigured = false;
+  }
+  return vapidConfigured;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildNotificationEmailHtml(title: string, body: string, actionUrl?: string): string {
+  const appBase = (
+    process.env.FRONTEND_URL ||
+    process.env.APP_URL ||
+    "https://corre.bond"
+  ).trim().replace(/\/+$/, "");
+  const fullUrl = actionUrl
+    ? actionUrl.startsWith("http")
+      ? actionUrl
+      : `${appBase}${actionUrl.startsWith("/") ? actionUrl : `/${actionUrl}`}`
+    : `${appBase}/home`;
+
+  return `<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#FAF8F5;color:#15100E;font-family:Inter,-apple-system,BlinkMacSystemFont,sans-serif;">
+    <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E2DDD5;border-radius:16px;padding:28px;">
+      <div style="font-family:Georgia,serif;font-size:22px;color:#15100E;margin-bottom:16px;">Corre</div>
+      <h1 style="margin:0 0 10px;font-size:18px;font-weight:600;color:#15100E;">${escapeHtml(title)}</h1>
+      <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#574D47;">${escapeHtml(body)}</p>
+      <a href="${escapeHtml(fullUrl)}" style="display:inline-block;padding:10px 20px;background:#402E25;color:#FAF8F5;text-decoration:none;border-radius:9999px;font-size:13px;font-weight:500;">Open Corre</a>
+    </div>
+  </body>
+</html>`;
+}
+
+/**
+ * Multi-channel notification dispatcher:
+ *  1. Persists in Postgres `notifications` (in-app bell feed, deduplicated by `dedupeKey`).
+ *  2. Dispatches native Web Push to all active browser subscriptions for the user.
+ *  3. Falls back to Resend transactional email when no push subscription received it.
+ *
+ * Never throws — safe to invoke from webhooks and background workers.
+ */
+export async function sendNotification(input: SendNotificationInput): Promise<void> {
+  const {
+    privyUserId,
+    type,
+    title,
+    body,
+    actionUrl = "/home",
+    metadata,
+    dedupeKey,
+    emailFallback = true,
+  } = input;
+
+  if (!privyUserId || !title || !body) return;
+
+  try {
+    // 1. Persist in-app notification (idempotent when dedupeKey is provided)
+    const insertRes = await pool.query<{ id: number }>(
+      `INSERT INTO notifications
+         (privy_user_id, type, title, body, action_url, metadata, dedupe_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (dedupe_key) DO NOTHING
+       RETURNING id`,
+      [
+        privyUserId,
+        type,
+        title,
+        body,
+        actionUrl,
+        metadata ? JSON.stringify(metadata) : null,
+        dedupeKey ?? null,
+      ],
+    );
+
+    if (insertRes.rows.length === 0) {
+      // Duplicate event (e.g. webhook retry) — already delivered
+      return;
+    }
+
+    // 2. Native Web Push delivery
+    let pushDeliveredCount = 0;
+    if (ensureVapidConfigured()) {
+      const subsRes = await pool.query<{
+        id: number;
+        endpoint: string;
+        p256dh: string;
+        auth: string;
+      }>(
+        `SELECT id, endpoint, p256dh, auth
+           FROM push_subscriptions
+          WHERE privy_user_id = $1`,
+        [privyUserId],
+      );
+
+      if (subsRes.rows.length > 0) {
+        const payload = JSON.stringify({
+          title,
+          body,
+          url: actionUrl,
+          tag: dedupeKey || type,
+          icon: "/corre_logo_192.png",
+          badge: "/corre_logo_192.png",
+        });
+
+        await Promise.all(
+          subsRes.rows.map(async (sub) => {
+            try {
+              await webpush.sendNotification(
+                {
+                  endpoint: sub.endpoint,
+                  keys: { p256dh: sub.p256dh, auth: sub.auth },
+                },
+                payload,
+                { TTL: 86_400 },
+              );
+              pushDeliveredCount += 1;
+            } catch (err: any) {
+              const statusCode = err?.statusCode;
+              if (statusCode === 404 || statusCode === 410) {
+                await pool
+                  .query(`DELETE FROM push_subscriptions WHERE id = $1`, [sub.id])
+                  .catch(() => {});
+              } else {
+                console.warn("[Notifications] Web Push send failed:", err?.message ?? err);
+              }
+            }
+          }),
+        );
+      }
+    }
+
+    // 3. Resend email fallback (e.g., iOS Safari users without installed PWA)
+    if (emailFallback && pushDeliveredCount === 0 && (process.env.RESEND_API_KEY || "").trim()) {
+      const userRes = await pool.query<{ email: string | null }>(
+        `SELECT email FROM users WHERE privy_user_id = $1 LIMIT 1`,
+        [privyUserId],
+      );
+      const email = userRes.rows[0]?.email?.trim();
+      if (email) {
+        const from = (process.env.RESEND_FROM_EMAIL || "Corre <notifications@corre.bond>").trim();
+        await resend.emails
+          .send({
+            from,
+            to: email,
+            subject: title,
+            html: buildNotificationEmailHtml(title, body, actionUrl),
+          })
+          .catch((err) => {
+            console.warn("[Notifications] Resend fallback failed:", err?.message ?? err);
+          });
+      }
+    }
+  } catch (err) {
+    console.error("[Notifications] Failed to dispatch notification:", err);
+  }
+}
+
