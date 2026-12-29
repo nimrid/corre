@@ -24,23 +24,7 @@ import {
   RefreshCw,
   type LucideIcon,
 } from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-} from 'recharts';
-
-interface ChartPoint {
-  date: string;
-  count: number;
-  volume?: number;
-}
+import { OverviewCharts, type ChartPoint } from './components/OverviewCharts';
 
 interface AdminStats {
   totalUsers: number;
@@ -172,7 +156,6 @@ function Dashboard() {
   const [statsError, setStatsError] = useState('');
   const [usersError, setUsersError] = useState('');
   const [audienceError, setAudienceError] = useState('');
-  const [timeframe, setTimeframe] = useState<'daily' | 'monthly'>('daily');
   const [currentView, setCurrentView] = useState<'overview' | 'users' | 'broadcast'>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -704,137 +687,15 @@ function Dashboard() {
                   />
                 </div>
 
-                {/* Charts */}
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                  {/* User Signups */}
-                  <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6">
-                    <div className="flex items-center justify-between mb-6">
-                      <div>
-                        <h2 className="font-serif text-xl font-normal text-[#15100E]">User Signups</h2>
-                        <p className="text-xs text-[#7A6E65]">New accounts over time</p>
-                      </div>
-                      <div className="bg-[#FAF8F5] rounded-full p-0.5 flex border border-[#E6E0D6]">
-                        {(['daily', 'monthly'] as const).map((tf) => (
-                          <button
-                            key={tf}
-                            type="button"
-                            onClick={() => setTimeframe(tf)}
-                            className={`px-3 py-1 text-xs font-medium rounded-full capitalize transition-colors ${
-                              timeframe === tf
-                                ? 'bg-[#402E25] text-[#FAF8F5]'
-                                : 'text-[#6B5E55] hover:text-[#15100E]'
-                            }`}
-                          >
-                            {tf}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="h-72">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart
-                          data={timeframe === 'daily' ? stats.charts.dailyUsers : stats.charts.monthlyUsers}
-                          margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                        >
-                          <defs>
-                            <linearGradient id="correUsersFill" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#402E25" stopOpacity={0.18} />
-                              <stop offset="95%" stopColor="#402E25" stopOpacity={0} />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFEAE2" />
-                          <XAxis
-                            dataKey="date"
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fill: '#8E8278', fontSize: 11 }}
-                            dy={8}
-                          />
-                          <YAxis
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fill: '#8E8278', fontSize: 11 }}
-                          />
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: '#15100E',
-                              border: 'none',
-                              borderRadius: '10px',
-                              color: '#FAF8F5',
-                              fontSize: '12px',
-                            }}
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="count"
-                            name="Signups"
-                            stroke="#402E25"
-                            strokeWidth={2}
-                            fillOpacity={1}
-                            fill="url(#correUsersFill)"
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  {/* Activity Volume */}
-                  <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6">
-                    <div className="flex items-center justify-between mb-6">
-                      <div>
-                        <h2 className="font-serif text-xl font-normal text-[#15100E]">Activity Volume</h2>
-                        <p className="text-xs text-[#7A6E65]">Transfers, savings &amp; stock trades (USDC)</p>
-                      </div>
-                      <span className="text-xs font-medium text-[#6B5E55] bg-[#FAF8F5] border border-[#E6E0D6] px-2.5 py-1 rounded-full capitalize">
-                        {timeframe}
-                      </span>
-                    </div>
-                    <div className="h-72">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart
-                          data={
-                            timeframe === 'daily'
-                              ? stats.charts.dailyTransactions
-                              : stats.charts.monthlyTransactions
-                          }
-                          margin={{ top: 10, right: 10, left: -12, bottom: 0 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFEAE2" />
-                          <XAxis
-                            dataKey="date"
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fill: '#8E8278', fontSize: 11 }}
-                            dy={8}
-                          />
-                          <YAxis
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fill: '#8E8278', fontSize: 11 }}
-                            tickFormatter={(val) => `$${val}`}
-                          />
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: '#15100E',
-                              border: 'none',
-                              borderRadius: '10px',
-                              color: '#FAF8F5',
-                              fontSize: '12px',
-                            }}
-                            formatter={(val: unknown) => [formatUsd(Number(val) || 0), 'Volume']}
-                          />
-                          <Bar
-                            dataKey="volume"
-                            name="Volume"
-                            fill="#957A6B"
-                            radius={[6, 6, 0, 0]}
-                            maxBarSize={36}
-                          />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                </div>
+                {/* Upgraded Growth, Activity & Capital Mix Charts */}
+                <OverviewCharts
+                  totalUsers={stats.totalUsers}
+                  standardSavings={stats.standardSavings}
+                  shieldedSavings={stats.shieldedSavings}
+                  netStockInvestments={stats.netStockInvestments}
+                  pajCompletedVolumeUsdc={stats.pajCompletedVolumeUsdc}
+                  charts={stats.charts}
+                />
               </>
             )}
 
