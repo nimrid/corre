@@ -29,7 +29,11 @@ async function forwardJson(
       signal: init.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const text = await upstream.text();
-    res.status(upstream.status);
+    // Never forward third-party upstream 401/403 as 401 to the browser —
+    // otherwise the frontend interprets it as an expired user Privy session.
+    const clientStatus =
+      upstream.status === 401 || upstream.status === 403 ? 502 : upstream.status;
+    res.status(clientStatus);
     res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json");
     res.send(text);
   } catch (err) {

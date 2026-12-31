@@ -85,6 +85,11 @@ export const apiFetch = async (
   });
 
   const normalisedPath = path.startsWith("/") ? path : `/${path}`;
+  const isThirdPartyProxy =
+    normalisedPath.startsWith("/paj-ramp") ||
+    normalisedPath.startsWith("/market") ||
+    normalisedPath.startsWith("/lulo") ||
+    normalisedPath.startsWith("/rpc");
 
   // On a 401 from a Privy-protected route, retry once with a freshly resolved token
   // before treating the session as expired (prevents post-login JWT race lockouts).
@@ -92,7 +97,7 @@ export const apiFetch = async (
     response.status === 401 &&
     !hadExplicitAuth &&
     authTokenProvider &&
-    !normalisedPath.startsWith("/paj-ramp")
+    !isThirdPartyProxy
   ) {
     await new Promise((r) => setTimeout(r, 350));
     try {
@@ -111,8 +116,8 @@ export const apiFetch = async (
   }
 
   // Dispatch custom event on persistent 401 so session monitor can trigger reconnect modal
-  // Skip PAJ Ramp endpoints: an expired PAJ token must not log the user out of Privy
-  if (response.status === 401 && !normalisedPath.startsWith("/paj-ramp")) {
+  // Skip third-party proxy endpoints so an upstream API key error never logs the user out of Privy
+  if (response.status === 401 && !isThirdPartyProxy) {
     console.warn(`[apiClient] Persistent 401 on ${normalisedPath} — locking session.`);
     window.dispatchEvent(
       new CustomEvent("api:unauthorized", {
