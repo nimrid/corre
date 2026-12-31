@@ -29,7 +29,7 @@ export function isPajKycError(
 ): boolean {
   if (errData?.kycRequired) return true;
   const text = `${errData?.error ?? ""} ${errData?.message ?? ""} ${fallbackMessage ?? ""}`;
-  return /\b(kyc|bvn|nin|identity\s*verif|verify\s*your\s*identity|tier\s*limit)/i.test(text);
+  return /\b(kyc|bvn|nin|government\s*id|gov\s*id|identity\s*verif|verify\s*your\s*(identity|government\s*id|id)|id\s*verif|tier\s*limit)/i.test(text);
 }
 
 interface PajKycModalProps {

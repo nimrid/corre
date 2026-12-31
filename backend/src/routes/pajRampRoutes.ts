@@ -288,7 +288,7 @@ function extractPajErrorStatus(err: any): number | null {
 }
 
 function isPajKycRequiredError(message: string): boolean {
-  return /\b(kyc|bvn|nin|identity\s*verif|verify\s*your\s*identity|tier\s*limit)/i.test(
+  return /\b(kyc|bvn|nin|government\s*id|gov\s*id|identity\s*verif|verify\s*your\s*(identity|government\s*id|id)|id\s*verif|tier\s*limit)/i.test(
     message,
   );
 }

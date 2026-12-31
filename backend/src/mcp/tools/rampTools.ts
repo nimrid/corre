@@ -350,7 +350,7 @@ export const rampTools: MCPTool[] = [
         });
       } catch (err: any) {
         const msg = String(err?.response?.data?.message || err?.message || "Failed to create PAJ offramp order");
-        if (/\b(kyc|bvn|nin|identity\s*verif|verify\s*your\s*identity)/i.test(msg)) {
+        if (/\b(kyc|bvn|nin|government\s*id|gov\s*id|identity\s*verif|verify\s*your\s*(identity|government\s*id|id)|id\s*verif|tier\s*limit)/i.test(msg)) {
           const kycUrl = `${context.getAppBaseUrl()}/send/bank/africa`;
           return {
             isError: true,
