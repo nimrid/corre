@@ -25,6 +25,7 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
   const lockingRef = useRef(false);
   const warningOpenRef = useRef(false);
   const prevAuthenticatedRef = useRef(authenticated);
+  const authenticatedAtRef = useRef<number>(authenticated ? Date.now() : 0);
 
   useEffect(() => {
     logoutRef.current = logout;
@@ -141,16 +142,14 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     }
   }, [authenticated, lockSession]);
 
-  // Clear lock state ONLY on a genuine false -> true re-authentication transition
+  // Reset activity timestamp & clear lock state on every genuine false -> true login transition
   useEffect(() => {
     const wasAuthenticated = prevAuthenticatedRef.current;
     prevAuthenticatedRef.current = authenticated;
 
-    if (!wasAuthenticated && authenticated && sessionExpired && !lockingRef.current) {
-      setSessionExpired(false);
-      warningOpenRef.current = false;
-      setWarningSecondsLeft(null);
+    if (!wasAuthenticated && authenticated) {
       const now = Date.now();
+      authenticatedAtRef.current = now;
       lastWriteRef.current = now;
       try {
         localStorage.setItem(STORAGE_ACTIVITY_KEY, now.toString());
@@ -158,14 +157,24 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
       } catch {
         // Ignore storage errors
       }
+      if (sessionExpired && !lockingRef.current) {
+        setSessionExpired(false);
+        warningOpenRef.current = false;
+        setWarningSecondsLeft(null);
+      }
     }
   }, [authenticated, sessionExpired]);
 
   // 1. Listen for 401 responses from API calls
   useEffect(() => {
     const handleUnauthorized = (event: Event) => {
-      const customEvent = event as CustomEvent<{ status: number }>;
+      const customEvent = event as CustomEvent<{ status: number; path?: string }>;
       if (customEvent.detail?.status === 401 && authenticated) {
+        // Brief grace window right after login while Privy session cookies/JWT settle
+        if (Date.now() - authenticatedAtRef.current < 3_000) {
+          console.warn("[SessionMonitor] Ignoring transient 401 during post-login settle window:", customEvent.detail?.path);
+          return;
+        }
         void lockSession("unauthorized", true);
       }
     };

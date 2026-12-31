@@ -48,34 +48,76 @@ export const apiUrl = (path: string): string => {
   return `/api${normalised}`;
 };
 
+async function resolveAuthToken(): Promise<string | null> {
+  if (!authTokenProvider) return null;
+  try {
+    const token = await authTokenProvider();
+    if (token) return token;
+  } catch {
+    // Retry once below
+  }
+  // Privy can briefly return null immediately after login while the JWT settles
+  await new Promise((r) => setTimeout(r, 250));
+  try {
+    return (await authTokenProvider?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const apiFetch = async (
   path: string,
   init?: RequestInit,
 ): Promise<Response> => {
   const headers = new Headers(init?.headers);
+  const hadExplicitAuth = headers.has("Authorization");
 
-  if (!headers.has("Authorization") && authTokenProvider) {
-    try {
-      const token = await authTokenProvider();
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
-    } catch {
-      // Proceed without token; if the route requires auth, 401 handler triggers reconnect modal
+  if (!hadExplicitAuth && authTokenProvider) {
+    const token = await resolveAuthToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
     }
   }
 
-  const response = await fetch(apiUrl(path), {
+  let response = await fetch(apiUrl(path), {
     ...init,
     headers,
   });
 
-  // Dispatch custom event on 401 so session monitor can trigger reconnect modal
-  // Skip PAJ Ramp endpoints: an expired PAJ token must not log the user out of Privy
   const normalisedPath = path.startsWith("/") ? path : `/${path}`;
+
+  // On a 401 from a Privy-protected route, retry once with a freshly resolved token
+  // before treating the session as expired (prevents post-login JWT race lockouts).
+  if (
+    response.status === 401 &&
+    !hadExplicitAuth &&
+    authTokenProvider &&
+    !normalisedPath.startsWith("/paj-ramp")
+  ) {
+    await new Promise((r) => setTimeout(r, 350));
+    try {
+      const freshToken = await authTokenProvider();
+      if (freshToken) {
+        const retryHeaders = new Headers(init?.headers);
+        retryHeaders.set("Authorization", `Bearer ${freshToken}`);
+        response = await fetch(apiUrl(path), {
+          ...init,
+          headers: retryHeaders,
+        });
+      }
+    } catch {
+      // Fall through to 401 handling below
+    }
+  }
+
+  // Dispatch custom event on persistent 401 so session monitor can trigger reconnect modal
+  // Skip PAJ Ramp endpoints: an expired PAJ token must not log the user out of Privy
   if (response.status === 401 && !normalisedPath.startsWith("/paj-ramp")) {
+    console.warn(`[apiClient] Persistent 401 on ${normalisedPath} — locking session.`);
     window.dispatchEvent(
-      new CustomEvent("api:unauthorized", { detail: { status: 401 } }),
+      new CustomEvent("api:unauthorized", {
+        detail: { status: 401, path: normalisedPath },
+      }),
     );
   }
 
