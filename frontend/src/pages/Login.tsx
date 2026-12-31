@@ -11,6 +11,7 @@ const ALLOWED_REDIRECT_ORIGINS = new Set<string>([
   "https://chat.openai.com",
   "https://claude.ai",
   "https://corre.bond",
+  "https://www.corre.bond",
   "https://app.corre.bond",
 ]);
 
@@ -231,11 +232,12 @@ const Login = () => {
       }
 
       clearOAuthStorage();
-      const separator = oauthParams.redirectUri.includes("?") ? "&" : "?";
-      const stateQuery = oauthParams.state
-        ? `&state=${encodeURIComponent(oauthParams.state)}`
-        : "";
-      window.location.href = `${oauthParams.redirectUri}${separator}code=${encodeURIComponent(data.code)}${stateQuery}`;
+      const redirectUrl = new URL(oauthParams.redirectUri);
+      redirectUrl.searchParams.set("code", data.code);
+      if (oauthParams.state) {
+        redirectUrl.searchParams.set("state", oauthParams.state);
+      }
+      window.location.href = redirectUrl.toString();
     } catch {
       setConsentError("Network error while authorizing connection. Please try again.");
       setApproving(false);
@@ -245,11 +247,12 @@ const Login = () => {
   const handleCancel = () => {
     if (!oauthParams || approving) return;
     clearOAuthStorage();
-    const separator = oauthParams.redirectUri.includes("?") ? "&" : "?";
-    const stateQuery = oauthParams.state
-      ? `&state=${encodeURIComponent(oauthParams.state)}`
-      : "";
-    window.location.href = `${oauthParams.redirectUri}${separator}error=access_denied${stateQuery}`;
+    const redirectUrl = new URL(oauthParams.redirectUri);
+    redirectUrl.searchParams.set("error", "access_denied");
+    if (oauthParams.state) {
+      redirectUrl.searchParams.set("state", oauthParams.state);
+    }
+    window.location.href = redirectUrl.toString();
   };
 
   // Authenticated with valid OAuth redirectUri -> render Bone White OAuth consent card

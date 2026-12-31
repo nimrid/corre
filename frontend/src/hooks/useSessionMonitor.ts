@@ -10,7 +10,7 @@ const THROTTLE_MS = 10_000; // Write activity timestamp at most once per 10s
 export type SessionLockReason = "inactivity" | "unauthorized" | "manual";
 
 interface UseSessionMonitorOptions {
-  onSessionLocked?: () => void;
+  onSessionLocked?: () => void | Promise<void>;
 }
 
 export function useSessionMonitor(options?: UseSessionMonitorOptions) {
@@ -62,7 +62,10 @@ export function useSessionMonitor(options?: UseSessionMonitorOptions) {
     }
 
     try {
-      onSessionLockedRef.current?.();
+      await Promise.race([
+        Promise.resolve(onSessionLockedRef.current?.()),
+        new Promise((r) => setTimeout(r, 1500)),
+      ]);
     } catch {
       // Ignore cache clear errors
     }

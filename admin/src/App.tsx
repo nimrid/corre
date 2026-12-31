@@ -209,7 +209,12 @@ function Dashboard() {
     setStats(INITIAL_STATS);
     setUsersList([]);
     setUsersLoaded(false);
+    setUserSearch('');
+    setCurrentView('overview');
     setAudience(null);
+    setPromoTitle('');
+    setPromoBody('');
+    setPromoTestRecipient('');
     setBroadcastResult(null);
     setBroadcastError('');
     setStatsError('');
@@ -269,6 +274,7 @@ function Dashboard() {
 
   useEffect(() => {
     if (!adminKey) return;
+    let cancelled = false;
     if (currentView === 'users' && !usersLoaded) {
       const fetchUsers = async () => {
         setLoadingUsers(true);
@@ -277,11 +283,13 @@ function Dashboard() {
           const res = await fetch(`${getApiBaseUrl()}/admin/users`, {
             headers: { 'x-admin-key': adminKey },
           });
+          if (cancelled) return;
           if (res.status === 401 || res.status === 403) {
             handleSignOut('Session unauthorized. Please re-enter admin key.');
             return;
           }
           const data = await res.json().catch(() => null);
+          if (cancelled) return;
           if (!res.ok || !Array.isArray(data)) {
             setUsersError(data?.error || `Failed to load users (HTTP ${res.status}).`);
             return;
@@ -289,9 +297,13 @@ function Dashboard() {
           setUsersList(data);
           setUsersLoaded(true);
         } catch {
-          setUsersError('Network error while loading users.');
+          if (!cancelled) {
+            setUsersError('Network error while loading users.');
+          }
         } finally {
-          setLoadingUsers(false);
+          if (!cancelled) {
+            setLoadingUsers(false);
+          }
         }
       };
       void fetchUsers();
@@ -304,22 +316,30 @@ function Dashboard() {
           const res = await fetch(`${getApiBaseUrl()}/admin/notifications/audience`, {
             headers: { 'x-admin-key': adminKey },
           });
+          if (cancelled) return;
           if (res.status === 401 || res.status === 403) {
             handleSignOut('Session unauthorized. Please re-enter admin key.');
             return;
           }
           const data = await res.json().catch(() => null);
+          if (cancelled) return;
           if (!res.ok || !data || typeof data.totalUsers !== 'number') {
             setAudienceError(data?.error || `Failed to load audience reach (HTTP ${res.status}).`);
             return;
           }
           setAudience(data);
         } catch {
-          setAudienceError('Network error while loading audience reach.');
+          if (!cancelled) {
+            setAudienceError('Network error while loading audience reach.');
+          }
         }
       };
       void fetchAudience();
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentView, adminKey, usersLoaded, handleSignOut]);
 
   const filteredUsers = useMemo(() => {
@@ -351,13 +371,31 @@ function Dashboard() {
       setBroadcastError('Please enter both a title and a message.');
       return;
     }
+    if (!promoCampaignId.trim()) {
+      setBroadcastError('Please enter a Campaign ID.');
+      return;
+    }
+    if (!promoChannels.inApp && !promoChannels.push && !promoChannels.email) {
+      setBroadcastError('Select at least one delivery channel (In-App, Push, or Email).');
+      return;
+    }
     if (isTest && !promoTestRecipient.trim()) {
       setBroadcastError('Enter an email or Privy user ID in "Test recipient" first.');
       return;
     }
     if (!isTest) {
+      const selectedChannels = [
+        promoChannels.inApp && 'In-App',
+        promoChannels.push && 'Push',
+        promoChannels.email && 'Email',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const audienceLabel = audience
+        ? `all ${audience.totalUsers.toLocaleString()} users`
+        : 'all users';
       const confirmed = window.confirm(
-        `Broadcast "${promoTitle.trim()}" to all ${audience?.totalUsers ?? ''} users?`,
+        `Broadcast "${promoTitle.trim()}" to ${audienceLabel} via ${selectedChannels}?`,
       );
       if (!confirmed) return;
     }
@@ -416,6 +454,7 @@ function Dashboard() {
             } catch {
               // Ignore storage errors
             }
+            setLoading(true);
             setAdminKey(trimmed);
             setKeyInput('');
           }}
@@ -443,6 +482,7 @@ function Dashboard() {
           )}
           <input
             type="password"
+            aria-label="Admin API key"
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
             placeholder="Admin API key"
@@ -666,7 +706,7 @@ function Dashboard() {
                   <MetricCard
                     loading={loading}
                     title="Private Market Confirmed"
-                    value={`₦${stats.totalPrivateMarketVolume.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                    value={`₦${stats.totalPrivateMarketVolume.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     subtitle="Confirmed private-market commitments"
                     icon={Briefcase}
                   />
@@ -689,6 +729,8 @@ function Dashboard() {
 
                 {/* Upgraded Growth, Activity & Capital Mix Charts */}
                 <OverviewCharts
+                  loading={loading}
+                  statsError={statsError}
                   totalUsers={stats.totalUsers}
                   standardSavings={stats.standardSavings}
                   shieldedSavings={stats.shieldedSavings}
@@ -710,15 +752,30 @@ function Dashboard() {
                       Latest {usersList.length.toLocaleString()} accounts with Solana wallet, KYC, and push status.
                     </p>
                   </div>
-                  <div className="relative w-full sm:w-72">
-                    <Search className="w-4 h-4 text-[#8E8278] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Filter by email, wallet, or Privy ID..."
-                      className="w-full rounded-full border border-[#E2DBD0] bg-white pl-9 pr-4 py-2 text-xs text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
-                    />
+                  <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-72">
+                      <Search className="w-4 h-4 text-[#8E8278] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        aria-label="Filter users"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Filter by email, wallet, or Privy ID..."
+                        className="w-full rounded-full border border-[#E2DBD0] bg-white pl-9 pr-4 py-2 text-xs text-[#15100E] placeholder:text-[#8E8278] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUsersError('');
+                        setUsersLoaded(false);
+                      }}
+                      disabled={loadingUsers}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-[#E6E0D6] bg-white text-xs font-medium text-[#402E25] hover:bg-[#F3EFE8] transition-colors disabled:opacity-50 shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingUsers ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
                   </div>
                 </div>
 
@@ -822,6 +879,8 @@ function Dashboard() {
                                     type="button"
                                     onClick={() => {
                                       setPromoTestRecipient(user.email || user.privy_user_id);
+                                      setBroadcastResult(null);
+                                      setBroadcastError('');
                                       setCurrentView('broadcast');
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#E6E0D6] text-[11px] font-medium text-[#402E25] hover:bg-[#FAF8F5]"
@@ -882,10 +941,14 @@ function Dashboard() {
 
                 <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 space-y-5">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                    <label
+                      htmlFor="promo-title"
+                      className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]"
+                    >
                       Title
                     </label>
                     <input
+                      id="promo-title"
                       type="text"
                       maxLength={140}
                       value={promoTitle}
@@ -896,10 +959,14 @@ function Dashboard() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                    <label
+                      htmlFor="promo-body"
+                      className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]"
+                    >
                       Message
                     </label>
                     <textarea
+                      id="promo-body"
                       rows={4}
                       maxLength={1000}
                       value={promoBody}
@@ -911,10 +978,14 @@ function Dashboard() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                      <label
+                        htmlFor="promo-action-url"
+                        className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]"
+                      >
                         Destination Page
                       </label>
                       <select
+                        id="promo-action-url"
                         value={promoActionUrl}
                         onChange={(e) => setPromoActionUrl(e.target.value)}
                         className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm text-[#15100E] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
@@ -930,11 +1001,16 @@ function Dashboard() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                      <label
+                        htmlFor="promo-campaign-id"
+                        className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]"
+                      >
                         Campaign ID (Deduplication)
                       </label>
                       <input
+                        id="promo-campaign-id"
                         type="text"
+                        maxLength={80}
                         value={promoCampaignId}
                         onChange={(e) => setPromoCampaignId(e.target.value)}
                         className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F5] px-3.5 py-2.5 text-sm font-mono text-[#402E25] focus:outline-none focus:ring-2 focus:ring-[#402E25]/15 focus:border-[#402E25]"
@@ -942,13 +1018,17 @@ function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                  <fieldset className="space-y-2">
+                    <legend className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
                       Delivery Channels
-                    </label>
+                    </legend>
                     <div className="flex flex-wrap gap-4">
-                      <label className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer">
+                      <label
+                        htmlFor="promo-channel-inapp"
+                        className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer"
+                      >
                         <input
+                          id="promo-channel-inapp"
                           type="checkbox"
                           checked={promoChannels.inApp}
                           onChange={(e) =>
@@ -958,8 +1038,12 @@ function Dashboard() {
                         />
                         In-App Alerts Bell
                       </label>
-                      <label className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer">
+                      <label
+                        htmlFor="promo-channel-push"
+                        className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer"
+                      >
                         <input
+                          id="promo-channel-push"
                           type="checkbox"
                           checked={promoChannels.push}
                           onChange={(e) =>
@@ -969,8 +1053,12 @@ function Dashboard() {
                         />
                         Phone / Browser Push
                       </label>
-                      <label className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer">
+                      <label
+                        htmlFor="promo-channel-email"
+                        className="inline-flex items-center gap-2 text-sm text-[#15100E] cursor-pointer"
+                      >
                         <input
+                          id="promo-channel-email"
                           type="checkbox"
                           checked={promoChannels.email}
                           onChange={(e) =>
@@ -981,13 +1069,17 @@ function Dashboard() {
                         Email (Resend)
                       </label>
                     </div>
-                  </div>
+                  </fieldset>
 
                   <div className="pt-3 border-t border-[#EFEAE2] space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]">
+                    <label
+                      htmlFor="promo-test-recipient"
+                      className="text-xs font-semibold uppercase tracking-wider text-[#6B5E55]"
+                    >
                       Test Recipient (Optional — Email or Privy User ID)
                     </label>
                     <input
+                      id="promo-test-recipient"
                       type="text"
                       value={promoTestRecipient}
                       onChange={(e) => setPromoTestRecipient(e.target.value)}
@@ -1002,25 +1094,48 @@ function Dashboard() {
                     </div>
                   )}
 
-                  {broadcastResult && (
-                    <div className="rounded-xl bg-[#F1F8F4] border border-[#C6DFD3] px-4 py-3 text-sm text-[#1F6F50] flex items-start gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
-                      <div>
-                        <p className="font-semibold">
-                          {broadcastResult.wasTest ? 'Test notification sent' : 'Broadcast complete'}
-                        </p>
-                        <p className="text-xs mt-0.5">
-                          Targeted {broadcastResult.targetUsers} user(s) — {broadcastResult.inAppSaved} in-app,{' '}
-                          {broadcastResult.pushDelivered} push, {broadcastResult.emailsSent} email(s)
-                          {broadcastResult.emailsFailed ? `, ${broadcastResult.emailsFailed} email failed` : ''}
-                          {broadcastResult.skippedDuplicates > 0
-                            ? `, ${broadcastResult.skippedDuplicates} duplicate(s) skipped`
-                            : ''}
-                          .
-                        </p>
+                  {broadcastResult && (() => {
+                    const hasWarning =
+                      (broadcastResult.emailsFailed ?? 0) > 0 ||
+                      (broadcastResult.inAppSaved === 0 &&
+                        broadcastResult.pushDelivered === 0 &&
+                        broadcastResult.emailsSent === 0);
+                    return (
+                      <div
+                        className={`rounded-xl border px-4 py-3 text-sm flex items-start gap-2.5 ${
+                          hasWarning
+                            ? 'bg-[#FFFBEB] border-[#F3D79B] text-[#92580A]'
+                            : 'bg-[#F1F8F4] border-[#C6DFD3] text-[#1F6F50]'
+                        }`}
+                      >
+                        {hasWarning ? (
+                          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+                        )}
+                        <div>
+                          <p className="font-semibold">
+                            {hasWarning
+                              ? broadcastResult.wasTest
+                                ? 'Test notification finished with warnings'
+                                : 'Broadcast finished with warnings'
+                              : broadcastResult.wasTest
+                                ? 'Test notification sent'
+                                : 'Broadcast complete'}
+                          </p>
+                          <p className="text-xs mt-0.5">
+                            Targeted {broadcastResult.targetUsers} user(s) — {broadcastResult.inAppSaved} in-app,{' '}
+                            {broadcastResult.pushDelivered} push, {broadcastResult.emailsSent} email(s)
+                            {broadcastResult.emailsFailed ? `, ${broadcastResult.emailsFailed} email failed` : ''}
+                            {broadcastResult.skippedDuplicates > 0
+                              ? `, ${broadcastResult.skippedDuplicates} duplicate(s) skipped`
+                              : ''}
+                            .
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                     <button

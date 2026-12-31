@@ -19,7 +19,6 @@ import { calculatePlatformFee, MARKUP_PERCENT, MIN_PLATFORM_FEE_USDC } from "@/u
 import { useWallets as useSolanaWallets } from "@privy-io/react-auth/solana";
 import type { TransactionInstruction } from "@solana/web3.js";
 import { apiFetch } from "@/services/apiClient";
-import { clearSession } from "@/services/pajSessionManager";
 import { toast } from "sonner";
 import { getErrorMessage } from "@/services/solanaSponsorship";
 import { arc, ARC_USDC_MINT, getArcPublicClient } from "@/config/arcChain";
@@ -56,7 +55,8 @@ const SendBankAfrica = () => {
     isModalOpen,
     requestSession,
     handleSessionSuccess,
-    handleModalClose
+    handleModalClose,
+    invalidateSession,
   } = usePajSession();
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [kycPajToken, setKycPajToken] = useState<string | null>(null);
@@ -295,10 +295,19 @@ const SendBankAfrica = () => {
     setIsDialogOpen(true);
 
     setFetchingSaved(true);
+    let sessionExpiredOnLoad = false;
     try {
       const accountsRes = await apiFetch("/paj-ramp/bank-accounts", {
         headers: { "x-paj-token": token },
       });
+      if (accountsRes.status === 401) {
+        sessionExpiredOnLoad = true;
+        invalidateSession();
+        setIsDialogOpen(false);
+        setReauthModalOpen(true);
+        setFormError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+        return;
+      }
       if (!accountsRes.ok) {
         throw new Error("Failed to fetch saved accounts");
       }
@@ -314,12 +323,23 @@ const SendBankAfrica = () => {
       setFetchingSaved(false);
     }
 
+    if (sessionExpiredOnLoad) {
+      return;
+    }
+
     if (banks.length === 0) {
       setBanksLoading(true);
       try {
         const banksRes = await apiFetch("/paj-ramp/banks", {
           headers: { "x-paj-token": token },
         });
+        if (banksRes.status === 401) {
+          invalidateSession();
+          setIsDialogOpen(false);
+          setReauthModalOpen(true);
+          setFormError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+          return;
+        }
         if (banksRes.ok) {
           const fetchedBanks = (await banksRes.json()) as Bank[];
           setBanks(Array.isArray(fetchedBanks) ? fetchedBanks : []);
@@ -348,6 +368,13 @@ const SendBankAfrica = () => {
             },
             body: JSON.stringify({ bankId: selectedBankId, accountNumber }),
           });
+          if (res.status === 401) {
+            invalidateSession();
+            setIsDialogOpen(false);
+            setReauthModalOpen(true);
+            setResolveError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+            return;
+          }
           if (!res.ok) {
             const errData = await res.json().catch(() => null);
             throw new Error(errData?.error || "Failed to resolve account.");
@@ -371,7 +398,7 @@ const SendBankAfrica = () => {
       setResolvedBankId("");
       setResolveError("");
     }
-  }, [accountNumber, selectedBankId, sessionToken]);
+  }, [accountNumber, selectedBankId, sessionToken, invalidateSession]);
 
   const handleAddAccount = async () => {
     setAddingAccount(true);
@@ -384,6 +411,13 @@ const SendBankAfrica = () => {
         },
         body: JSON.stringify({ bankId: selectedBankId, accountNumber }),
       });
+      if (res.status === 401) {
+        invalidateSession();
+        setIsDialogOpen(false);
+        setReauthModalOpen(true);
+        setResolveError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+        return;
+      }
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
         throw new Error(errData?.error || "Failed to add account");
@@ -492,6 +526,12 @@ const SendBankAfrica = () => {
             accountNumber: confirmAccount.accountNumber,
           }),
         });
+        if (resolveRes.status === 401) {
+          invalidateSession();
+          setReauthModalOpen(true);
+          setOrderError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
+          return;
+        }
         if (!resolveRes.ok) {
           setOrderError("Could not verify bank account. Please try again.");
           setCreatingOrder(false);
@@ -527,9 +567,7 @@ const SendBankAfrica = () => {
       });
 
       if (orderRes.status === 401) {
-        if (userEmail) {
-          clearSession(userEmail);
-        }
+        invalidateSession();
         setReauthModalOpen(true);
         setOrderError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
         return;

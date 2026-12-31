@@ -80,9 +80,7 @@ const App = () => {
     staySignedIn,
     signOutNow,
   } = useSessionMonitor({
-    onSessionLocked: () => {
-      void cleanupOnSignOut(queryClient);
-    },
+    onSessionLocked: () => cleanupOnSignOut(queryClient),
   });
 
   // Register Privy access token provider synchronously before child effects fire

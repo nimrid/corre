@@ -60,7 +60,15 @@ export async function getRemoteSession(privyUserId: string | undefined): Promise
         }
 
         const data = (await res.json()) as PajRemoteSession | null;
-        return data;
+        if (!data) return null;
+        const hasValidToken =
+            Boolean(data.sessionToken) &&
+            data.isActive !== false &&
+            (!data.expiresAt || Date.parse(data.expiresAt) > Date.now());
+        return {
+            ...data,
+            sessionToken: hasValidToken ? data.sessionToken : null,
+        };
     } catch (error) {
         console.error('Error fetching remote PAJ session:', error);
         return null;

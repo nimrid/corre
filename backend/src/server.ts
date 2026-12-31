@@ -43,6 +43,7 @@ const ALLOWED_ORIGINS = [
   "http://localhost:3000",
   "http://localhost:4000",
   "http://localhost:5173",
+  "http://localhost:5178",
   "http://localhost:8080",
   // AI Platforms (ChatGPT & Claude)
   "https://chatgpt.com",
@@ -53,6 +54,7 @@ const ALLOWED_ORIGINS = [
   "https://defi-corre.onrender.com",
   "https://corre.bond",
   "https://www.corre.bond",
+  "https://app.corre.bond",
   "https://api.corre.bond",
   "https://mcp.corre.bond",
   "https://admincorre.netlify.app",

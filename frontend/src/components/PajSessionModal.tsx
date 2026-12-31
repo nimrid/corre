@@ -5,7 +5,7 @@
  * Automatically shown when a user needs to set up their session.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, Mail, KeyRound, CheckCircle2 } from "lucide-react";
@@ -29,6 +29,21 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [countdown, setCountdown] = useState(0);
+    const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // Clear pending success timer on close or unmount
+    useEffect(() => {
+        if (!isOpen && successTimerRef.current) {
+            clearTimeout(successTimerRef.current);
+            successTimerRef.current = null;
+        }
+        return () => {
+            if (successTimerRef.current) {
+                clearTimeout(successTimerRef.current);
+                successTimerRef.current = null;
+            }
+        };
+    }, [isOpen]);
 
     // Reset state when modal opens
     useEffect(() => {
@@ -41,18 +56,16 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
             const localStoredOtp = getStoredOtp(userEmail);
 
             let remoteOtpPending = false;
-            let remoteOtp: string | null = null;
 
             if (privyUserId) {
                 const remote = await getRemoteSession(privyUserId);
                 remoteOtpPending = Boolean(remote?.otpPending);
-                remoteOtp = remote?.otp ?? null;
             }
 
             if (cancelled) return;
 
             setStep(remoteOtpPending || localOtpPending ? "verify" : "initiate");
-            setOtp(remoteOtp || localStoredOtp || "");
+            setOtp(localStoredOtp || "");
             setError("");
             setCountdown(0);
         };
@@ -72,20 +85,6 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
             clearStoredOtp(userEmail);
         }
     }, [otp, userEmail, isOpen]);
-
-    useEffect(() => {
-        if (!isOpen) return;
-        if (!privyUserId) return;
-
-        const handle = setTimeout(() => {
-            upsertRemoteSession(privyUserId, {
-                email: userEmail,
-                otp: otp || null,
-            });
-        }, 300);
-
-        return () => clearTimeout(handle);
-    }, [otp, isOpen, privyUserId, userEmail]);
 
     // Countdown timer for resend
     useEffect(() => {
@@ -140,7 +139,11 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
             }
             
             // Auto-close and trigger success after a brief delay
-            setTimeout(() => {
+            if (successTimerRef.current) {
+                clearTimeout(successTimerRef.current);
+            }
+            successTimerRef.current = setTimeout(() => {
+                successTimerRef.current = null;
                 onSuccess(token);
                 onClose();
             }, 1500);
@@ -158,7 +161,7 @@ export function PajSessionModal({ isOpen, onClose, onSuccess, userEmail }: PajSe
     };
 
     return (
-        <Dialog open={isOpen} onOpenChange={onClose}>
+        <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !loading) onClose(); }}>
             <DialogContent className="sm:max-w-md bg-card border-border">
                 <DialogHeader>
                     <DialogTitle className="font-serif text-2xl font-normal tracking-tight">

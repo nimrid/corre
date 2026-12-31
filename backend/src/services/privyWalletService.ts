@@ -1828,8 +1828,8 @@ async function processReadyWithdrawals(): Promise<{ processedCount: number; succ
         privyUserId: row.privy_user_id,
         type: "withdrawal_claimed",
         title: `Savings withdrawal claimed (+$${amountUsdc.toFixed(2)} USDC)`,
-        body: "Your Protected Savings cooldown finished and your USDC has been automatically claimed to your wallet.",
-        actionUrl: "/save/protected",
+        body: "Your Standard Savings cooldown finished and your USDC has been automatically claimed to your wallet.",
+        actionUrl: "/save/regular",
         metadata: { withdrawalId: row.withdrawal_id, amountUsdc, txSignature },
         dedupeKey: `withdrawal_claimed:${row.privy_user_id}:${row.withdrawal_id}`,
       });

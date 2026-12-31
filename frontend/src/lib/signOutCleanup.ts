@@ -46,6 +46,7 @@ export async function cleanupOnSignOut(queryClient?: QueryClient): Promise<void>
 
   try {
     if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("corre_last_active_timestamp");
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
@@ -63,8 +64,8 @@ export async function cleanupOnSignOut(queryClient?: QueryClient): Promise<void>
 
   try {
     if (typeof sessionStorage !== "undefined") {
-      sessionStorage.removeItem("corre_active_naira_onramp");
       sessionStorage.removeItem("corre_active_onramp_order");
+      sessionStorage.removeItem("corre_return_to");
       const sessionKeysToRemove: string[] = [];
       for (let i = 0; i < sessionStorage.length; i += 1) {
         const key = sessionStorage.key(i);

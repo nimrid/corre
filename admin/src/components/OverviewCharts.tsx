@@ -18,6 +18,8 @@ export interface ChartPoint {
 }
 
 interface OverviewChartsProps {
+  loading?: boolean;
+  statsError?: string;
   totalUsers: number;
   standardSavings: number;
   shieldedSavings: number;
@@ -149,6 +151,8 @@ function EditorialTooltip({
 }
 
 export function OverviewCharts({
+  loading = false,
+  statsError = '',
   totalUsers,
   standardSavings,
   shieldedSavings,
@@ -227,27 +231,87 @@ export function OverviewCharts({
     const nonZeroVols = txSeries.map((r) => r.volume).filter((v) => v > 0).sort((a, b) => a - b);
     const median = nonZeroVols.length > 0 ? nonZeroVols[Math.floor(nonZeroVols.length / 2)] : 0;
     const maxVol = nonZeroVols.length > 0 ? nonZeroVols[nonZeroVols.length - 1] : 0;
-    const hasOutlierSkew = median > 0 && maxVol / median > 25;
+    const hasOutlierSkew = median > 0 && maxVol >= 10 && maxVol / median > 25;
     const peak = txSeries.reduce(
       (best, r) => (r.volume > best.volume ? r : best),
       { label: '—', volume: 0 },
     );
-    return { totalVol, totalCount, peak, hasOutlierSkew };
+    return { totalVol, totalCount, peak, maxVol, hasOutlierSkew };
   }, [txSeries]);
 
-  const useLogScale = txChartMetric === 'volume' && volumeScale === 'log' && txSummary.hasOutlierSkew;
+  const useLogScale =
+    txChartMetric === 'volume' &&
+    volumeScale === 'log' &&
+    txSummary.maxVol >= 10 &&
+    txSummary.hasOutlierSkew;
 
-  // Capital & Product Breakdown
+  // Capital & Product Breakdown (strictly point-in-time net balances)
   const breakdownItems = useMemo(() => {
     const rows = [
       { label: 'Standard Savings (Net Principal)', value: standardSavings, color: '#402E25' },
       { label: 'Shielded Savings (Net Principal)', value: shieldedSavings, color: '#1F6F50' },
-      { label: 'PAJ Ramp Settled Volume', value: pajCompletedVolumeUsdc, color: '#957A6B' },
       { label: 'US Stocks (Net Principal)', value: netStockInvestments, color: '#C4B3A3' },
     ];
     const total = rows.reduce((s, r) => s + Math.max(0, r.value), 0);
     return { rows, total };
-  }, [standardSavings, shieldedSavings, pajCompletedVolumeUsdc, netStockInvestments]);
+  }, [standardSavings, shieldedSavings, netStockInvestments]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading analytics charts">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1.5">
+            <div className="h-7 w-56 rounded-lg bg-[#EFEAE2] animate-pulse" />
+            <div className="h-3.5 w-80 max-w-full rounded-md bg-[#F3EFE8] animate-pulse" />
+          </div>
+          <div className="h-8 w-40 rounded-full bg-[#EFEAE2] animate-pulse" />
+        </div>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-2xl border border-[#E6E0D6] p-6 flex flex-col min-w-0 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="h-5 w-36 rounded-md bg-[#EFEAE2] animate-pulse" />
+                  <div className="h-3 w-44 rounded-md bg-[#F3EFE8] animate-pulse" />
+                </div>
+                <div className="h-7 w-32 rounded-full bg-[#F3EFE8] animate-pulse" />
+              </div>
+              <div className="grid grid-cols-3 gap-3 pb-4 border-b border-[#EFEAE2]">
+                {[0, 1, 2].map((col) => (
+                  <div key={col} className="space-y-1.5">
+                    <div className="h-3 w-16 rounded bg-[#F3EFE8] animate-pulse" />
+                    <div className="h-4 w-20 rounded bg-[#EFEAE2] animate-pulse" />
+                  </div>
+                ))}
+              </div>
+              <div className="h-64 w-full rounded-xl bg-[#FAF8F5] border border-[#EFEAE2] animate-pulse" />
+            </div>
+          ))}
+        </div>
+        <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 space-y-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="space-y-1.5">
+              <div className="h-5 w-44 rounded-md bg-[#EFEAE2] animate-pulse" />
+              <div className="h-3 w-64 max-w-full rounded-md bg-[#F3EFE8] animate-pulse" />
+            </div>
+            <div className="h-4 w-20 rounded bg-[#EFEAE2] animate-pulse" />
+          </div>
+          <div className="h-3 w-full rounded-full bg-[#EFEAE2] animate-pulse" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[0, 1, 2].map((col) => (
+              <div
+                key={col}
+                className="h-16 rounded-xl border border-[#EFEAE2] bg-[#FAF8F5]/60 animate-pulse"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -285,9 +349,14 @@ export function OverviewCharts({
       </div>
 
       {/* Two-Column Primary Charts */}
+      {statsError && (
+        <p className="text-xs text-[#8C3B3B] bg-[#FDF2F2] border border-[#F0C8C8] rounded-xl px-3.5 py-2">
+          Chart data may be incomplete while stats are unavailable.
+        </p>
+      )}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* 1. User Adoption Chart */}
-        <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 flex flex-col">
+        <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 flex flex-col min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
             <div>
               <h3 className="font-serif text-xl font-normal text-[#15100E]">User Adoption</h3>
@@ -353,7 +422,7 @@ export function OverviewCharts({
                     dataKey="label"
                     axisLine={false}
                     tickLine={false}
-                    interval={timeframe === 'daily' ? 4 : 0}
+                    interval={timeframe === 'daily' ? 4 : 'preserveStartEnd'}
                     tick={{ fill: '#8E8278', fontSize: 11 }}
                     dy={6}
                   />
@@ -387,7 +456,7 @@ export function OverviewCharts({
                     dataKey="label"
                     axisLine={false}
                     tickLine={false}
-                    interval={timeframe === 'daily' ? 4 : 0}
+                    interval={timeframe === 'daily' ? 4 : 'preserveStartEnd'}
                     tick={{ fill: '#8E8278', fontSize: 11 }}
                     dy={6}
                   />
@@ -414,7 +483,7 @@ export function OverviewCharts({
         </div>
 
         {/* 2. Platform Volume & Tx Count Chart */}
-        <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 flex flex-col">
+        <div className="bg-white rounded-2xl border border-[#E6E0D6] p-6 flex flex-col min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
             <div>
               <h3 className="font-serif text-xl font-normal text-[#15100E]">
@@ -492,7 +561,7 @@ export function OverviewCharts({
                     dataKey="label"
                     axisLine={false}
                     tickLine={false}
-                    interval={timeframe === 'daily' ? 4 : 0}
+                    interval={timeframe === 'daily' ? 4 : 'preserveStartEnd'}
                     tick={{ fill: '#8E8278', fontSize: 11 }}
                     dy={6}
                   />
@@ -529,7 +598,7 @@ export function OverviewCharts({
                     dataKey="label"
                     axisLine={false}
                     tickLine={false}
-                    interval={timeframe === 'daily' ? 4 : 0}
+                    interval={timeframe === 'daily' ? 4 : 'preserveStartEnd'}
                     tick={{ fill: '#8E8278', fontSize: 11 }}
                     dy={6}
                   />
@@ -564,7 +633,7 @@ export function OverviewCharts({
               Capital &amp; Product Mix
             </h3>
             <p className="text-xs text-[#7A6E65]">
-              Distribution across USD savings vaults, PAJ Ramp, and US equities
+              Point-in-time net balances across USD savings vaults and US equities
             </p>
           </div>
           <span className="font-mono tabular-nums text-sm font-semibold text-[#15100E]">
@@ -572,7 +641,7 @@ export function OverviewCharts({
           </span>
         </div>
 
-        {/* Proportional Stacked Bar */}
+        {/* Proportional Stacked Bar (Net Balances Only) */}
         <div className="h-3 w-full rounded-full bg-[#EFEAE2] overflow-hidden flex mb-4">
           {breakdownItems.rows.map((item) => {
             const pct =
@@ -591,7 +660,7 @@ export function OverviewCharts({
           })}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {breakdownItems.rows.map((item) => {
             const pct =
               breakdownItems.total > 0
@@ -622,6 +691,21 @@ export function OverviewCharts({
               </div>
             );
           })}
+        </div>
+
+        {/* Companion Callout: Cumulative Flow (kept separate from point-in-time net balances) */}
+        <div className="mt-4 pt-4 border-t border-[#EFEAE2] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-[#F3EFE8] text-[#6B5E55] border border-[#E6E0D6]">
+              Cumulative Flow
+            </span>
+            <span className="text-xs font-medium text-[#402E25]">
+              PAJ Ramp Settled Volume
+            </span>
+          </div>
+          <span className="font-mono tabular-nums text-sm font-semibold text-[#15100E]">
+            {formatFullUsd(pajCompletedVolumeUsdc)}
+          </span>
         </div>
       </div>
     </div>

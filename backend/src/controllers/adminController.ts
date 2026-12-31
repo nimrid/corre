@@ -31,7 +31,7 @@ export async function getDashboardStats(_req: Request, res: Response) {
           ) active_u) as active_users,
           (SELECT SUM(CASE WHEN usdc_amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) FROM stock_purchases) as total_stock_purchases,
           (SELECT SUM(CASE WHEN usdc_amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END) FROM stock_sales) as total_stock_sales,
-          (SELECT SUM(CASE WHEN amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END) FROM transactions WHERE asset_symbol = 'USDC') as base_transaction_volume,
+          (SELECT SUM(CASE WHEN amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END) FROM transactions WHERE asset_symbol = 'USDC' AND COALESCE(source, '') NOT IN ('save_regular_deposit', 'save_regular_withdraw', 'save_protected_deposit', 'save_protected_withdraw', 'auto_claim_background', 'invest_buy', 'invest_sell', 'stock_buy', 'stock_sell', 'offramp', 'mcp_offramp', 'onramp', 'paj_onramp')) as base_transaction_volume,
           (SELECT SUM(amount) FROM private_market_purchases WHERE status = 'CONFIRMED') as total_private_market_volume,
           (SELECT COALESCE(SUM(amount_usdc), 0) FROM paj_onramp_orders WHERE UPPER(status) = 'COMPLETED')
             + (SELECT COALESCE(SUM(amount_usdc), 0) FROM paj_offramp_orders WHERE UPPER(status) = 'COMPLETED') as paj_completed_volume_usdc,
@@ -58,7 +58,7 @@ export async function getDashboardStats(_req: Request, res: Response) {
       `),
       pool.query(`
         WITH all_activity AS (
-          SELECT created_at, CASE WHEN amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END as volume FROM transactions WHERE asset_symbol = 'USDC'
+          SELECT created_at, CASE WHEN amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END as volume FROM transactions WHERE asset_symbol = 'USDC' AND COALESCE(source, '') NOT IN ('save_regular_deposit', 'save_regular_withdraw', 'save_protected_deposit', 'save_protected_withdraw', 'auto_claim_background', 'invest_buy', 'invest_sell', 'stock_buy', 'stock_sell', 'offramp', 'mcp_offramp', 'onramp', 'paj_onramp')
           UNION ALL
           SELECT created_at, CASE WHEN usdc_amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM savings_activity
           UNION ALL
@@ -74,7 +74,7 @@ export async function getDashboardStats(_req: Request, res: Response) {
       `),
       pool.query(`
         WITH all_activity AS (
-          SELECT created_at, CASE WHEN amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END as volume FROM transactions WHERE asset_symbol = 'USDC'
+          SELECT created_at, CASE WHEN amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN amount::numeric ELSE 0 END as volume FROM transactions WHERE asset_symbol = 'USDC' AND COALESCE(source, '') NOT IN ('save_regular_deposit', 'save_regular_withdraw', 'save_protected_deposit', 'save_protected_withdraw', 'auto_claim_background', 'invest_buy', 'invest_sell', 'stock_buy', 'stock_sell', 'offramp', 'mcp_offramp', 'onramp', 'paj_onramp')
           UNION ALL
           SELECT created_at, CASE WHEN usdc_amount::text ~ '^[0-9]+(\\.[0-9]+)?$' THEN usdc_amount::numeric ELSE 0 END as volume FROM savings_activity
           UNION ALL

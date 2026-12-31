@@ -67,3 +67,6 @@ frontend/.env.production
 # Local design & planning artifacts
 .brand-preview/
 .superpowers/
+
+# Local demo video project & renders
+demo-video/

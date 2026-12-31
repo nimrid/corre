@@ -24,7 +24,6 @@ import { useInvalidateTransactionHistory } from "@/hooks/useTransactionHistory";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/services/apiClient";
-import { clearSession } from "@/services/pajSessionManager";
 import {
   calculatePlatformFee,
   MARKUP_PERCENT,
@@ -106,6 +105,7 @@ const BuyUSDCNaira = () => {
     requestSession,
     handleSessionSuccess,
     handleModalClose,
+    invalidateSession,
   } = usePajSession();
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [kycPajToken, setKycPajToken] = useState<string | null>(null);
@@ -332,9 +332,7 @@ const BuyUSDCNaira = () => {
       });
 
       if (orderRes.status === 401) {
-        if (userEmail) {
-          clearSession(userEmail);
-        }
+        invalidateSession();
         setReauthModalOpen(true);
         setOrderError("Your PAJ Ramp session expired. Please re-verify your email to continue.");
         return;

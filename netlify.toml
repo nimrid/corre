@@ -47,6 +47,11 @@
     Cache-Control = "public, max-age=86400"
 
 [[headers]]
+  for = "/corre_logo.png"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
   for = "/corre_logo_192.png"
   [headers.values]
     Cache-Control = "public, max-age=604800"

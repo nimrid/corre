@@ -206,6 +206,20 @@ export function useNotifications() {
   const enablePush = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     setPushBusy(true);
     try {
+      if (typeof Notification === "undefined") {
+        setPushStatus("unsupported");
+        return { ok: false, error: "Browser notifications are not supported." };
+      }
+
+      const permission =
+        Notification.permission === "default"
+          ? await Notification.requestPermission()
+          : Notification.permission;
+      if (permission !== "granted") {
+        setPushStatus(permission === "denied" ? "denied" : "prompt");
+        return { ok: false, error: "Browser notification permission was not granted." };
+      }
+
       await awaitSwCleanup();
 
       const vapidRes = await apiFetch("/notifications/vapid-public-key");
@@ -215,12 +229,6 @@ export function useNotifications() {
       if (!vapidData?.pushEnabled || !vapidData.publicKey) {
         setPushStatus("unconfigured");
         return { ok: false, error: "Web Push is not configured on the server yet." };
-      }
-
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setPushStatus(permission === "denied" ? "denied" : "prompt");
-        return { ok: false, error: "Browser notification permission was not granted." };
       }
 
       const registration = await navigator.serviceWorker.register("/push-sw.js", { scope: "/" });

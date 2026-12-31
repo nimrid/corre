@@ -293,13 +293,17 @@ export const rampTools: MCPTool[] = [
         };
       }
 
-      const publicBackendBase = (
+      const rawPublicBackendBase = (
         process.env.BACKEND_PUBLIC_URL ||
         process.env.RENDER_EXTERNAL_URL ||
         process.env.BACKEND_URL ||
         process.env.APP_URL ||
-        "http://localhost:4000"
+        ""
       ).trim().replace(/\/+$/, "");
+      const publicBackendBase =
+        !rawPublicBackendBase || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawPublicBackendBase)
+          ? "https://defi-corre.onrender.com"
+          : rawPublicBackendBase;
       const baseWebhookUrl = `${publicBackendBase}/webhook/paj-ramp`;
       const webhookSecret = (process.env.PAJ_WEBHOOK_SECRET || "").trim();
       const webhookUrl = webhookSecret
